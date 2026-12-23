@@ -31,8 +31,18 @@ La trace en cours est enregistrée dans le navigateur (`localStorage`), sans syn
 - `src/weather.ts` : météo Open-Meteo et versants sous le vent
 - `src/bra.ts` : lecture du bulletin, massif de chaque point, niveau par passage
 - `src/massifs.json` : contours officiels 2026 (data.gouv.fr, « Archive des bulletins avalanches », Licence Ouverte 2.0)
-- `server/bra.ts` : relais vers l'API Météo-France, cache de 10 min
+- `server/bra.ts` : relais vers l'API Météo-France, cache de 10 min (branché par `server/vite.ts` en développement)
+- `server/main.ts` : serveur de production, fichiers et relais
 - `src/Conditions.tsx` : chargement du relief, de la météo et des bulletins
+
+## Mise en ligne
+
+Docker derrière Caddy, installé par Ansible :
+
+1. Copier `deploy/inventory.example.ini` en `deploy/inventory.ini` et `deploy/vars.example.yml` en `deploy/vars.yml`, puis les adapter.
+2. `ansible-playbook -i deploy/inventory.ini deploy/playbook.yml` (`--skip-tags caddy` tant que le DNS n'est pas en place).
+
+La clé Météo-France est lue dans le `.env` local. Quand elle change, relancer la même commande. Le site n'a pas de mot de passe.
 
 ## Itinéraires
 

@@ -1,0 +1,17 @@
+services:
+  cairn:
+    image: cairn:latest
+    pull_policy: never
+    container_name: cairn
+    restart: unless-stopped
+    # Clé Météo-France, copiée depuis le .env local par le playbook.
+    env_file: .env
+    environment:
+      TZ: Europe/Paris
+    networks:
+      - caddy
+
+networks:
+  caddy:
+    external: true
+    name: {{ caddy_network }}

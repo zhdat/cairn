@@ -1,0 +1,13 @@
+# À copier en vars.yml et à adapter.
+domain: cairn.example.fr
+
+# Dossier des stacks de Dockge.
+stacks_dir: /opt/stacks
+
+# Nom du conteneur Caddy (docker ps) et réseau Docker qu'il utilise (docker network ls).
+caddy_container: caddy
+caddy_network: caddy
+
+# Le Caddyfile sur le serveur, puis dans le conteneur.
+caddyfile: /opt/stacks/caddy/Caddyfile
+caddyfile_in_container: /etc/caddy/Caddyfile

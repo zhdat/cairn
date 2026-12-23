@@ -1,0 +1,49 @@
+// Serveur de production : fichiers de dist/ et relais du bulletin. Sans dépendance, lancé par `node server/main.ts`.
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { extname, join } from 'node:path'
+import { bulletin } from './bra.ts'
+
+const DIST = join(import.meta.dirname, '../dist')
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+}
+// Tout est lu au démarrage : seuls ces chemins exacts peuvent être servis.
+const files = new Map(
+  readdirSync(DIST, { recursive: true, encoding: 'utf8' })
+    .filter((f) => statSync(join(DIST, f)).isFile())
+    .map((f) => ['/' + f, { type: TYPES[extname(f)] ?? 'application/octet-stream', body: readFileSync(join(DIST, f)) }]),
+)
+files.set('/', files.get('/index.html')!)
+
+const server = createServer(async (req, res) => {
+  const path = (req.url ?? '/').split('?')[0]
+  const send = (status: number, type: string, body: string | Buffer, cache = 'no-store') =>
+    res
+      .writeHead(status, {
+        'Content-Type': type,
+        'Content-Length': Buffer.byteLength(body),
+        'Cache-Control': cache,
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'X-Robots-Tag': 'noindex',
+      })
+      .end(req.method === 'HEAD' ? undefined : body)
+  if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'text/plain', '')
+  if (path === '/sante') return send(200, 'text/plain', 'ok')
+  if (path.startsWith('/api/bra/')) {
+    const r = await bulletin(path.slice('/api/bra/'.length), process.env.METEOFRANCE_API_KEY)
+    return send(r.status, r.type, r.body)
+  }
+  const file = files.get(path)
+  if (!file) return send(404, 'text/plain; charset=utf-8', 'Page introuvable')
+  send(200, file.type, file.body, path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache')
+})
+server.listen(Number(process.env.PORT ?? 3000))
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => server.close(() => process.exit()).closeAllConnections())

@@ -2,3 +2,7 @@ node_modules
 dist
 .env*
 *.log
+
+# Configuration privée du serveur
+/deploy/inventory.ini
+/deploy/vars.yml

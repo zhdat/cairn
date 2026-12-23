@@ -9,6 +9,8 @@
     "resolveJsonModule": true,
     "noUnusedLocals": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
     "skipLibCheck": true,
     "types": ["vite/client", "geojson", "node"]
   },

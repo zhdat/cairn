@@ -1,0 +1,98 @@
+# ansible-playbook -i deploy/inventory.ini deploy/playbook.yml
+# (ajouter -K si sudo demande un mot de passe, --skip-tags caddy tant que le DNS n'est pas en place)
+- name: Déployer Cairn
+  hosts: cairn
+  become: true
+  gather_facts: false
+  vars_files: [vars.yml]
+  vars:
+    source_dir: /opt/cairn-src
+    stack_dir: '{{ stacks_dir }}/cairn'
+
+  tasks:
+    - name: Vérifier que le réseau et le conteneur Caddy existent
+      ansible.builtin.command: '{{ item }}'
+      loop:
+        - docker network inspect {{ caddy_network }}
+        - docker container inspect {{ caddy_container }}
+      changed_when: false
+
+    - name: Préparer l'archive des sources
+      ansible.builtin.command:
+        cmd: >-
+          tar czf /tmp/cairn-src.tgz package.json package-lock.json tsconfig.json
+          vite.config.ts index.html Dockerfile .dockerignore src server
+        chdir: '{{ playbook_dir }}/..'
+      delegate_to: localhost
+      become: false
+      changed_when: false
+
+    - name: Vider l'ancien dossier des sources
+      ansible.builtin.file:
+        path: '{{ source_dir }}'
+        state: absent
+      changed_when: false
+
+    - name: Créer les dossiers
+      ansible.builtin.file:
+        path: '{{ item }}'
+        state: directory
+        mode: '0755'
+      loop: ['{{ source_dir }}', '{{ stack_dir }}']
+
+    - name: Envoyer les sources
+      ansible.builtin.unarchive:
+        src: /tmp/cairn-src.tgz
+        dest: '{{ source_dir }}'
+        owner: root
+        group: root
+
+    - name: Construire l'image
+      ansible.builtin.command: docker build -t cairn:latest {{ source_dir }}
+
+    - name: Installer la stack dans Dockge
+      ansible.builtin.template:
+        src: compose.yaml.j2
+        dest: '{{ stack_dir }}/compose.yaml'
+        mode: '0600'
+
+    - name: Copier la clé Météo-France
+      ansible.builtin.copy:
+        content: "METEOFRANCE_API_KEY={{ lookup('ansible.builtin.ini', 'METEOFRANCE_API_KEY', type='properties', file=playbook_dir ~ '/../.env') }}\n"
+        dest: '{{ stack_dir }}/.env'
+        mode: '0600'
+      no_log: true
+
+    - name: Démarrer le site et attendre qu'il réponde
+      ansible.builtin.command:
+        cmd: docker compose up -d --wait
+        chdir: '{{ stack_dir }}'
+
+    - name: Lire le Caddyfile
+      tags: caddy
+      ansible.builtin.slurp:
+        src: '{{ caddyfile }}'
+      register: current_caddyfile
+
+    # Le Caddyfile est souvent monté seul dans le conteneur : il faut le modifier sur place
+    # (>>), car un remplacement de fichier serait invisible pour Caddy. On valide avant.
+    - name: Déclarer le sous-domaine dans Caddy
+      tags: caddy
+      when: domain not in (current_caddyfile.content | b64decode)
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -euo pipefail
+          tmp=$(mktemp)
+          trap 'rm -f "$tmp"; docker exec -u 0 "{{ caddy_container }}" rm -f "{{ caddyfile_in_container }}.candidat"' EXIT
+          block=$'\n{{ domain }} {\n\tencode\n\treverse_proxy cairn:3000\n}\n'
+          { cat '{{ caddyfile }}'; printf '%s' "$block"; } > "$tmp"
+          docker cp "$tmp" '{{ caddy_container }}:{{ caddyfile_in_container }}.candidat'
+          docker exec '{{ caddy_container }}' caddy validate --adapter caddyfile --config '{{ caddyfile_in_container }}.candidat'
+          cp '{{ caddyfile }}' '{{ caddyfile }}.avant-cairn'
+          printf '%s' "$block" >> '{{ caddyfile }}'
+          docker exec '{{ caddy_container }}' caddy reload --adapter caddyfile --config '{{ caddyfile_in_container }}'
+
+    - name: Terminé
+      ansible.builtin.debug:
+        msg: 'Site : https://{{ domain }}'

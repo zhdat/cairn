@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { bulletin as serve } from '../server/bra'
+import { covers, locate, parseBulletin, rate, riskBetween, type Bulletin } from './bra'
+import type { Passage } from './hazard'
+
+const real = readFileSync('src/fixtures/belledonne.xml', 'utf8')
+const withRisk = (risk: string) => parseBulletin(real.replace(/<RISQUE RISQUE1[^>]*>/, `<RISQUE ${risk}/>`))
+
+describe('bulletin', () => {
+  it('lit un bulletin réel', () => {
+    const b = parseBulletin(real)
+    expect(b).toMatchObject({ massif: 'Belledonne', issued: '2026-04-08T17:00:00', until: '2026-04-09T18:00:00' })
+    expect(b.risks).not.toBeNull()
+    expect(b.summary && b.stability && b.quality && b.comment).toBeTruthy()
+  })
+  it('refuse autre chose qu’un bulletin', () => {
+    expect(() => parseBulletin('<html/>')).toThrow()
+    expect(() => parseBulletin('non')).toThrow()
+  })
+  it('applique la tranche d’altitude et l’évolution', () => {
+    const b = withRisk('RISQUE1="2" EVOLURISQUE1="3" LOC1="&lt;1800" ALTITUDE="1800" RISQUE2="3" EVOLURISQUE2="4" LOC2="&gt;1800"')
+    expect(riskBetween(b, 1500, 1700)).toBe(3)
+    expect(riskBetween(b, 1500, 1900)).toBe(4)
+    expect(riskBetween(b, 1800, 1800)).toBe(4)
+    expect(riskBetween(b, null, null)).toBe(4)
+  })
+  it('garde le niveau du bas s’il est plus élevé', () => {
+    const b = withRisk('RISQUE1="3" LOC1="&lt;2200" ALTITUDE="2200" RISQUE2="1" LOC2="&gt;2200"')
+    expect([riskBetween(b, 2000, 2400), riskBetween(b, 2300, 2400)]).toEqual([3, 1])
+  })
+  it('prend le maximum si la séparation est géographique, rien si non chiffré', () => {
+    expect(riskBetween(withRisk('RISQUE1="2" LOC1="E" ALTITUDE="" RISQUE2="4" LOC2="O"'), 1000, 1000)).toBe(4)
+    expect(riskBetween(withRisk('RISQUE1="-1"'), 1000, 1000)).toBeNull()
+  })
+  it('sait quels départs il couvre', () => {
+    const b = parseBulletin(real)
+    expect(covers(b, '2026-04-09T08:00')).toBe('yes')
+    expect(covers(b, '2026-04-08T19:00')).toBe('yes')
+    expect(covers(b, '2026-04-08T08:00')).toBe('too-early')
+    expect(covers(b, '2026-04-09T19:00')).toBe('too-late')
+    expect(covers(b, '2026-04-10T08:00')).toBe('too-late')
+  })
+})
+
+describe('passage', () => {
+  const p = { from: 0, to: 1, aspects: [0] } as Passage
+  const samples = [1500, 1600].map((ele, i) => ({ lon: 0, lat: 0, d: i * 20, ele }))
+  const exposure = { slope: 35, aspect: 0, above: 0, top: null as number | null, partial: false }
+  const b: Bulletin = {
+    ...withRisk('RISQUE1="1" LOC1="&lt;1800" ALTITUDE="1800" RISQUE2="3" LOC2="&gt;1800"'),
+    rose: [0, 1],
+  }
+  it('compte l’altitude de la pente qui domine', () => {
+    expect(rate(p, samples, [exposure, exposure], [8, 8], new Map([[8, b]]))).toEqual({ level: 1, named: true, missing: false })
+    const above = { ...exposure, above: 1 << 4, top: 2000 }
+    expect(rate(p, samples, [exposure, above], [8, 8], new Map([[8, b]])).level).toBe(3)
+  })
+  it('signale un bulletin absent', () => {
+    expect(rate(p, samples, [exposure, exposure], [8, null], new Map([[8, b]]))).toMatchObject({ level: 1, missing: true })
+    expect(rate(p, samples, [exposure, exposure], [8, 8], new Map())).toEqual({ level: null, named: false, missing: true })
+  })
+})
+
+it('trouve le massif', async () => {
+  const at = async (lon: number, lat: number) => (await locate([{ lon, lat }])).massifs.map((m) => m.name)[0]
+  expect(await at(6.0455, 45.2)).toBe('Belledonne')
+  expect(await at(6.88, 45.88)).toBe('Mont-Blanc')
+  expect(await at(-0.4383, 42.8436)).toBe('Aspe Ossau')
+  expect(await at(2.35, 48.85)).toBeUndefined()
+})
+
+describe('relais Météo-France', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const jwt = (exp: number) => `a.${btoa(JSON.stringify({ exp }))}.b`
+  const good = jwt(Date.now() / 1000 + 3600)
+  const reason = (r: { body: string }) => JSON.parse(r.body).reason
+  it('distingue les pannes', async () => {
+    const f = vi.fn()
+    vi.stubGlobal('fetch', f)
+    expect((await serve('8/../x', good)).status).toBe(400)
+    expect(reason(await serve('8', undefined))).toBe('key-missing')
+    expect(reason(await serve('8', jwt(1000)))).toBe('key-expired')
+    expect(f).not.toHaveBeenCalled()
+    f.mockResolvedValueOnce(new Response('', { status: 401 }))
+    expect(reason(await serve('8', good))).toBe('key-refused')
+    f.mockResolvedValueOnce(new Response('<html/>'))
+    expect(reason(await serve('8', good))).toBe('upstream')
+    f.mockRejectedValueOnce(new Error('réseau'))
+    expect(reason(await serve('8', good))).toBe('upstream')
+  })
+  it('ne redemande pas un bulletin récent', async () => {
+    const f = vi.fn(async () => new Response(real))
+    vi.stubGlobal('fetch', f)
+    expect((await serve('8', good)).body).toBe(real)
+    await serve('8', good)
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+})

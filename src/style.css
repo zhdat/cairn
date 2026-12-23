@@ -132,6 +132,9 @@ select { height: 32px; font: inherit; color: inherit; border: 1px solid var(--li
 .analysis { height: 174px; overflow: auto; font-size: 14px; }
 .analysis p { margin: 8px 0; }
 .problem { padding-left: 10px; border-left: 3px solid #dc3c3d; }
+.bulletin { padding: 2px 12px; border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; }
+.bulletin .text { max-width: 85ch; white-space: pre-line; }
+.bulletin summary { cursor: pointer; }
 .caveat { color: var(--muted); font-size: 13px; }
 .analysis a { color: inherit; }
 .vigilance ol { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 6px; margin: 8px 0; padding: 0; list-style: none; }

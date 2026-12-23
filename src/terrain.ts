@@ -69,6 +69,8 @@ export type Exposure = {
   aspect: number
   /** Orientations (masque de secteurs) des pentes raides qui dominent ce point ; 0 = aucune trouvée. */
   above: number
+  /** Altitude maximale de ces pentes ; null si aucune. */
+  top: number | null
   /** Le relief manque dans une partie des alentours. */
   partial: boolean
 }
@@ -93,6 +95,7 @@ export function exposureAt(g: Grid, p: LonLat): Exposure {
   // terrain reste sous la ligne d'énergie qui part d'elle (une crête intermédiaire la masque).
   let above = 0
   let hits = 0
+  let top = -Infinity
   const steps = Math.floor(REACH / cell)
   for (let k = 0; k < RAYS; k++) {
     const a = (k / RAYS) * 2 * Math.PI
@@ -115,12 +118,14 @@ export function exposureAt(g: Grid, p: LonLat): Exposure {
       const off = Math.abs(((s.aspect - back + 540) % 360) - 180)
       if (s.slope >= STEEP && off <= 45) {
         hits++
+        top = Math.max(top, z)
         above |= 1 << sector(s.aspect)
       }
     }
   }
   // Quelques cellules isolées sont du bruit (talus, rocher).
-  return { slope: slope < 0 ? null : slope, aspect, above: hits >= 6 ? above : 0, partial }
+  const real = hits >= 6
+  return { slope: slope < 0 ? null : slope, aspect, above: real ? above : 0, top: real ? top : null, partial }
 }
 
 // Le LiDAR HD colle nettement mieux à la carte des pentes de l'IGN que l'ancien relief,

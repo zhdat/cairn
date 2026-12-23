@@ -38,6 +38,7 @@ describe('relief', () => {
     const e = here(terrain((_, n) => 2000 + Math.max(0, n - 60) * tan(38)))
     expect(e.slope).toBeLessThan(30)
     expect(e.above & (1 << 4)).toBeTruthy()
+    expect(e.top).toBeGreaterThan(2300)
   })
   it('ignore une face raide trop loin, en contrebas ou de l’autre côté d’une crête', () => {
     expect(here(terrain((_, n) => 2000 + Math.min(100, Math.max(0, n - 500)) * tan(38))).above).toBe(0)
@@ -65,8 +66,8 @@ describe('source du relief', () => {
 
 describe('passages', () => {
   const samples: Sample[] = Array.from({ length: 20 }, (_, i) => ({ lon: 0, lat: 0, d: i * 20, ele: 2000 + i }))
-  const flat: Exposure = { slope: 10, aspect: 0, above: 0, partial: false }
-  const steep: Exposure = { slope: 37, aspect: 45, above: 0, partial: false }
+  const flat: Exposure = { slope: 10, aspect: 0, above: 0, top: null, partial: false }
+  const steep: Exposure = { slope: 37, aspect: 45, above: 0, top: null, partial: false }
   it('regroupe les points proches et relie le vent au versant', () => {
     const e = samples.map((_, i) => ([3, 4, 6, 14].includes(i) ? steep : flat))
     const p = passages(samples, e, [1])

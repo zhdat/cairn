@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { covers, fetchBulletin, LEVELS, locate, type Answer, type Bulletin, type Rating, type Reason } from './bra'
 import type { Sample } from './geo'
 import { lengthWhere, slopeClass, type Passage } from './hazard'
 import { km, metres } from './Profile'
@@ -39,7 +40,25 @@ export function useWeather(low: Place | null, high: Place | null, active: boolea
   return useAsync<Weather>(key, active && key !== null, () => weather(low!, high!))
 }
 
+export type Avalanche = { each: (number | null)[]; answers: Answer[] }
+export function useAvalanche(line: { lon: number; lat: number }[], active: boolean): [Async<Avalanche>, () => void] {
+  const on = active && line.length > 1
+  const [where, retryWhere] = useAsync(line, on, () => locate(line))
+  const [round, setRound] = useState(0)
+  const massifs = where.state === 'ok' ? where.value.massifs : []
+  // Renouvelé toutes les 30 min : le bulletin du lendemain paraît dans l'après-midi.
+  const key = where.state === 'ok' ? JSON.stringify([massifs, round, Math.floor(Date.now() / 1800_000)]) : null
+  const [answers] = useAsync(key, on && key !== null, (signal) => Promise.all(massifs.map((m) => fetchBulletin(m, signal))))
+  const retry = () => (where.state === 'error' ? retryWhere() : setRound(round + 1))
+  if (where.state !== 'ok') return [where, retry]
+  if (answers.state !== 'ok') return [answers, retry]
+  return [{ state: 'ok', value: { each: where.value.each, answers: answers.value } }, retry]
+}
+
 export type Outing = { day: number; hour: number }
+/** Départ en heure locale, AAAA-MM-JJTHH:MM. */
+export const startTime = (o: Outing) =>
+  `${new Date(Date.now() + o.day * 86400_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })}T${String(o.hour).padStart(2, '0')}:00`
 /** Indice de l'heure de départ dans les séries météo (elles commencent 3 jours avant aujourd'hui). */
 export function startIndex(w: Weather, o: Outing): number {
   const day = [...new Set(w.time.map((t) => t.slice(0, 10)))][o.day + 3]
@@ -81,6 +100,103 @@ export function OutingPicker({ outing, onChange }: { outing: Outing; onChange(o:
 
 const names = (s: number[]) => s.map((i) => SECTORS[i]).join(', ')
 
+const REASONS: Record<Reason, string> = {
+  'key-missing': 'clé Météo-France absente du fichier .env',
+  'key-expired': 'la clé Météo-France a expiré, génère-en une nouvelle avec une durée plus longue',
+  'key-refused': 'clé Météo-France refusée',
+  none: 'aucun bulletin publié pour ce massif',
+  upstream: 'Météo-France ne répond pas correctement',
+}
+const when = (t: string) =>
+  new Date(`${t.slice(0, 10)}T12:00Z`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) +
+  (t.length > 10 ? ` à ${Number(t.slice(11, 13))} h` : '')
+
+function BulletinCard({ name, bulletin: b, start }: { name: string; bulletin: Bulletin; start: string }) {
+  const cover = covers(b, start)
+  const max = b.risks && Math.max(...b.risks.flatMap((r) => [r.level, r.later ?? 0]))
+  return (
+    <section className="bulletin">
+      <p>
+        <b>
+          {name} : {max ? `risque ${max}/5 (${LEVELS[max]})` : 'risque non chiffré'}
+        </b>{' '}
+        {b.comment}
+      </p>
+      {b.warning && <p className="problem">⚠ {b.warning}</p>}
+      {cover !== 'yes' && (
+        <p className="problem">
+          ⚠ <b>Ce bulletin ne couvre pas ton départ</b>
+          {cover === 'too-late' ? ` : il s'arrête ${when(b.until)}.` : ' : il a été publié après.'}
+          {cover === 'too-late' && b.next.day === start.slice(0, 10) && (
+            <>
+              {' '}
+              Tendance annoncée : {b.next.level ? `risque maximal ${b.next.level}/5` : 'risque non chiffré'}. {b.next.text}
+            </>
+          )}
+        </p>
+      )}
+      <p>
+        {b.rose.length === 8
+          ? 'Toutes les orientations sont signalées.'
+          : b.rose.length
+            ? `Orientations les plus dangereuses : ${names(b.rose)}.`
+            : 'Aucune orientation particulière signalée.'}{' '}
+        {b.roseNote}
+      </p>
+      <p className="text">{b.summary}</p>
+      <details>
+        <summary>Lire le détail</summary>
+        <p className="text">{b.stability}</p>
+        <p className="text">{b.quality}</p>
+        {b.next.day && (
+          <p className="text">
+            <b>Tendance pour {when(b.next.day)}</b>
+            {b.next.level && ` : risque maximal ${b.next.level}/5`}
+            {'\n'}
+            {b.next.text}
+          </p>
+        )}
+      </details>
+      <p className="caveat">
+        Météo-France, publié {when(b.issued)}, valable jusqu'à {when(b.until)}
+        {b.amended && ' (bulletin modifié)'}.
+      </p>
+    </section>
+  )
+}
+
+function Bulletins({ avalanche: a, start, retry }: { avalanche: Async<Avalanche>; start: string; retry(): void }) {
+  const again = (
+    <button className="link" onClick={retry}>
+      Réessayer
+    </button>
+  )
+  if (a.state === 'error') return <p className="problem">⚠ Bulletin avalanche indisponible. {again}</p>
+  if (a.state !== 'ok') return <p>Chargement du bulletin avalanche…</p>
+  const { answers, each } = a.value
+  return (
+    <>
+      {!answers.length && <p className="problem">⚠ Cette trace est hors des massifs couverts par le bulletin avalanche.</p>}
+      {answers.length > 0 && each.includes(null) && (
+        <p className="problem">⚠ Une partie de la trace est hors des massifs couverts par le bulletin avalanche.</p>
+      )}
+      {answers.map((x) =>
+        'bulletin' in x ? (
+          <BulletinCard key={x.id} name={x.name} bulletin={x.bulletin} start={start} />
+        ) : (
+          <p key={x.id} className="problem">
+            ⚠ <b>{x.name} : pas de bulletin avalanche</b> ({REASONS[x.reason]}).{' '}
+            <a href="https://meteofrance.com/meteo-montagne" target="_blank" rel="noreferrer">
+              Lis-le sur Météo-France
+            </a>
+            . {again}
+          </p>
+        ),
+      )}
+    </>
+  )
+}
+
 function WindSummary({ weather: w, loading, retry }: { weather: Async<Weather>; loading: Loading | null; retry(): void }) {
   if (w.state === 'error')
     return (
@@ -115,12 +231,30 @@ export function Vigilance(props: {
   passages: Passage[]
   weather: Async<Weather>
   loading: Loading | null
+  avalanche: Async<Avalanche>
+  /** Niveau du bulletin pour chaque passage ; null tant qu'il n'est pas chargé. */
+  ratings: Rating[] | null
+  start: string
   onRetry(): void
   onRetryWeather(): void
+  onRetryAvalanche(): void
   onPick(p: Passage): void
 }) {
+  if (props.samples.length < 2) return <p className="empty">Trace un itinéraire pour l'analyser.</p>
+  return (
+    <div className="vigilance">
+      <Bulletins avalanche={props.avalanche} start={props.start} retry={props.onRetryAvalanche} />
+      <Terrain {...props} />
+      <p className="caveat">
+        Aide à la préparation, pas un avis de sécurité. Le niveau du bulletin vaut pour tout un massif, pas pour une
+        pente précise. Les pentes de moins de 30°, les très grandes avalanches et le vent local ne sont pas évalués.
+      </p>
+    </div>
+  )
+}
+
+function Terrain(props: Parameters<typeof Vigilance>[0]) {
   const { samples, exposures: e } = props
-  if (samples.length < 2) return <p className="empty">Trace un itinéraire pour l'analyser.</p>
   if (e.state === 'error')
     return (
       <p className="problem">
@@ -141,7 +275,7 @@ export function Vigilance(props: {
   const above = lengthWhere(samples, e.value, (x) => x.above > 0)
   const unknown = lengthWhere(samples, e.value, (x) => x.partial)
   return (
-    <div className="vigilance">
+    <>
       <p>
         <b>{km(steep)} km</b> dans des pentes de 30° ou plus ·{' '}
         <b>{km(above)} km</b> sous des pentes raides <span className="key-above">(en blanc sur la carte si le terrain traversé est à moins de 30°)</span>
@@ -152,7 +286,7 @@ export function Vigilance(props: {
       <WindSummary weather={props.weather} loading={props.loading} retry={props.onRetryWeather} />
       {props.passages.length > 0 ? (
         <ol>
-          {props.passages.map((p) => (
+          {props.passages.map((p, i) => (
             <li key={p.from}>
               <button onClick={() => props.onPick(p)}>
                 <i className={`mark c${p.kind === 'steep' ? slopeClass(p.slope) : 'above'}`} />
@@ -168,6 +302,7 @@ export function Vigilance(props: {
                   {p.wind && <b> (sous le vent)</b>}
                   {p.kind === 'steep' && p.above && ' · pente raide au-dessus'}
                   {p.windAbove && <b> (sous le vent)</b>}
+                  <RatingLine rating={props.ratings?.[i]} />
                 </span>
               </button>
             </li>
@@ -176,15 +311,25 @@ export function Vigilance(props: {
       ) : (
         <p>Aucun passage signalé par ces critères, ce qui ne veut pas dire que l'itinéraire est sûr.</p>
       )}
-      <p className="caveat">
-        Aide à la préparation, pas un avis de sécurité. Le manteau neigeux, les pentes de moins de 30°, les très grandes
-        avalanches et le vent local ne sont pas évalués. Le bulletin avalanche n'est pas encore intégré :{' '}
-        <a href="https://meteofrance.com/meteo-montagne" target="_blank" rel="noreferrer">
-          lis-le sur Météo-France
-        </a>
-        .
-      </p>
-    </div>
+    </>
+  )
+}
+
+function RatingLine({ rating: r }: { rating: Rating | undefined }) {
+  if (!r) return null
+  return (
+    <>
+      <br />
+      {r.level === null ? (
+        'Bulletin : pas de niveau applicable'
+      ) : (
+        <>
+          Bulletin : risque {r.level}/5
+          {r.named && <b> · orientation signalée</b>}
+          {r.missing && ' (incomplet)'}
+        </>
+      )}
+    </>
   )
 }
 

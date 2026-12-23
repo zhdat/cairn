@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  OutingPicker, startIndex, useExposures, useWeather, Vigilance, WeatherTable, type Outing,
+  OutingPicker, startIndex, startTime, useAvalanche, useExposures, useWeather, Vigilance, WeatherTable, type Outing,
 } from './Conditions'
+import { covers, rate } from './bra'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
 import { passages, slopeClass } from './hazard'
@@ -162,6 +163,17 @@ export function App() {
     () => (exposures.state === 'ok' ? passages(samples, exposures.value, loading?.sectors ?? []) : []),
     [samples, exposures, loading],
   )
+  const [avalanche, retryAvalanche] = useAvalanche(line, tab === 'hazard')
+  const start = startTime(outing)
+  const ratings = useMemo(() => {
+    if (avalanche.state !== 'ok' || exposures.state !== 'ok') return null
+    const { each, answers } = avalanche.value
+    // Un bulletin qui ne couvre pas la sortie n'est appliqué à aucun passage.
+    const valid = new Map(
+      answers.flatMap((a) => ('bulletin' in a && covers(a.bulletin, start) === 'yes' ? [[a.id, a.bulletin]] : [])),
+    )
+    return found.map((p) => rate(p, samples, exposures.value, each, valid))
+  }, [avalanche, exposures, found, samples, start])
   const risk = useMemo<Risk[]>(() => {
     if (exposures.state !== 'ok') return []
     const out: Risk[] = []
@@ -416,6 +428,10 @@ export function App() {
               passages={found}
               weather={forecast}
               loading={loading}
+              avalanche={avalanche}
+              ratings={ratings}
+              start={start}
+              onRetryAvalanche={retryAvalanche}
               onRetry={retryExposures}
               onRetryWeather={retryForecast}
               onPick={(p) => setTarget({ points: line.slice(p.from, p.to + 1).map((q): LonLat => [q.lon, q.lat]) })}

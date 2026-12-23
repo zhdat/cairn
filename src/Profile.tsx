@@ -3,7 +3,7 @@ import { gradients, type Sample } from './geo'
 
 const CLASSES = ['< 10 %', '10–20 %', '20–30 %', '> 30 %']
 const classOf = (g: number) => Math.min(3, Math.floor(Math.abs(g) / 10))
-const M = { left: 44, right: 12, top: 12, bottom: 22 }
+const M = { left: 44, right: 12, top: 12, bottom: 28 }
 
 export const km = (m: number) => (m / 1000).toLocaleString('fr-FR', { maximumFractionDigits: m < 10000 ? 2 : 1 })
 export const metres = (m: number) => Math.round(m).toLocaleString('fr-FR')
@@ -17,9 +17,9 @@ function ticks(min: number, max: number, count: number): number[] {
   return out
 }
 
-type Props = { samples: Sample[]; hover: number | null; onHover(i: number | null): void; message: string; note(i: number): string }
+type Props = { samples: Sample[]; hover: number | null; onHover(i: number | null): void; message: string; note(i: number): string; bands: { from: number; to: number; color: string }[] }
 
-export function Profile({ samples, hover, onHover, message, note }: Props) {
+export function Profile({ samples, hover, onHover, message, note, bands }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const [{ w, h }, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -133,6 +133,18 @@ export function Profile({ samples, hover, onHover, message, note }: Props) {
                 key={i}
                 points={r.pts.join(' ')}
                 style={{ stroke: r.c === null ? 'var(--muted)' : `var(--grade-${r.c})` }}
+              />
+            ))}
+            {bands.map((b) => (
+              <rect
+                key={b.from}
+                className="band"
+                x={chart.x(samples[b.from].d)}
+                y={h - M.bottom + 2}
+                width={Math.max(3, chart.x(samples[b.to].d) - chart.x(samples[b.from].d))}
+                height={6}
+                rx={2}
+                fill={b.color}
               />
             ))}
             {s && (

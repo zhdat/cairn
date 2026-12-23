@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  OutingPicker, startIndex, startTime, useAvalanche, useExposures, useWeather, Vigilance, WeatherTable, type Outing,
-} from './Conditions'
+  ArrowLeftRight, Bike, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
+  PencilLine, Redo2, Repeat, RotateCcwSquare, Search as SearchIcon, TreePine, Undo2, Upload, type LucideIcon,
+} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { startIndex, startTime, useAvalanche, useExposures, useSticky, useWeather, type Outing } from './Conditions'
+import { OutingPicker, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
 import { covers, rate } from './bra'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
@@ -9,19 +12,28 @@ import { passages, slopeClass } from './hazard'
 import { elevations, searchPlaces, type Place } from './ign'
 import { MapView, type Base, type Risk } from './MapView'
 import { km, metres, Profile } from './Profile'
+import {
+  add, convert, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
+} from './route'
+import { Sheet, snapHeight, useMedia, type Snap } from './Sheet'
+import { duration, hours, modeFor, SPORTS, type Sport } from './sport'
 import { SECTORS, sector } from './terrain'
 import { windLoading } from './weather'
 
 const STORE = 'cairn.track'
 const SLOPES = [
-  ['30–35°', '#f6e500'],
-  ['35–40°', '#f77a1b'],
-  ['40–45°', '#f01010'],
-  ['> 45°', '#c987b9'],
+  ['30', '#f6e500'],
+  ['35', '#f77a1b'],
+  ['40', '#f01010'],
+  ['45°', '#c987b9'],
 ]
+const ICONS: Record<Sport, LucideIcon> = { ski: MountainSnow, hike: Mountain, trail: TreePine, run: Footprints, bike: Bike }
+const WIDTH = 'cairn.panel'
 
+/** Hauteur (px) du bandeau de profil sur ordinateur. */
+const STRIP = 172
 const TABS = [
-  ['profile', 'Profil'],
+  ['profile', 'Trace'],
   ['hazard', 'Vigilance neige'],
   ['weather', 'Météo'],
 ] as const
@@ -32,63 +44,83 @@ function nextOuting(): Outing {
   return { day: hour < 12 ? 0 : 1, hour: 8 }
 }
 
-function saved(): { name: string; points: LonLat[] } {
+function saved(): { name: string; plan: Plan; sport: Sport; follow: boolean } {
   try {
     const t = JSON.parse(localStorage.getItem(STORE) ?? '')
-    if (typeof t.name === 'string' && Array.isArray(t.points)) return t
+    if (typeof t.name === 'string' && Array.isArray(t.points)) {
+      const sport: Sport = t.sport in SPORTS ? t.sport : 'ski'
+      if (Array.isArray(t.routes)) remember(t.routes)
+      const plan = t.modes?.length === Math.max(0, t.points.length - 1) ? { points: t.points, modes: t.modes } : straight(t.points)
+      return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow }
+    }
   } catch {
     // Aucune trace enregistrée.
   }
-  return { name: '', points: [] }
+  return { name: '', plan: EMPTY, sport: 'ski', follow: false }
 }
 
 export function App() {
   const [initial] = useState(saved)
   const [name, setName] = useState(initial.name)
-  const [history, setHistory] = useState({ past: [] as LonLat[][], points: initial.points, future: [] as LonLat[][] })
-  const { points } = history
-  const [editing, setEditing] = useState(!initial.points.length)
+  const [history, setHistory] = useState({ past: [] as Plan[], plan: initial.plan, future: [] as Plan[] })
+  const { plan } = history
+  const { points } = plan
+  const { legs, shown, retry: retryRoutes } = useRoutes(plan)
+  const routing = legs.some((l) => l.state === 'pending')
+  const [sport, setSport] = useState(initial.sport)
+  const [follow, setFollow] = useState(initial.follow)
+  const [drawing, setDrawing] = useState(!initial.plan.points.length)
   const [selected, setSelected] = useState<number | null>(null)
   const [base, setBase] = useState<Base>('plan')
-  const [slopes, setSlopes] = useState(0.5)
+  const [slopes, setSlopes] = useState(SPORTS[initial.sport].snow ? 0.5 : 0)
   const [slopeLoading, setSlopeLoading] = useState(true)
   const [slopeError, setSlopeError] = useState(false)
   const [hover, setHover] = useState<number | null>(null)
   const [target, setTarget] = useState<{ points: LonLat[] } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const file = useRef<HTMLInputElement>(null)
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>('profile')
+  // Ordinateur : panneau latéral et profil sur la carte. Téléphone : volet, le profil y est un onglet.
+  const wide = useMedia('(min-width: 900px)')
+  const [chosen, setTab] = useState<(typeof TABS)[number][0]>('profile')
+  const tabs = TABS.filter(([id]) => (id !== 'profile' || !wide) && (id !== 'hazard' || SPORTS[sport].snow))
+  const tab = tabs.some(([id]) => id === chosen) ? chosen : tabs[0][0]
+  const [snap, setSnap] = useState<Snap>('peek')
+  const [strip, setStrip] = useState(true)
+  const [layers, setLayers] = useState(false)
+  const [open, setOpen] = useState(true)
+  const [width, setWidth] = useState(() => Number(localStorage.getItem(WIDTH)) || 400)
+  useEffect(() => localStorage.setItem(WIDTH, String(width)), [width])
   const [outing, setOuting] = useState(nextOuting)
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORE, JSON.stringify({ name, points }))
+      localStorage.setItem(STORE, JSON.stringify({ name, ...plan, sport, follow, routes: recall(plan) }))
     } catch {
       setNotice("La trace n'a pas pu être enregistrée dans ce navigateur. Exporte-la en GPX pour la garder.")
     }
-  }, [name, points])
+  }, [name, plan, legs, sport, follow])
 
-  const commit = useCallback((change: (p: LonLat[]) => LonLat[]) => {
-    setHistory((h) => ({ past: [...h.past.slice(-99), h.points], points: change(h.points), future: [] }))
+  const commit = useCallback((change: (p: Plan) => Plan) => {
+    setHistory((h) => ({ past: [...h.past.slice(-99), h.plan], plan: change(h.plan), future: [] }))
     setSelected(null)
     setHover(null)
   }, [])
   const undo = useCallback(() => {
     setHistory((h) =>
-      h.past.length ? { past: h.past.slice(0, -1), points: h.past.at(-1)!, future: [h.points, ...h.future] } : h,
+      h.past.length ? { past: h.past.slice(0, -1), plan: h.past.at(-1)!, future: [h.plan, ...h.future] } : h,
     )
     setSelected(null)
     setHover(null)
   }, [])
   const redo = useCallback(() => {
     setHistory((h) =>
-      h.future.length ? { past: [...h.past, h.points], points: h.future[0], future: h.future.slice(1) } : h,
+      h.future.length ? { past: [...h.past, h.plan], plan: h.future[0], future: h.future.slice(1) } : h,
     )
     setSelected(null)
     setHover(null)
   }, [])
-  const remove = useCallback(() => {
-    if (selected !== null) commit((p) => p.toSpliced(selected, 1))
+  const removeSelected = useCallback(() => {
+    if (selected !== null) commit((p) => remove(p, selected))
   }, [selected, commit])
 
   useEffect(() => {
@@ -98,15 +130,15 @@ export function App() {
         e.preventDefault()
         if (e.shiftKey) redo()
         else undo()
-      } else if (e.key === 'Delete' || e.key === 'Backspace') remove()
-      else if (e.key === 'Escape') setSelected(null)
+      } else if (e.key === 'Delete' || e.key === 'Backspace') removeSelected()
+      else if (e.key === 'Escape') (setSelected(null), setDrawing(false))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [undo, redo, remove])
+  }, [undo, redo, removeSelected])
 
   // Altitudes : chaque résultat reste lié aux points qui l'ont demandé.
-  const line = useMemo(() => densify(points), [points])
+  const line = useMemo(() => densify(flatten(points, legs)), [points, legs])
   const [relief, setRelief] = useState<{ line: typeof line | null; ele: (number | null)[] | null }>({
     line: null,
     ele: null,
@@ -158,7 +190,7 @@ export function App() {
     const start = startIndex(forecast.value, outing)
     return start < 0 ? null : windLoading(forecast.value, start)
   }, [forecast, outing])
-  const [exposures, retryExposures] = useExposures(line, tab === 'hazard')
+  const [exposures, retryExposures] = useExposures(line, tab === 'hazard' && !routing)
   const found = useMemo(
     () => (exposures.state === 'ok' ? passages(samples, exposures.value, loading?.sectors ?? []) : []),
     [samples, exposures, loading],
@@ -174,8 +206,19 @@ export function App() {
     )
     return found.map((p) => rate(p, samples, exposures.value, each, valid))
   }, [avalanche, exposures, found, samples, start])
+  // La dernière analyse reste lisible, marquée comme périmée, pendant qu'on ajuste la trace.
+  const fresh = useMemo<Analysis | null>(
+    () => (exposures.state === 'ok' ? { line, samples, exposures: exposures.value, passages: found, ratings } : null),
+    [exposures, line, samples, found, ratings],
+  )
+  const [kept, setKept] = useState<{ now: Analysis; before: Totals | null } | null>(null)
+  useEffect(() => {
+    if (fresh) setKept((k) => ({ now: fresh, before: !k ? null : k.now.line === fresh.line ? k.before : totals(k.now) }))
+  }, [fresh])
+  const uncovered =
+    avalanche.state === 'ok' && avalanche.value.answers.some((a) => 'bulletin' in a && covers(a.bulletin, start) !== 'yes')
   const risk = useMemo<Risk[]>(() => {
-    if (exposures.state !== 'ok') return []
+    if (exposures.state !== 'ok' || !SPORTS[sport].snow) return []
     const out: Risk[] = []
     for (const p of found) {
       let run: Risk | null = null
@@ -191,15 +234,16 @@ export function App() {
       }
     }
     return out.filter((r) => r.line.length > 1)
-  }, [exposures, found, line])
+  }, [exposures, found, line, sport])
 
   const importFile = async (f: File) => {
     try {
       const gpx = parseGpx(await f.text())
       const light = simplify(gpx.points)
-      commit(() => light)
+      commit(() => straight(light))
       setName(gpx.name ?? f.name.replace(/\.gpx$/i, ''))
-      setEditing(false)
+      setDrawing(false)
+      setKept(null)
       setTarget({ points: light })
       setNotice(
         gpx.segments > 1
@@ -223,226 +267,354 @@ export function App() {
   const value = (v: number | null) => (stats.ready && v !== null ? `${metres(v)} m` : '–')
   const at = hover === null ? undefined : samples[hover]
   const enough = points.length > 1
+  const lost = legs.filter((l) => l.state === 'none').length
+  const time = stats.ready ? duration(sport, stats.distance, stats.up, stats.down) : null
+  const changeSport = (next: Sport) => {
+    const { network, follow } = SPORTS[next]
+    setSport(next)
+    setFollow(follow)
+    if (network !== SPORTS[sport].network) {
+      if (plan.modes.some((m) => m !== 'line')) commit((p) => convert(p, network))
+      }
+    if (SPORTS[next].snow !== SPORTS[sport].snow) setSlopes(SPORTS[next].snow ? 0.5 : 0)
+  }
   const message = failed
     ? 'Profil indisponible.'
     : enough
       ? settled
         ? 'Aucune altitude connue sur cette trace.'
         : 'Calcul du profil…'
-      : editing
-        ? 'Clique sur la carte pour poser des points. Glisse un point pour le déplacer, clique sur la ligne pour en ajouter un.'
-        : 'Appuie sur Modifier pour tracer, ou importe un GPX.'
+      : drawing
+        ? 'Clique sur la carte pour poser ton premier point, puis le suivant.'
+        : 'Appuie sur Tracer, ou importe un GPX.'
 
+  const cursor = useMemo(() => (at ? ([at.lon, at.lat] as LonLat) : null), [at])
+  const sheet = snapHeight(snap === 'full' ? 'half' : snap)
+  const inset = { left: wide && open ? width + 12 : 0, bottom: wide ? (strip ? STRIP + 12 : 0) : sheet + 56 }
+  const shownWeather = useSticky(forecast)
+  const shownAvalanche = useSticky(avalanche)
+  const profile = (
+    <Profile
+      samples={samples}
+      hover={hover}
+      onHover={setHover}
+      message={message}
+      bands={(fresh?.passages ?? []).map((p) => ({ ...p, color: `var(--c${p.kind === 'steep' ? slopeClass(p.slope) : 'above'})` }))}
+      note={(i) => {
+        const e = exposures.state === 'ok' ? exposures.value[i] : undefined
+        return e?.slope == null ? '' : ` · terrain ${Math.round(e.slope)}° ${SECTORS[sector(e.aspect)]}`
+      }}
+    />
+  )
+
+  const tool = (label: string, Icon: LucideIcon, onClick: () => void, disabled = false) => (
+    <button key={label} onClick={onClick} disabled={disabled} aria-label={label} title={label}>
+      <Icon size={19} />
+    </button>
+  )
+  const toolbar = (
+    <div className="toolbar" role="toolbar" aria-label="Outils de tracé">
+      <button className="draw" aria-pressed={drawing} onClick={() => (setDrawing(!drawing), setSelected(null))}>
+        <PencilLine size={19} />
+        {drawing ? 'Terminer' : 'Tracer'}
+      </button>
+      {tool('Annuler', Undo2, undo, !history.past.length)}
+      {tool('Rétablir', Redo2, redo, !history.future.length)}
+      <hr />
+      {tool('Fermer la boucle', RotateCcwSquare, () => commit((p) => add(p, p.points[0], modeFor(sport, follow))), points.length < 3 || isLoop(plan))}
+      {tool('Aller-retour', Repeat, () => commit(outAndBack), !enough)}
+      {tool('Inverser le sens', ArrowLeftRight, () => commit(reverse), !enough)}
+      {tool('Tout effacer', Eraser, () => (commit(() => EMPTY), setKept(null), setDrawing(true)), !points.length)}
+    </div>
+  )
+
+  const figure = (label: string, v: string, title?: string) => (
+    <div title={title}>
+      <dt>{label}</dt>
+      <dd>{v}</dd>
+    </div>
+  )
+  const panel = (
+    <>
+      <div className="head">
+        <input
+          className="name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Nouvelle sortie"
+          aria-label="Nom de la trace"
+        />
+        <button className="icon" onClick={() => file.current!.click()} aria-label="Importer un GPX" title="Importer un GPX">
+          <Upload size={18} />
+        </button>
+        <button
+          className="icon"
+          onClick={exportFile}
+          disabled={!enough || !settled || routing}
+          aria-label="Exporter en GPX"
+          title="Exporter en GPX"
+        >
+          <Download size={18} />
+        </button>
+        {wide && (
+          <button className="icon" onClick={() => setOpen(false)} aria-label="Replier le panneau" title="Replier le panneau">
+            <PanelLeftClose size={18} />
+          </button>
+        )}
+        <input
+          ref={file}
+          type="file"
+          accept=".gpx,application/gpx+xml,application/xml,text/xml"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) void importFile(f)
+            e.target.value = ''
+          }}
+        />
+      </div>
+      <div className="sport">
+        <div role="radiogroup" aria-label="Sport">
+          {(Object.keys(SPORTS) as Sport[]).map((id) => {
+            const Icon = ICONS[id]
+            return (
+              <button key={id} role="radio" aria-checked={sport === id} onClick={() => changeSport(id)}>
+                <Icon size={20} />
+                {SPORTS[id].label}
+              </button>
+            )
+          })}
+        </div>
+        <label title="S'applique aux prochains points posés">
+          <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+          {sport === 'bike' ? 'Suivre les routes' : sport === 'trail' ? 'Suivre les chemins, en évitant les routes' : 'Suivre les chemins'}
+        </label>
+      </div>
+      <dl>
+        {figure('Distance', enough ? `${km(stats.distance)} km` : '–')}
+        {figure('Montée', value(stats.up))}
+        {figure('Descente', value(stats.down))}
+        {SPORTS[sport].pace
+          ? figure('Durée', time === null ? '–' : `≈ ${hours(time)}`, `Estimation sans pause : ${SPORTS[sport].pace}`)
+          : figure('Point haut', value(stats.max))}
+      </dl>
+      <div className="tabs" role="tablist" aria-label="Analyse de la trace">
+        {tabs.map(([id, label]) => (
+          <button
+            key={id}
+            role="tab"
+            id={`tab-${id}`}
+            aria-selected={tab === id}
+            aria-controls="analysis"
+            onClick={() => {
+              setTab(id)
+              if (snap === 'peek') setSnap('half')
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div key={tab} className="analysis" id="analysis" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        {tab !== 'profile' && <OutingPicker outing={outing} onChange={setOuting} />}
+        {tab === 'profile' && profile}
+        {tab === 'hazard' && (
+          <Vigilance
+            empty={!enough}
+            exposures={exposures}
+            analysis={fresh ?? (exposures.state === 'error' ? null : (kept?.now ?? null))}
+            stale={!fresh}
+            before={drawing ? null : (kept?.before ?? null)}
+            weather={shownWeather}
+            loading={loading}
+            avalanche={shownAvalanche}
+            uncovered={uncovered}
+            start={start}
+            onRetry={retryExposures}
+            onRetryWeather={retryForecast}
+            onRetryAvalanche={retryAvalanche}
+            onPick={(p, a) => {
+              if (snap === 'full') setSnap('half')
+              setDrawing(false)
+              setTarget({ points: a.samples.slice(p.from, p.to + 1).map((q): LonLat => [q.lon, q.lat]) })
+            }}
+          />
+        )}
+        {tab === 'weather' && (
+          <WeatherTable weather={shownWeather} outing={outing} low={ends.low} high={ends.high} onRetry={retryForecast} />
+        )}
+      </div>
+    </>
+  )
+
+  const css = { '--left': `${inset.left + 12}px`, '--bottom': `${inset.bottom}px`, '--sheet': `${sheet}px`, '--strip': `${STRIP}px` }
   return (
-    <div className="app">
+    <div className={`app ${wide ? 'wide' : 'narrow'}`} data-tab={tab} style={css as CSSProperties}>
       <MapView
-        points={points}
-        editing={editing}
+        points={shown}
+        legs={legs}
+        drawing={drawing}
         selected={selected}
         base={base}
         slopes={slopes}
-        cursor={useMemo(() => (at ? ([at.lon, at.lat] as LonLat) : null), [at])}
+        cursor={cursor}
         target={target}
+        inset={inset}
         risk={risk}
-        onAdd={(p) => commit((all) => [...all, p])}
-        onInsert={(i, p) => commit((all) => all.toSpliced(i, 0, p))}
-        onMove={(i, p) => commit((all) => all.with(i, p))}
+        onAdd={(p) => commit((all) => add(all, p, modeFor(sport, follow)))}
+        onInsert={(i, p) => (commit((all) => insert(all, i, p)), setSelected(drawing ? null : i))}
+        onMove={(i, p) => commit((all) => move(all, i, p))}
+        onLink={(i) => commit((all) => add(all, all.points[i], modeFor(sport, follow)))}
+        onRemove={(i) => commit((all) => remove(all, i))}
         onSelect={setSelected}
         onSlopeError={() => setSlopeError(true)}
         onSlopeLoading={setSlopeLoading}
       />
 
-      <Search onPick={(p) => setTarget({ points: [p.at] })} />
+      <div className="top">
+        <Search onPick={(p) => setTarget({ points: [p.at] })} />
+        {wide && toolbar}
+      </div>
+      {!wide && toolbar}
+
+      <div className="notices">
+        {routing && <p className="notice" role="status">Calcul de l'itinéraire…</p>}
+        {notice && (
+          <p className="notice" role="status">
+            {notice}{' '}
+            <button className="link" onClick={() => setNotice(null)}>
+              Fermer
+            </button>
+          </p>
+        )}
+        {lost > 0 && (
+          <p className="notice" role="status">
+            {lost > 1 ? `${lost} tronçons en ligne droite` : '1 tronçon en ligne droite'} (en pointillés) : pas de{' '}
+            {sport === 'bike' ? 'route' : 'chemin'} à moins de 250 m, ou détour démesuré.
+          </p>
+        )}
+        {legs.some((l) => l.state === 'error') && (
+          <p className="notice" role="status">
+            Le calcul d'itinéraire ne répond pas : les pointillés sont des lignes droites.{' '}
+            <button className="link" onClick={retryRoutes}>
+              Réessayer
+            </button>
+          </p>
+        )}
+        {failed && (
+          <p className="notice" role="status">
+            Les altitudes IGN n'ont pas pu être chargées : dénivelé et profil indisponibles, et le GPX serait sans altitude.{' '}
+            <button className="link" onClick={() => setRetry(retry + 1)}>
+              Réessayer
+            </button>
+          </p>
+        )}
+        {stats.gaps && (
+          <p className="notice" role="status">
+            Altitude inconnue sur une partie de la trace : le dénivelé est incomplet.
+          </p>
+        )}
+      </div>
 
       <section className="layers" aria-label="Fond de carte">
-        <div className="switch">
-          <button aria-pressed={base === 'plan'} onClick={() => setBase('plan')}>
-            Plan
-          </button>
-          <button aria-pressed={base === 'photo'} onClick={() => setBase('photo')}>
-            Photo
-          </button>
-        </div>
-        <label>
-          Pentes
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={slopes}
-            onChange={(e) => setSlopes(Number(e.target.value))}
-            aria-label="Opacité de la carte des pentes"
-          />
-        </label>
-        {slopes > 0 && (
-          <>
-            <ul>
-              {SLOPES.map(([label, color]) => (
-                <li key={label}>
-                  <i style={{ background: color }} />
-                  {label}
-                </li>
-              ))}
-            </ul>
-            <p role="status">
-              {slopeLoading ? '⏳ Pentes en cours de chargement…' : 'Sans couleur : moins de 30° ou pas de donnée.'}
-            </p>
-            {slopeError && (
-              <p className="warn">
-                ⚠ Des tuiles de pentes n'ont pas pu être chargées.{' '}
-                <button className="link" onClick={() => location.reload()}>
-                  Recharger
-                </button>
-              </p>
-            )}
-          </>
+        <button className="icon" aria-expanded={layers} onClick={() => setLayers(!layers)} aria-label="Calques" title="Calques">
+          <Layers size={19} />
+        </button>
+        {layers && (
+          <div>
+            <div className="switch">
+              <button aria-pressed={base === 'plan'} onClick={() => setBase('plan')}>
+                Plan
+              </button>
+              <button aria-pressed={base === 'photo'} onClick={() => setBase('photo')}>
+                Photo
+              </button>
+            </div>
+            <label>
+              Pentes
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={slopes}
+                onChange={(e) => setSlopes(Number(e.target.value))}
+                aria-label="Opacité de la carte des pentes"
+              />
+            </label>
+            <p>Sans couleur : moins de 30° ou pas de donnée. La carte des pentes ne dit rien de l'état de la neige.</p>
+          </div>
         )}
       </section>
 
-      <section className="panel">
-        <div className="bar">
-          <input
-            className="name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Nom de la trace"
-            aria-label="Nom de la trace"
-          />
-          <button className="primary" aria-pressed={editing} onClick={() => (setEditing(!editing), setSelected(null))}>
-            {editing ? 'Terminer' : 'Modifier'}
-          </button>
-          {editing && (
-            <>
-              <button onClick={undo} disabled={!history.past.length}>
-                Annuler
+      {slopes > 0 && (
+        <div className="legend" aria-label="Légende des pentes">
+          {SLOPES.map(([label, color]) => (
+            <span key={label}>
+              <i style={{ background: color }} />
+              {label}
+            </span>
+          ))}
+          <span role="status">
+            {slopeLoading ? 'Chargement…' : slopeError ? (
+              <button className="link" onClick={() => location.reload()}>
+                Pentes incomplètes, recharger
               </button>
-              <button onClick={redo} disabled={!history.future.length}>
-                Rétablir
-              </button>
-              {selected !== null ? (
-                <button onClick={remove}>Supprimer le point</button>
-              ) : (
-                <>
-                  <button onClick={() => commit((p) => [...p, ...p.slice(0, -1).reverse()])} disabled={!enough}>
-                    Aller-retour
-                  </button>
-                  <button onClick={() => commit((p) => p.toReversed())} disabled={!enough}>
-                    Inverser
-                  </button>
-                  <button onClick={() => commit(() => [])} disabled={!points.length}>
-                    Effacer
-                  </button>
-                </>
-              )}
-            </>
-          )}
-          <span className="gap" />
-          <button onClick={() => file.current!.click()}>Importer</button>
-          <button onClick={exportFile} disabled={!enough || !settled}>
-            Exporter GPX
-          </button>
-          <input
-            ref={file}
-            type="file"
-            accept=".gpx,application/gpx+xml,application/xml,text/xml"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              if (f) void importFile(f)
-              e.target.value = ''
-            }}
-          />
+            ) : null}
+          </span>
         </div>
+      )}
 
-        <div className="notices">
-          {notice && (
-            <p className="notice" role="status">
-              {notice}{' '}
-              <button className="link" onClick={() => setNotice(null)}>
-                Fermer
-              </button>
-            </p>
-          )}
-          {failed && (
-            <p className="notice" role="status">
-              Les altitudes IGN n'ont pas pu être chargées : dénivelé et profil indisponibles, et le GPX serait sans
-              altitude.{' '}
-              <button className="link" onClick={() => setRetry(retry + 1)}>
-                Réessayer
-              </button>
-            </p>
-          )}
-          {stats.gaps && (
-            <p className="notice" role="status">
-              Altitude inconnue sur une partie de la trace : le dénivelé est incomplet.
-            </p>
-          )}
-        </div>
+      {wide && (strip ? (
+        <section className="strip" aria-label="Profil">
+          {profile}
+          <button className="link" onClick={() => setStrip(false)}>
+            Masquer
+          </button>
+        </section>
+      ) : (
+        <button className="show-strip" onClick={() => setStrip(true)}>
+          Afficher le profil
+        </button>
+      ))}
 
-        <dl>
-          <div>
-            <dt>Distance</dt>
-            <dd>{enough ? `${km(stats.distance)} km` : '–'}</dd>
-          </div>
-          <div>
-            <dt>Montée</dt>
-            <dd>{value(stats.up)}</dd>
-          </div>
-          <div>
-            <dt>Descente</dt>
-            <dd>{value(stats.down)}</dd>
-          </div>
-          <div>
-            <dt>Point haut</dt>
-            <dd>{value(stats.max)}</dd>
-          </div>
-        </dl>
-        <div className="tabs">
-          <div role="tablist" aria-label="Analyse de la trace">
-            {TABS.map(([id, label]) => (
-              <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="analysis" onClick={() => setTab(id)}>
-                {label}
-              </button>
-            ))}
-          </div>
-          {tab !== 'profile' && <OutingPicker outing={outing} onChange={setOuting} />}
-        </div>
-        <div className="analysis" id="analysis" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-          {tab === 'profile' && (
-            <Profile
-              samples={samples}
-              hover={hover}
-              onHover={setHover}
-              message={message}
-              note={(i) => {
-                const e = exposures.state === 'ok' ? exposures.value[i] : undefined
-                return e?.slope == null ? '' : ` · terrain ${Math.round(e.slope)}° ${SECTORS[sector(e.aspect)]}`
-              }}
-            />
-          )}
-          {tab === 'hazard' && (
-            <Vigilance
-              samples={samples}
-              exposures={exposures}
-              passages={found}
-              weather={forecast}
-              loading={loading}
-              avalanche={avalanche}
-              ratings={ratings}
-              start={start}
-              onRetryAvalanche={retryAvalanche}
-              onRetry={retryExposures}
-              onRetryWeather={retryForecast}
-              onPick={(p) => setTarget({ points: line.slice(p.from, p.to + 1).map((q): LonLat => [q.lon, q.lat]) })}
-            />
-          )}
-          {tab === 'weather' && (
-            <WeatherTable weather={forecast} outing={outing} low={ends.low} high={ends.high} onRetry={retryForecast} />
-          )}
-        </div>
-      </section>
+      {!wide ? (
+        <Sheet snap={snap} onSnap={setSnap}>
+          {panel}
+        </Sheet>
+      ) : open ? (
+        <section className="side" style={{ width }}>
+          {panel}
+          <Grip width={width} onChange={setWidth} />
+        </section>
+      ) : (
+        <button className="icon reopen" onClick={() => setOpen(true)} aria-label="Ouvrir le panneau" title="Ouvrir le panneau">
+          <PanelLeftOpen size={19} />
+        </button>
+      )}
     </div>
+  )
+}
+
+/** Bord droit du panneau : on le tire pour l'élargir. */
+function Grip({ width, onChange }: { width: number; onChange(w: number): void }) {
+  const set = (w: number) => onChange(Math.round(Math.min(Math.min(720, innerWidth * 0.6), Math.max(350, w))))
+  return (
+    <div
+      className="grip"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Largeur du panneau"
+      aria-valuenow={width}
+      tabIndex={0}
+      onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+      onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && set(e.clientX - 12)}
+      onDoubleClick={() => set(400)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') set(width - 20)
+        if (e.key === 'ArrowRight') set(width + 20)
+      }}
+    />
   )
 }
 
@@ -475,6 +647,7 @@ function Search({ onPick }: { onPick(p: Place): void }) {
         if (found?.[0]) pick(found[0])
       }}
     >
+      <SearchIcon size={18} />
       <input
         type="search"
         value={q}

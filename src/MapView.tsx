@@ -4,6 +4,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef } from 'react'
 import type { LonLat } from './geo'
 import { tiles } from './ign'
+import type { Leg } from './route'
 
 maplibregl.setWorkerUrl(workerUrl)
 
@@ -11,33 +12,41 @@ export type Base = 'plan' | 'photo'
 /** Portion à surveiller : `level` 0 = sous une pente raide, 1 à 4 = classe de pente IGN. */
 export type Risk = { level: number; line: LonLat[] }
 type Props = {
+  /** Points modifiables, tels qu'affichés. */
   points: LonLat[]
-  editing: boolean
+  legs: Leg[]
+  /** Un clic sur la carte prolonge la trace. Déplacer un point reste possible dans tous les cas. */
+  drawing: boolean
   selected: number | null
   base: Base
   slopes: number
   cursor: LonLat | null
   /** Cadrage demandé ; un nouvel objet déclenche le déplacement. */
   target: { points: LonLat[] } | null
+  /** Largeur et hauteur (px) masquées par les panneaux. */
+  inset: { left: number; bottom: number }
   risk: Risk[]
   onAdd(p: LonLat): void
   onInsert(index: number, p: LonLat): void
   onMove(index: number, p: LonLat): void
   onSelect(index: number | null): void
+  onLink(index: number): void
+  onRemove(index: number): void
   onSlopeError(): void
   onSlopeLoading(loading: boolean): void
 }
 
 const ATTRIBUTION = '© <a href="https://geoservices.ign.fr">IGN</a> Géoplateforme'
 const VIEW = 'cairn.view'
+const LINES = ['line', 'line-unsure']
 
-const trackData = (points: LonLat[], selected: number | null): GeoJSON.FeatureCollection => ({
+const trackData = (points: LonLat[], legs: Leg[], selected: number | null): GeoJSON.FeatureCollection => ({
   type: 'FeatureCollection',
   features: [
-    ...points.slice(1).map((p, i) => ({
+    ...legs.map((l, i) => ({
       type: 'Feature' as const,
-      properties: { leg: i },
-      geometry: { type: 'LineString' as const, coordinates: [points[i], p] },
+      properties: { leg: i, sure: l.state === 'ok' },
+      geometry: { type: 'LineString' as const, coordinates: l.path },
     })),
     ...points.map((p, i) => ({
       type: 'Feature' as const,
@@ -96,9 +105,9 @@ export function MapView(props: Props) {
           plan: raster('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 19),
           photo: raster('ORTHOIMAGERY.ORTHOPHOTOS', 19, 'image/jpeg'),
           slopes: raster('GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN', 16),
-          track: { type: 'geojson', data: trackData([], null) },
+          track: { type: 'geojson', data: trackData([], [], null), attribution: 'Itinéraires © OpenStreetMap' },
           risk: { type: 'geojson', data: riskData([]) },
-          cursor: { type: 'geojson', data: trackData([], null) },
+          cursor: { type: 'geojson', data: trackData([], [], null) },
         },
         layers: [
           { id: 'plan', type: 'raster', source: 'plan' },
@@ -116,9 +125,16 @@ export function MapView(props: Props) {
             id: 'line',
             type: 'line',
             source: 'track',
-            filter: ['has', 'leg'],
+            filter: ['==', ['get', 'sure'], true],
             layout: { 'line-cap': 'round' },
             paint: { 'line-color': '#1757ac', 'line-width': 4 },
+          },
+          {
+            id: 'line-unsure',
+            type: 'line',
+            source: 'track',
+            filter: ['==', ['get', 'sure'], false],
+            paint: { 'line-color': '#1757ac', 'line-width': 4, 'line-dasharray': [2, 1.5] },
           },
           {
             id: 'risk-casing',
@@ -173,49 +189,72 @@ export function MapView(props: Props) {
 
     const source = () => map.getSource('track') as maplibregl.GeoJSONSource
     /** Élément de la trace sous le pointeur, avec une marge adaptée au doigt. */
-    const hit = (pt: { x: number; y: number }, layer: string, margin: number) =>
-      map.getLayer(layer) &&
+    const hit = (pt: { x: number; y: number }, layers: string[], margin: number) =>
+      layers.every((l) => map.getLayer(l)) &&
       map
         .queryRenderedFeatures(
           [
             [pt.x - margin, pt.y - margin],
             [pt.x + margin, pt.y + margin],
           ],
-          { layers: [layer] },
+          { layers },
         )
         .at(0)?.properties
     let margin = 5
-    let drag: { i: number; at: LonLat; moved: boolean } | null = null
+    /** `pull` : on tire sur la ligne, ce qui y crée un point. */
+    let drag: { i: number; at: LonLat; from: { x: number; y: number }; pull: boolean; moved: boolean } | null = null
     let swallowClick = false
+    type Pointer = maplibregl.MapMouseEvent | maplibregl.MapTouchEvent
 
-    const down = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
+    const down = (e: Pointer) => {
       const touch = 'touches' in e.originalEvent
-      margin = touch ? 16 : 5
+      margin = touch ? 16 : 6
       swallowClick = false
-      if (touch && (e.originalEvent as TouchEvent).touches.length > 1) {
-        drag = null
-        return
-      }
-      if (!latest.current.editing) return
-      const v = hit(e.point, 'vertices', margin)
-      if (!v) return
-      e.preventDefault()
-      drag = { i: v.i, at: e.lngLat.toArray() as LonLat, moved: false }
+      drag = null
+      if (touch && (e.originalEvent as TouchEvent).touches.length > 1) return
+      if (!touch && (e.originalEvent as MouseEvent).button !== 0) return
+      const { drawing, selected } = latest.current
+      const start = { at: e.lngLat.toArray() as LonLat, from: e.point, moved: false }
+      const v = hit(e.point, ['vertices'], margin)
+      // Au doigt, hors tracé, il faut d'abord toucher le point : sinon on le déplacerait en bougeant la carte.
+      if (v && (!touch || drawing || v.i === selected)) drag = { i: v.i, pull: false, ...start }
+      const l = !v && !touch && hit(e.point, LINES, margin)
+      if (l) drag = { i: l.leg + 1, pull: true, ...start }
+      if (drag) e.preventDefault()
     }
-    const move = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
+    const preview = ({ i, at, pull }: NonNullable<typeof drag>) => {
+      const { points, legs } = latest.current
+      if (pull) {
+        const bent: Leg[] = [
+          { path: [points[i - 1], at], state: 'pending' },
+          { path: [at, points[i]], state: 'pending' },
+        ]
+        return trackData(points.toSpliced(i, 0, at), legs.toSpliced(i - 1, 1, ...bent), i)
+      }
+      // Les points superposés (boucle, aller-retour) bougent ensemble.
+      const together = points.map((q) => q[0] === points[i][0] && q[1] === points[i][1])
+      const next = points.map((q, k) => (together[k] ? at : q))
+      const near = legs.map((l, k): Leg =>
+        together[k] || together[k + 1] ? { path: [next[k], next[k + 1]], state: 'pending' } : l,
+      )
+      return trackData(next, near, i)
+    }
+    const move = (e: Pointer) => {
       if (drag) {
         drag.at = e.lngLat.toArray() as LonLat
-        drag.moved = true
-        source().setData(trackData(latest.current.points.with(drag.i, drag.at), drag.i))
+        if (Math.hypot(e.point.x - drag.from.x, e.point.y - drag.from.y) > 3) drag.moved = true
+        if (drag.moved) source().setData(preview(drag))
       } else if (!('touches' in e.originalEvent)) {
-        const { editing } = latest.current
-        const over = editing && (hit(e.point, 'vertices', 5) ? 'grab' : hit(e.point, 'line', 5) ? 'copy' : 'crosshair')
-        map.getCanvas().style.cursor = over || ''
+        const { drawing } = latest.current
+        const v = hit(e.point, ['vertices'], 6)
+        const over = v ? (drawing ? 'pointer' : 'grab') : hit(e.point, LINES, 6) ? 'grab' : drawing ? 'crosshair' : ''
+        map.getCanvas().style.cursor = over
       }
     }
     const up = () => {
       if (drag?.moved) {
-        latest.current.onMove(drag.i, drag.at)
+        if (drag.pull) latest.current.onInsert(drag.i, drag.at)
+        else latest.current.onMove(drag.i, drag.at)
         swallowClick = true
       }
       drag = null
@@ -226,19 +265,29 @@ export function MapView(props: Props) {
     map.on('touchmove', move)
     window.addEventListener('mouseup', up)
     window.addEventListener('touchend', up)
+    map.on('contextmenu', (e) => {
+      const v = hit(e.point, ['vertices'], 10)
+      if (v) latest.current.onSelect(v.i)
+    })
     map.on('click', (e) => {
       if (swallowClick) {
         swallowClick = false
         return
       }
       const p = latest.current
-      if (!p.editing) return
       const at = e.lngLat.toArray() as LonLat
-      const v = hit(e.point, 'vertices', margin)
+      const v = hit(e.point, ['vertices'], margin)
+      if (p.drawing) {
+        if (!v) return p.onAdd(at)
+        const last = p.points.at(-1)!
+        const here = p.points[v.i]
+        // Le dernier point ne peut pas être relié à lui-même.
+        return here[0] === last[0] && here[1] === last[1] ? p.onSelect(p.points.length - 1) : p.onLink(v.i)
+      }
       if (v) return p.onSelect(v.i === p.selected ? null : v.i)
-      const l = hit(e.point, 'line', margin)
-      if (l) return p.onInsert(l.leg + 1, at)
-      p.onAdd(at)
+      const l = hit(e.point, LINES, margin)
+      if (l) p.onInsert(l.leg + 1, at)
+      else p.onSelect(null)
     })
     map.doubleClickZoom.disable()
 
@@ -264,7 +313,7 @@ export function MapView(props: Props) {
     }
   }, [])
 
-  const { points, selected, editing, base, slopes, cursor, target, risk } = props
+  const { points, legs, selected, drawing, base, slopes, cursor, target, risk } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -277,18 +326,44 @@ export function MapView(props: Props) {
     return () => void map.off('style.load', run)
   }
   useEffect(
-    () => whenReady((m) => (m.getSource('track') as maplibregl.GeoJSONSource).setData(trackData(points, selected))),
-    [points, selected],
+    () => whenReady((m) => (m.getSource('track') as maplibregl.GeoJSONSource).setData(trackData(points, legs, selected))),
+    [points, legs, selected],
   )
+  // Trace dense (GPX importé) : les points intermédiaires n'apparaissent qu'en zoomant.
+  const dense = points.length > 60
   useEffect(
     () =>
       whenReady((m) => {
-        // Hors édition, seuls le départ et l'arrivée restent visibles.
-        m.setFilter('vertices', editing ? ['has', 'role'] : ['in', ['get', 'role'], ['literal', ['start', 'end']]])
-        if (!editing) m.getCanvas().style.cursor = ''
+        const shown: maplibregl.ExpressionSpecification | number = dense ? ['step', ['zoom'], ['match', ['get', 'role'], 'mid', 0, 1], 13.5, 1] : 1
+        m.setPaintProperty('vertices', 'circle-opacity', shown)
+        m.setPaintProperty('vertices', 'circle-stroke-opacity', shown)
       }),
-    [editing],
+    [dense],
   )
+  useEffect(() => {
+    if (!drawing) mapRef.current!.getCanvas().style.cursor = ''
+  }, [drawing])
+  // Actions sur le point sélectionné
+  const place = selected === null ? undefined : points[selected]
+  useEffect(() => {
+    if (!place || selected === null) return
+    const box = document.createElement('div')
+    box.className = 'point-menu'
+    const action = (label: string, run: () => void) => {
+      const b = document.createElement('button')
+      b.textContent = label
+      b.onclick = run
+      box.append(b)
+    }
+    const end = latest.current.points.at(-1)!
+    if (end[0] !== place[0] || end[1] !== place[1]) action("Relier l'arrivée ici", () => latest.current.onLink(selected))
+    action('Supprimer', () => latest.current.onRemove(selected))
+    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 14, maxWidth: 'none', focusAfterOpen: false })
+      .setLngLat(place)
+      .setDOMContent(box)
+      .addTo(mapRef.current!)
+    return () => void popup.remove()
+  }, [place?.[0], place?.[1], selected])
   useEffect(
     () =>
       whenReady((m) => {
@@ -306,7 +381,7 @@ export function MapView(props: Props) {
   useEffect(
     () =>
       whenReady((m) =>
-        (m.getSource('cursor') as maplibregl.GeoJSONSource).setData(trackData(cursor ? [cursor] : [], null)),
+        (m.getSource('cursor') as maplibregl.GeoJSONSource).setData(trackData(cursor ? [cursor] : [], [], null)),
       ),
     [cursor],
   )
@@ -314,7 +389,11 @@ export function MapView(props: Props) {
     if (!target?.points.length) return
     const bounds = new maplibregl.LngLatBounds()
     target.points.forEach((p) => bounds.extend(p))
-    mapRef.current!.fitBounds(bounds, { padding: 50, maxZoom: 14, duration: 600 })
+    const map = mapRef.current!
+    const { clientWidth, clientHeight } = map.getContainer()
+    const left = Math.min(latest.current.inset.left, clientWidth * 0.55)
+    const hidden = Math.min(latest.current.inset.bottom, clientHeight * 0.55)
+    map.fitBounds(bounds, { padding: { top: 80, left: left + 50, right: 70, bottom: hidden + 40 }, maxZoom: 14, duration: 600 })
   }, [target])
 
   return <div ref={box} className="map" />

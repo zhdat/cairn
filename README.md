@@ -20,15 +20,34 @@ La trace en cours est enregistrée dans le navigateur (`localStorage`), sans syn
 
 - `src/geo.ts` : distances, rééchantillonnage, dénivelé, simplification
 - `src/ign.ts` : tuiles, altimétrie et recherche de lieux (Géoplateforme IGN)
+- `src/route.ts` : tracé par tronçons, droits ou calculés sur les chemins
+- `src/sport.ts` : réglages et durée estimée par sport
 - `src/MapView.tsx` : carte et édition de la trace
 - `src/Profile.tsx` : profil altimétrique
+- `src/Panels.tsx` : vigilance neige et météo
+- `src/Sheet.tsx` : volet du téléphone (sur ordinateur : panneau flottant redimensionnable)
 - `src/terrain.ts` : grille de relief IGN LiDAR HD (~7 m), pente, orientation, pentes raides au-dessus
 - `src/hazard.ts` : regroupement en passages à surveiller
 - `src/weather.ts` : météo Open-Meteo et versants sous le vent
 - `src/bra.ts` : lecture du bulletin, massif de chaque point, niveau par passage
 - `src/massifs.json` : contours officiels 2026 (data.gouv.fr, « Archive des bulletins avalanches », Licence Ouverte 2.0)
 - `server/bra.ts` : relais vers l'API Météo-France, cache de 10 min
-- `src/Conditions.tsx` : onglets Vigilance et Météo
+- `src/Conditions.tsx` : chargement du relief, de la météo et des bulletins
+
+## Itinéraires
+
+Calculés par le serveur public Valhalla de FOSSGIS (données OpenStreetMap), à raison d'une requête par seconde au plus :
+les deux extrémités de chaque tronçon lui sont envoyées. Un chemin à plus de 250 m d'un point, ou plus long que
+6 fois la ligne droite + 2 km, est refusé et remplacé par une ligne droite en pointillés.
+
+En trail, jusqu'à trois variantes sont demandées et comparées : un kilomètre de route compte triple. Les voies piétonnes
+de ville comptent comme des chemins ; un point intermédiaire aide à passer par la montagne.
+
+## Édition
+
+La trace se modifie à tout moment, même pendant l'analyse : glisser un point, ou tirer sur la ligne pour en créer un.
+« Tracer » ne sert qu'à prolonger la trace ; cliquer alors sur un point existant s'y relie (boucle). Les points
+superposés bougent ensemble. Au doigt, toucher d'abord le point, puis le glisser.
 
 ## Critères de vigilance
 

@@ -35,18 +35,21 @@ export async function bulletin(id: string, key: string | undefined): Promise<Rep
   return reply
 }
 
+/** Météo-France échoue parfois sans raison : un second essai suffit en général. */
 async function ask(id: string, key: string): Promise<Reply> {
-  try {
-    const res = await fetch(`${API}?id-massif=${id}&format=xml`, {
-      headers: { apikey: key },
-      signal: AbortSignal.timeout(12_000),
-    })
-    if (res.status === 401 || res.status === 403) return problem(503, 'key-refused')
-    if (res.status === 404) return problem(404, 'none')
-    const body = res.ok ? await res.text() : ''
-    if (!body.includes('<BULLETINS_NEIGE_AVALANCHE')) return problem(502, 'upstream')
-    return { status: 200, type: 'application/xml; charset=utf-8', body }
-  } catch {
-    return problem(502, 'upstream')
+  const signal = AbortSignal.timeout(12_000)
+  for (let left = 1; ; left--) {
+    try {
+      const res = await fetch(`${API}?id-massif=${id}&format=xml`, { headers: { apikey: key }, signal })
+      if (res.status === 401 || res.status === 403) return problem(503, 'key-refused')
+      if (res.status === 404) return problem(404, 'none')
+      const body = res.ok ? await res.text() : ''
+      if (body.includes('<BULLETINS_NEIGE_AVALANCHE')) return { status: 200, type: 'application/xml; charset=utf-8', body }
+      console.warn(`Bulletin ${id} : réponse ${res.status} inattendue`)
+    } catch (e) {
+      console.warn(`Bulletin ${id} : ${e instanceof Error ? e.message : e}`)
+    }
+    if (!left || signal.aborted) return problem(502, 'upstream')
+    await new Promise((r) => setTimeout(r, 500))
   }
 }

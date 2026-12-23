@@ -86,9 +86,9 @@ describe('relais Météo-France', () => {
     // Un massif différent à chaque fois : un échec est gardé quelques secondes.
     f.mockResolvedValueOnce(new Response('', { status: 401 }))
     expect(reason(await serve('8', good))).toBe('key-refused')
-    f.mockResolvedValueOnce(new Response('<html/>'))
+    f.mockImplementation(async () => new Response('<html/>'))
     expect(reason(await serve('9', good))).toBe('upstream')
-    f.mockRejectedValueOnce(new Error('réseau'))
+    f.mockRejectedValue(new Error('réseau'))
     expect(reason(await serve('10', good))).toBe('upstream')
   })
   it('ne redemande pas un bulletin récent, même demandé deux fois en même temps', async () => {
@@ -99,6 +99,12 @@ describe('relais Météo-France', () => {
     await serve('11', good)
     expect(f).toHaveBeenCalledTimes(1)
   })
+  it('réessaie une fois après une panne passagère', async () => {
+    const f = vi.fn(async () => new Response(real)).mockResolvedValueOnce(new Response('', { status: 502 }))
+    vi.stubGlobal('fetch', f)
+    expect((await serve('13', good)).status).toBe(200)
+    expect(f).toHaveBeenCalledTimes(2)
+  })
   it('garde un échec 20 s, puis redemande', async () => {
     const now = vi.spyOn(Date, 'now')
     const t = Date.now()
@@ -108,7 +114,7 @@ describe('relais Météo-France', () => {
     await serve('12', good)
     now.mockReturnValue(t + 19_000)
     await serve('12', good)
-    expect(f).toHaveBeenCalledTimes(1)
+    expect(f).toHaveBeenCalledTimes(2)
     f.mockResolvedValueOnce(new Response(real))
     now.mockReturnValue(t + 21_000)
     expect((await serve('12', good)).status).toBe(200)

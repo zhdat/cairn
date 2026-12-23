@@ -1,0 +1,134 @@
+:root {
+  color-scheme: light dark;
+  --surface: #ffffff;
+  --text: #191919;
+  --muted: #666666;
+  --line: #dcdcdc;
+  --accent: #1b64be;
+  --grade-0: #84b9f3;
+  --grade-1: #338ced;
+  --grade-2: #1b64be;
+  --grade-3: #0e3d7e;
+  font: 15px/1.4 system-ui, sans-serif;
+  color: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #191919;
+    --text: #efefef;
+    --muted: #9c9c9c;
+    --line: #383838;
+    --accent: #2370cd;
+    --grade-0: #1757ac;
+    --grade-1: #257de0;
+    --grade-2: #6aabf1;
+    --grade-3: #b6d5f8;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input { font: inherit; color: inherit; }
+button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: 0.45; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.link { min-height: 0; padding: 0; border: 0; background: none; text-decoration: underline; }
+
+.app { position: relative; display: flex; flex-direction: column; height: 100dvh; }
+.map { flex: 1; min-height: 0; }
+.map .maplibregl-ctrl { color: #191919; }
+
+.search, .layers { position: absolute; left: 12px; z-index: 2; }
+.search { top: 12px; width: min(300px, calc(100% - 76px)); }
+.search input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.search ul { margin: 4px 0 0; padding: 4px; list-style: none; border-radius: 6px; background: var(--surface); }
+.search li button { width: 100%; border: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.search li button:hover { background: var(--line); }
+.search .none { padding: 8px 12px; color: var(--muted); }
+.search:has(ul) { z-index: 3; }
+
+.layers {
+  top: 62px;
+  width: 190px;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 13px;
+}
+.switch { display: flex; }
+.switch button { flex: 1; min-height: 32px; border-radius: 0; }
+.switch button:first-child { border-radius: 6px 0 0 6px; }
+.switch button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.switch [aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.layers label { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.layers input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.layers ul { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin: 8px 0; padding: 0; list-style: none; }
+.layers i, .key i { display: inline-block; margin-right: 6px; border-radius: 2px; }
+.layers i { width: 12px; height: 12px; vertical-align: -1px; }
+.layers p { min-height: 2.8em; margin: 6px 0 0; color: var(--muted); }
+.layers .warn { color: var(--text); }
+
+.panel { position: relative; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--surface); }
+.bar { display: flex; gap: 6px; overflow-x: auto; margin: 0 -12px; padding: 2px 12px; }
+.bar > * { flex-shrink: 0; }
+.name { width: 220px; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: none; }
+.gap { flex: 1; }
+/* Au-dessus du panneau : sa hauteur ne doit pas changer, sinon la carte se décale pendant le tracé. */
+.notices { position: absolute; bottom: 100%; left: 12px; right: 60px; max-width: 560px; }
+.notice { margin: 0 0 10px; padding: 8px 12px; border-left: 3px solid #f18a59; border-radius: 6px; background: var(--surface); }
+.empty { margin: 0; padding-top: 12px; color: var(--muted); }
+dl { display: flex; gap: 28px; margin: 10px 0 0; }
+dt { font-size: 13px; color: var(--muted); }
+dd { margin: 0; font-size: 19px; font-weight: 600; }
+
+.profile { margin: 6px 0 0; }
+.profile figcaption { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); }
+.key i { width: 14px; height: 4px; vertical-align: 3px; }
+.plot { position: relative; height: 150px; touch-action: pan-y; }
+.plot svg { display: block; }
+.plot text { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.plot polyline { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.plot .area { fill: var(--muted); opacity: 0.12; }
+.plot .grid { stroke: var(--line); }
+.plot .cross { stroke: var(--muted); }
+.plot circle { fill: var(--text); stroke: var(--surface); stroke-width: 2; }
+.tip {
+  position: absolute;
+  top: 0;
+  display: flex;
+  gap: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+@media (max-width: 640px) {
+  .bar button { min-height: 42px; }
+  .name { width: 150px; height: 42px; }
+  .gap { display: none; }
+  dl { gap: 0; justify-content: space-between; }
+  dd { font-size: 16px; }
+  .plot { height: 120px; }
+  .layers { width: 168px; padding: 8px; font-size: 12px; }
+}

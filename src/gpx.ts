@@ -1,0 +1,37 @@
+import type { LonLat, Sample } from './geo'
+
+const esc = (s: string) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`)
+
+export function toGpx(name: string, samples: Sample[]): string {
+  const pts = samples.map(
+    (s) =>
+      `      <trkpt lat="${s.lat.toFixed(6)}" lon="${s.lon.toFixed(6)}">` +
+      (s.ele === null ? '' : `<ele>${s.ele.toFixed(1)}</ele>`) +
+      '</trkpt>',
+  )
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Cairn" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>${esc(name)}</name>
+    <trkseg>
+${pts.join('\n')}
+    </trkseg>
+  </trk>
+</gpx>
+`
+}
+
+export function parseGpx(xml: string): { name: string | null; points: LonLat[]; segments: number } {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml')
+  if (doc.getElementsByTagName('parsererror').length) throw new Error("Ce fichier n'est pas un GPX valide.")
+  const all = (tag: string) => [...doc.getElementsByTagNameNS('*', tag)]
+  const nodes = all('trkpt').length ? all('trkpt') : all('rtept')
+  const points = nodes
+    .map((n): LonLat => [parseFloat(n.getAttribute('lon') ?? ''), parseFloat(n.getAttribute('lat') ?? '')])
+    .filter(([lon, lat]) => Math.abs(lon) <= 180 && Math.abs(lat) <= 85)
+  if (points.length < 2) throw new Error('Aucune trace trouvée dans ce fichier.')
+  const holder = all('trk')[0] ?? all('rte')[0]
+  const name = [...(holder?.children ?? [])].find((c) => c.localName === 'name')?.textContent?.trim()
+  const segments = all('trkseg').filter((s) => s.getElementsByTagNameNS('*', 'trkpt').length).length
+  return { name: name || null, points, segments: Math.max(1, segments) }
+}

@@ -1,0 +1,211 @@
+import type { LonLat } from './geo'
+
+/** Grille de relief IGN en Web Mercator : 10 m projetés, soit environ 7 m réels en montagne. */
+export const CELL = 10
+export const N = 256
+const SPAN = CELL * N
+const EARTH = 6378137
+const MAX_TILES = 90
+
+/** Distance horizontale maximale à laquelle on cherche une pente raide au-dessus de la trace. */
+const REACH = 700
+/** Angle minimal entre la zone de départ et la trace : en dessous, on suppose que l'avalanche s'arrête avant. */
+const RUNOUT = Math.tan((25 * Math.PI) / 180)
+export const STEEP = 30
+const RAYS = 64
+
+export const SECTORS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO']
+/** Secteur (0 = N, 1 = NE…) d'une direction en degrés. */
+export const sector = (deg: number) => Math.round((((deg % 360) + 360) % 360) / 45) % 8
+
+const mercator = ([lon, lat]: LonLat): [number, number] => [
+  (lon * Math.PI * EARTH) / 180,
+  Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * EARTH,
+]
+
+/** Colonnes vers l'est, lignes vers le nord. NaN = altitude inconnue. */
+export class Grid {
+  private tiles = new Map<string, Float32Array>()
+  set(tx: number, ty: number, data: Float32Array) {
+    this.tiles.set(`${tx},${ty}`, data)
+  }
+  at(c: number, r: number): number {
+    const tx = Math.floor(c / N)
+    const ty = Math.floor(r / N)
+    if (tx !== this.tx || ty !== this.ty) {
+      this.tx = tx
+      this.ty = ty
+      this.tile = this.tiles.get(`${tx},${ty}`)
+    }
+    const z = this.tile?.[(N - 1 - (r - ty * N)) * N + (c - tx * N)]
+    return z === undefined || z <= -1000 ? NaN : z
+  }
+  private tx = NaN
+  private ty = NaN
+  private tile: Float32Array | undefined
+}
+
+/** Pente (degrés) et orientation du versant (degrés, 0 = nord) par la méthode de Horn. */
+export function slopeAt(g: Grid, c: number, r: number, cell: number): { slope: number; aspect: number } {
+  const nw = g.at(c - 1, r + 1)
+  const n = g.at(c, r + 1)
+  const ne = g.at(c + 1, r + 1)
+  const w = g.at(c - 1, r)
+  const e = g.at(c + 1, r)
+  const sw = g.at(c - 1, r - 1)
+  const s = g.at(c, r - 1)
+  const se = g.at(c + 1, r - 1)
+  const dx = (ne + 2 * e + se - nw - 2 * w - sw) / (8 * cell)
+  const dy = (nw + 2 * n + ne - sw - 2 * s - se) / (8 * cell)
+  return {
+    slope: (Math.atan(Math.hypot(dx, dy)) * 180) / Math.PI,
+    aspect: ((Math.atan2(-dx, -dy) * 180) / Math.PI + 360) % 360,
+  }
+}
+
+export type Exposure = {
+  /** Pente la plus raide à moins de 15 m environ ; null si le relief est inconnu. */
+  slope: number | null
+  aspect: number
+  /** Orientations (masque de secteurs) des pentes raides qui dominent ce point ; 0 = aucune trouvée. */
+  above: number
+  /** Le relief manque dans une partie des alentours. */
+  partial: boolean
+}
+
+export function exposureAt(g: Grid, p: LonLat): Exposure {
+  const [x, y] = mercator(p)
+  const cell = CELL * Math.cos((p[1] * Math.PI) / 180)
+  const c0 = Math.floor(x / CELL)
+  const r0 = Math.floor(y / CELL)
+  let slope = -1
+  let aspect = 0
+  let partial = false
+  for (let dc = -2; dc <= 2; dc++)
+    for (let dr = -2; dr <= 2; dr++) {
+      if (dc * dc + dr * dr > 5) continue
+      const s = slopeAt(g, c0 + dc, r0 + dr, cell)
+      if (Number.isNaN(s.slope)) partial = true
+      else if (s.slope > slope) ({ slope, aspect } = s)
+    }
+
+  // Rayons autour du point. Une pente raide compte si elle est tournée vers le point et si le
+  // terrain reste sous la ligne d'énergie qui part d'elle (une crête intermédiaire la masque).
+  let above = 0
+  let hits = 0
+  const steps = Math.floor(REACH / cell)
+  for (let k = 0; k < RAYS; k++) {
+    const a = (k / RAYS) * 2 * Math.PI
+    const [sx, sy] = [Math.sin(a), Math.cos(a)]
+    const back = ((k / RAYS) * 360 + 180) % 360
+    let line = g.at(c0, r0)
+    for (let i = 1; i <= steps; i++) {
+      const c = c0 + Math.round(sx * i)
+      const r = r0 + Math.round(sy * i)
+      const z = g.at(c, r)
+      if (Number.isNaN(z) || Number.isNaN(line)) {
+        partial = true
+        break
+      }
+      const energy = z - i * cell * RUNOUT
+      if (energy < line - 2) continue
+      line = Math.max(line, energy)
+      if (i < 3) continue // déjà compté comme pente traversée
+      const s = slopeAt(g, c, r, cell)
+      const off = Math.abs(((s.aspect - back + 540) % 360) - 180)
+      if (s.slope >= STEEP && off <= 45) {
+        hits++
+        above |= 1 << sector(s.aspect)
+      }
+    }
+  }
+  // Quelques cellules isolées sont du bruit (talus, rocher).
+  return { slope: slope < 0 ? null : slope, aspect, above: hits >= 6 ? above : 0, partial }
+}
+
+// Le LiDAR HD colle nettement mieux à la carte des pentes de l'IGN que l'ancien relief,
+// qui ne sert qu'à combler les zones sans LiDAR.
+const LIDAR = 'IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93'
+const OLDER = 'ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES'
+
+export async function relief(tx: number, ty: number): Promise<Float32Array> {
+  const z = await download(LIDAR, tx, ty)
+  if (z.every((v) => v > -1000)) return z
+  const older = await download(OLDER, tx, ty)
+  return z.map((v, i) => (v > -1000 ? v : older[i]))
+}
+
+const cache = new Map<string, Promise<Float32Array>>()
+
+function tile(tx: number, ty: number): Promise<Float32Array> {
+  const key = `${tx},${ty}`
+  let t = cache.get(key)
+  if (!t) {
+    t = relief(tx, ty)
+    cache.set(key, t)
+    t.catch(() => cache.delete(key))
+    if (cache.size > 200) cache.delete(cache.keys().next().value!)
+  }
+  return t
+}
+
+async function download(layer: string, tx: number, ty: number): Promise<Float32Array> {
+  const [x, y] = [tx * SPAN, ty * SPAN]
+  const url =
+    'https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&CRS=EPSG:3857' +
+    `&LAYERS=${layer}&FORMAT=image/x-bil;bits=32&WIDTH=${N}&HEIGHT=${N}` +
+    `&BBOX=${x},${y},${x + SPAN},${y + SPAN}`
+  for (let attempt = 0; ; attempt++) {
+    let res: Response
+    try {
+      res = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+    } catch (e) {
+      // L'IGN laisse parfois une requête sans réponse : une nouvelle tentative suffit en général.
+      if (attempt < 2 && (e as Error).name === 'TimeoutError') continue
+      throw e
+    }
+    if (res.ok) {
+      const data = await res.arrayBuffer()
+      if (data.byteLength !== N * N * 4) throw new Error('Grille de relief IGN illisible')
+      return new Float32Array(data)
+    }
+    if (attempt >= 2 || (res.status !== 429 && res.status < 500)) throw new Error(`Relief IGN : HTTP ${res.status}`)
+    await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt))
+  }
+}
+
+export class TooLong extends Error {}
+
+/** Analyse chaque point. Rejette si une partie du relief n'a pas pu être téléchargée. */
+export async function analyse(points: { lon: number; lat: number }[], signal: AbortSignal): Promise<Exposure[]> {
+  const wanted = new Set<string>()
+  for (const p of points) {
+    const [x, y] = mercator([p.lon, p.lat])
+    const m = REACH / Math.cos((p.lat * Math.PI) / 180) + 3 * CELL
+    for (let tx = Math.floor((x - m) / SPAN); tx <= Math.floor((x + m) / SPAN); tx++)
+      for (let ty = Math.floor((y - m) / SPAN); ty <= Math.floor((y + m) / SPAN); ty++) wanted.add(`${tx},${ty}`)
+  }
+  if (wanted.size > MAX_TILES) throw new TooLong()
+
+  const grid = new Grid()
+  const queue = [...wanted]
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      for (let key = queue.pop(); key; key = queue.pop()) {
+        signal.throwIfAborted()
+        const [tx, ty] = key.split(',').map(Number)
+        grid.set(tx, ty, await tile(tx, ty))
+      }
+    }),
+  )
+  const out: Exposure[] = []
+  for (const p of points) {
+    // Rend la main régulièrement pour que la carte reste fluide.
+    if (out.length % 100 === 0) {
+      await new Promise((r) => setTimeout(r))
+      signal.throwIfAborted()
+    }
+    out.push(exposureAt(grid, [p.lon, p.lat]))
+  }
+  return out
+}

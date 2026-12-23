@@ -17,9 +17,9 @@ function ticks(min: number, max: number, count: number): number[] {
   return out
 }
 
-type Props = { samples: Sample[]; hover: number | null; onHover(i: number | null): void; message: string }
+type Props = { samples: Sample[]; hover: number | null; onHover(i: number | null): void; message: string; note(i: number): string }
 
-export function Profile({ samples, hover, onHover, message }: Props) {
+export function Profile({ samples, hover, onHover, message, note }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const [{ w, h }, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -153,6 +153,7 @@ export function Profile({ samples, hover, onHover, message }: Props) {
             <b>{s.ele === null ? 'Altitude inconnue' : `${metres(s.ele)} m`}</b>
             <span>
               {km(s.d)} km{g !== null && ` · ${g > 0 ? '+' : ''}${Math.round(g)} %`}
+              {note(hover!)}
             </span>
           </div>
         )}

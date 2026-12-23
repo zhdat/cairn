@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  OutingPicker, startIndex, useExposures, useWeather, Vigilance, WeatherTable, type Outing,
+} from './Conditions'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
+import { passages, slopeClass } from './hazard'
 import { elevations, searchPlaces, type Place } from './ign'
-import { MapView, type Base } from './MapView'
+import { MapView, type Base, type Risk } from './MapView'
 import { km, metres, Profile } from './Profile'
+import { SECTORS, sector } from './terrain'
+import { windLoading } from './weather'
 
 const STORE = 'cairn.track'
 const SLOPES = [
@@ -12,6 +18,18 @@ const SLOPES = [
   ['40–45°', '#f01010'],
   ['> 45°', '#c987b9'],
 ]
+
+const TABS = [
+  ['profile', 'Profil'],
+  ['hazard', 'Vigilance neige'],
+  ['weather', 'Météo'],
+] as const
+
+/** Aujourd'hui avant midi, sinon demain. */
+function nextOuting(): Outing {
+  const hour = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Paris' }))
+  return { day: hour < 12 ? 0 : 1, hour: 8 }
+}
 
 function saved(): { name: string; points: LonLat[] } {
   try {
@@ -38,6 +56,8 @@ export function App() {
   const [target, setTarget] = useState<{ points: LonLat[] } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const file = useRef<HTMLInputElement>(null)
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>('profile')
+  const [outing, setOuting] = useState(nextOuting)
 
   useEffect(() => {
     try {
@@ -125,6 +145,42 @@ export function App() {
     }
   }, [samples])
 
+  // Météo au point bas et au point haut
+  const ends = useMemo(() => {
+    const known = samples.flatMap((s) => (s.ele === null ? [] : [{ lon: s.lon, lat: s.lat, ele: s.ele }]))
+    if (known.length < 2) return { low: null, high: null }
+    return { low: known.reduce((a, b) => (b.ele < a.ele ? b : a)), high: known.reduce((a, b) => (b.ele > a.ele ? b : a)) }
+  }, [samples])
+  const [forecast, retryForecast] = useWeather(ends.low, ends.high, tab !== 'profile')
+  const loading = useMemo(() => {
+    if (forecast.state !== 'ok') return null
+    const start = startIndex(forecast.value, outing)
+    return start < 0 ? null : windLoading(forecast.value, start)
+  }, [forecast, outing])
+  const [exposures, retryExposures] = useExposures(line, tab === 'hazard')
+  const found = useMemo(
+    () => (exposures.state === 'ok' ? passages(samples, exposures.value, loading?.sectors ?? []) : []),
+    [samples, exposures, loading],
+  )
+  const risk = useMemo<Risk[]>(() => {
+    if (exposures.state !== 'ok') return []
+    const out: Risk[] = []
+    for (const p of found) {
+      let run: Risk | null = null
+      for (let i = p.from; i <= p.to; i++) {
+        const level = slopeClass(exposures.value[i].slope)
+        const at: LonLat = [line[i].lon, line[i].lat]
+        if (run && run.level === level) run.line.push(at)
+        else {
+          run?.line.push(at)
+          run = { level, line: run ? [at] : [...(i > 0 ? [[line[i - 1].lon, line[i - 1].lat] as LonLat] : []), at] }
+          out.push(run)
+        }
+      }
+    }
+    return out.filter((r) => r.line.length > 1)
+  }, [exposures, found, line])
+
   const importFile = async (f: File) => {
     try {
       const gpx = parseGpx(await f.text())
@@ -175,6 +231,7 @@ export function App() {
         slopes={slopes}
         cursor={useMemo(() => (at ? ([at.lon, at.lat] as LonLat) : null), [at])}
         target={target}
+        risk={risk}
         onAdd={(p) => commit((all) => [...all, p])}
         onInsert={(i, p) => commit((all) => all.toSpliced(i, 0, p))}
         onMove={(i, p) => commit((all) => all.with(i, p))}
@@ -329,7 +386,45 @@ export function App() {
             <dd>{value(stats.max)}</dd>
           </div>
         </dl>
-        <Profile samples={samples} hover={hover} onHover={setHover} message={message} />
+        <div className="tabs">
+          <div role="tablist" aria-label="Analyse de la trace">
+            {TABS.map(([id, label]) => (
+              <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="analysis" onClick={() => setTab(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {tab !== 'profile' && <OutingPicker outing={outing} onChange={setOuting} />}
+        </div>
+        <div className="analysis" id="analysis" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+          {tab === 'profile' && (
+            <Profile
+              samples={samples}
+              hover={hover}
+              onHover={setHover}
+              message={message}
+              note={(i) => {
+                const e = exposures.state === 'ok' ? exposures.value[i] : undefined
+                return e?.slope == null ? '' : ` · terrain ${Math.round(e.slope)}° ${SECTORS[sector(e.aspect)]}`
+              }}
+            />
+          )}
+          {tab === 'hazard' && (
+            <Vigilance
+              samples={samples}
+              exposures={exposures}
+              passages={found}
+              weather={forecast}
+              loading={loading}
+              onRetry={retryExposures}
+              onRetryWeather={retryForecast}
+              onPick={(p) => setTarget({ points: line.slice(p.from, p.to + 1).map((q): LonLat => [q.lon, q.lat]) })}
+            />
+          )}
+          {tab === 'weather' && (
+            <WeatherTable weather={forecast} outing={outing} low={ends.low} high={ends.high} onRetry={retryForecast} />
+          )}
+        </div>
       </section>
     </div>
   )

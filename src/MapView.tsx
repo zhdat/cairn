@@ -8,6 +8,8 @@ import { tiles } from './ign'
 maplibregl.setWorkerUrl(workerUrl)
 
 export type Base = 'plan' | 'photo'
+/** Portion à surveiller : `level` 0 = sous une pente raide, 1 à 4 = classe de pente IGN. */
+export type Risk = { level: number; line: LonLat[] }
 type Props = {
   points: LonLat[]
   editing: boolean
@@ -17,6 +19,7 @@ type Props = {
   cursor: LonLat | null
   /** Cadrage demandé ; un nouvel objet déclenche le déplacement. */
   target: { points: LonLat[] } | null
+  risk: Risk[]
   onAdd(p: LonLat): void
   onInsert(index: number, p: LonLat): void
   onMove(index: number, p: LonLat): void
@@ -45,6 +48,15 @@ const trackData = (points: LonLat[], selected: number | null): GeoJSON.FeatureCo
       geometry: { type: 'Point' as const, coordinates: p },
     })),
   ],
+})
+
+const riskData = (risk: Risk[]): GeoJSON.FeatureCollection => ({
+  type: 'FeatureCollection',
+  features: risk.map((r) => ({
+    type: 'Feature',
+    properties: { level: r.level },
+    geometry: { type: 'LineString', coordinates: r.line },
+  })),
 })
 
 function savedView(): { center: LonLat; zoom: number } {
@@ -85,6 +97,7 @@ export function MapView(props: Props) {
           photo: raster('ORTHOIMAGERY.ORTHOPHOTOS', 19, 'image/jpeg'),
           slopes: raster('GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN', 16),
           track: { type: 'geojson', data: trackData([], null) },
+          risk: { type: 'geojson', data: riskData([]) },
           cursor: { type: 'geojson', data: trackData([], null) },
         },
         layers: [
@@ -106,6 +119,21 @@ export function MapView(props: Props) {
             filter: ['has', 'leg'],
             layout: { 'line-cap': 'round' },
             paint: { 'line-color': '#1757ac', 'line-width': 4 },
+          },
+          {
+            id: 'risk-casing',
+            type: 'line',
+            source: 'risk',
+            paint: { 'line-color': '#191919', 'line-width': 9 },
+          },
+          {
+            id: 'risk',
+            type: 'line',
+            source: 'risk',
+            paint: {
+              'line-color': ['match', ['get', 'level'], 1, '#f6e500', 2, '#f77a1b', 3, '#f01010', 4, '#c987b9', '#ffffff'],
+              'line-width': 5,
+            },
           },
           {
             id: 'vertices',
@@ -236,7 +264,7 @@ export function MapView(props: Props) {
     }
   }, [])
 
-  const { points, selected, editing, base, slopes, cursor, target } = props
+  const { points, selected, editing, base, slopes, cursor, target, risk } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -270,6 +298,10 @@ export function MapView(props: Props) {
         m.setPaintProperty('slopes', 'raster-opacity', slopes)
       }),
     [base, slopes],
+  )
+  useEffect(
+    () => whenReady((m) => (m.getSource('risk') as maplibregl.GeoJSONSource).setData(riskData(risk))),
+    [risk],
   )
   useEffect(
     () =>

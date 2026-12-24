@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, Bike, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
+  ArrowLeftRight, Bike, ChevronLeft, ChevronRight, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
   PencilLine, Redo2, Repeat, RotateCcwSquare, Search as SearchIcon, TreePine, Undo2, Upload, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -19,6 +19,8 @@ import {
   add, convert, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
 } from './route'
 import { Sheet, snapHeight, useMedia, type Snap } from './Sheet'
+import { best, passes, type Pass } from './snow'
+import { SNOW_ZOOMS } from './snowTile'
 import { duration, hours, modeFor, SPORTS, type Sport } from './sport'
 import { SECTORS, sector } from './terrain'
 import { windLoading } from './weather'
@@ -33,6 +35,7 @@ const SLOPES = [
 const ICONS: Record<Sport, LucideIcon> = { ski: MountainSnow, hike: Mountain, trail: TreePine, run: Footprints, bike: Bike }
 const WIDTH = 'cairn.panel'
 const METHOD = 'cairn.method'
+const TILTED = 'cairn.3d'
 const NONE: Avalanche[] = []
 
 /** Hauteur (px) du bandeau de profil sur ordinateur. */
@@ -91,6 +94,11 @@ export function App() {
   const [selected, setSelected] = useState<number | null>(null)
   const [base, setBase] = useState<Base>('plan')
   const [slopes, setSlopes] = useState(SPORTS[initial.sport].snow ? 0.5 : 0)
+  const [view, setView] = useState<{ center: LonLat; zoom: number } | null>(null)
+  const [snowPasses, setSnowPasses] = useState<Pass[] | 'error' | null>(null)
+  const [pickedDay, setPickedDay] = useState<string | null>(null)
+  const [tilted, setTilted] = useState(false)
+  const [reliefLoading, setReliefLoading] = useState(false)
   const [slopeLoading, setSlopeLoading] = useState(true)
   const [slopeError, setSlopeError] = useState(false)
   const [hover, setHover] = useState<number | null>(null)
@@ -163,6 +171,32 @@ export function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [undo, redo, removeSelected])
+
+  // Dates des images satellites au centre de la carte
+  const [lon, lat] = view?.center.map((v) => Math.round(v * 20) / 20) ?? []
+  useEffect(() => {
+    if (base !== 'snow' || lon === undefined || lat === undefined) return
+    const abort = new AbortController()
+    const t = setTimeout(async () => {
+      try {
+        setSnowPasses(await passes([lon, lat], abort.signal))
+      } catch (e) {
+        if (abort.signal.aborted) return
+        console.error(e)
+        setSnowPasses('error')
+      }
+    }, 300)
+    return () => {
+      clearTimeout(t)
+      abort.abort()
+    }
+  }, [base, lon, lat])
+  const days = Array.isArray(snowPasses) ? snowPasses : []
+  // Une date choisie ailleurs ne vaut que si le satellite est aussi passé ici ce jour-là.
+  const bestDay = best(days, Date.now())
+  const snowDay = days.some((p) => p.day === pickedDay) ? pickedDay : bestDay
+  const snowAt = days.findIndex((p) => p.day === snowDay)
+  const snowPass = days[snowAt]
 
   // Altitudes : chaque résultat reste lié aux points qui l'ont demandé.
   const line = useMemo(() => densify(flatten(points, legs)), [points, legs])
@@ -330,6 +364,17 @@ export function App() {
       console.error(e)
       if (n === lookup.current) setNotice(`« ${title} » n'a pas pu être chargé.`)
     }
+  }
+
+  const tilt = () => {
+    setTilted(!tilted)
+    if (tilted || localStorage.getItem(TILTED)) return
+    localStorage.setItem(TILTED, '1')
+    setNotice(
+      matchMedia('(pointer: coarse)').matches
+        ? 'Vue 3D : tourne avec deux doigts, incline en les glissant ensemble vers le haut ou le bas.'
+        : 'Vue 3D : glisse avec le bouton droit pour tourner et incliner.',
+    )
   }
 
   const importFile = async (f: File) => {
@@ -555,7 +600,9 @@ export function App() {
         drawing={drawing}
         selected={selected}
         base={base}
+        snowDay={snowDay}
         slopes={slopes}
+        relief={tilted}
         cursor={cursor}
         target={target}
         inset={inset}
@@ -569,6 +616,10 @@ export function App() {
         onChoose={choose}
         onPastState={setPastState}
         onLayerError={() => setNotice('Itinéraires connus : une partie de la carte ne se charge pas.')}
+        onReliefError={() => setNotice('Vue 3D : une partie du relief ne se charge pas, elle peut paraître plate à tort.')}
+        onSnowError={() => setNotice('Images satellites : une partie ne se charge pas. Change de fond puis reviens pour réessayer.')}
+        onView={(center, zoom) => setView({ center, zoom })}
+        onReliefLoading={setReliefLoading}
         onAdd={(p) => commit((all) => add(all, p, modeFor(sport, follow)))}
         onInsert={(i, p) => (commit((all) => insert(all, i, p)), setSelected(drawing ? null : i))}
         onMove={(i, p) => commit((all) => move(all, i, p))}
@@ -587,6 +638,7 @@ export function App() {
 
       <div className="notices">
         {routing && <p className="notice" role="status">Calcul de l'itinéraire…</p>}
+        {tilted && reliefLoading && <p className="notice" role="status">Chargement du relief…</p>}
         {notice && (
           <p className="notice" role="status">
             {notice}{' '}
@@ -628,6 +680,9 @@ export function App() {
         <button className="icon" aria-expanded={layers} onClick={() => setLayers(!layers)} aria-label="Calques" title="Calques">
           <Layers size={19} />
         </button>
+        <button className="icon three" aria-pressed={tilted} onClick={tilt} aria-label="Vue 3D" title="Vue 3D">
+          3D
+        </button>
         {layers && (
           <div>
             <div className="switch">
@@ -637,7 +692,52 @@ export function App() {
               <button aria-pressed={base === 'photo'} onClick={() => setBase('photo')}>
                 Photo
               </button>
+              <button aria-pressed={base === 'snow'} onClick={() => setBase('snow')}>
+                Neige
+              </button>
             </div>
+            {base === 'snow' && (
+              <>
+                <div className="passes">
+                  <button
+                    className="icon"
+                    aria-label="Image plus ancienne"
+                    title="Image plus ancienne"
+                    disabled={snowAt < 0 || snowAt >= days.length - 1}
+                    onClick={() => setPickedDay(days[snowAt + 1].day)}
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <span role="status">
+                    {snowPass ? (
+                      <>
+                        <b>{day(snowPass.day)}</b>
+                        <br />
+                        {Math.round(snowPass.clouds)} % de nuages
+                      </>
+                    ) : snowPasses === null ? 'Chargement…' : snowPasses === 'error' ? 'Dates indisponibles' : 'Aucune image récente'}
+                  </span>
+                  <button
+                    className="icon"
+                    aria-label="Image plus récente"
+                    title="Image plus récente"
+                    disabled={snowAt <= 0}
+                    onClick={() => setPickedDay(days[snowAt - 1].day)}
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+                {snowDay !== bestDay && (
+                  <button className="link" onClick={() => setPickedDay(null)}>
+                    Revenir à l'image conseillée
+                  </button>
+                )}
+                <p>
+                  La neige vient du satellite, à 10 m près. De près, les détails viennent d'une photo IGN d'été et du relief : ils ne montrent pas la neige du jour. La date conseillée dépend du centre de la carte. Il a pu neiger ou fondre depuis. Les nuages sont teintés en rose, mais certains
+                  peuvent échapper au tri : compare deux dates. Hachures : pas d'image ce jour-là, essaie une autre date. Rien ici ne renseigne sur l'épaisseur ni la stabilité.
+                </p>
+              </>
+            )}
             <label>
               Pentes
               <input
@@ -714,6 +814,17 @@ export function App() {
         )}
       </section>
 
+      {base === 'snow' && (
+        <p className="snow-date" role="status">
+          {view && view.zoom < SNOW_ZOOMS.minzoom
+            ? 'Zoome pour voir la neige'
+            : snowPass
+              ? `Satellite, ${day(snowPass.day)}`
+              : snowPasses === null
+                ? 'Chargement…'
+                : 'Date inconnue'}
+        </p>
+      )}
       {slopes > 0 && (
         <div className="legend" aria-label="Légende des pentes">
           {SLOPES.map(([label, color]) => (

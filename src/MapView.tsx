@@ -7,15 +7,30 @@ import { CLPA, drawTile } from './clpa'
 import type { LonLat } from './geo'
 import { tiles } from './ign'
 import { KNOWN } from './known'
+import { RELIEF, RELIEF_ZOOM, readRelief, reliefTile, SHADE, SHADE_SIZE, SHADE_ZOOM } from './relief'
 import type { Leg } from './route'
+import { SNOW, SNOW_ZOOMS, snowTile } from './snowTile'
 
 maplibregl.setWorkerUrl(workerUrl)
 maplibregl.addProtocol('clpa', async ({ url }) => {
   const [z, x, y] = url.slice('clpa://'.length).split('/').map(Number)
   return { data: await drawTile(z, x, y) }
 })
+maplibregl.addProtocol('snow', async ({ url }, abort) => {
+  const [day, z, x, y] = url.slice('snow://'.length).split('/')
+  return { data: await snowTile(day, Number(z), Number(x), Number(y), abort.signal) }
+})
+maplibregl.addProtocol('relief', async ({ url }, abort) => {
+  const [z, x, y] = url.slice('relief://'.length).split('/').map(Number)
+  return { data: await reliefTile(z, x, y, abort.signal) }
+})
 
-export type Base = 'plan' | 'photo'
+maplibregl.addProtocol('shade', async ({ url }, abort) => {
+  const [z, x, y] = url.slice('shade://'.length).split('/').map(Number)
+  return { data: await reliefTile(z, x, y, abort.signal, SHADE_SIZE) }
+})
+
+export type Base = 'plan' | 'photo' | 'snow'
 /** Portion à surveiller : `level` 0 = sous une pente raide, 1 à 4 = classe de pente IGN. */
 export type Risk = { level: number; line: LonLat[] }
 export type PastState = 'loading' | 'ok' | 'error'
@@ -28,7 +43,11 @@ type Props = {
   drawing: boolean
   selected: number | null
   base: Base
+  /** Jour de l'image satellite ; null = pas encore connu. */
+  snowDay: string | null
   slopes: number
+  /** Vue en relief, orientable. */
+  relief: boolean
   cursor: LonLat | null
   /** Cadrage demandé ; un nouvel objet déclenche le déplacement. */
   target: { points: LonLat[] } | null
@@ -47,6 +66,10 @@ type Props = {
   onLook(at: LonLat, radius: number): void
   onChoose(name: string, at: LonLat): void
   onLayerError(): void
+  onReliefError(): void
+  onSnowError(): void
+  onView(center: LonLat, zoom: number): void
+  onReliefLoading(loading: boolean): void
   onPastState(s: PastState): void
   onAdd(p: LonLat): void
   onInsert(index: number, p: LonLat): void
@@ -155,14 +178,17 @@ export function MapView(props: Props) {
       container: box.current!,
       ...savedView(),
       maxZoom: 18.5,
+      // La carte ne tourne et ne s'incline qu'en 3D.
       dragRotate: false,
-      pitchWithRotate: false,
+      touchPitch: false,
+      maxPitch: 75,
       attributionControl: { compact: true },
       style: {
         version: 8,
         sources: {
           plan: raster('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 19),
           photo: raster('ORTHOIMAGERY.ORTHOPHOTOS', 19, 'image/jpeg'),
+          shade: { type: 'raster-dem', tiles: [SHADE], tileSize: SHADE_SIZE, minzoom: 12, maxzoom: SHADE_ZOOM, encoding: 'terrarium' },
           slopes: raster('GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN', 16),
           known: {
             ...raster(KNOWN, 16),
@@ -177,6 +203,14 @@ export function MapView(props: Props) {
             maxzoom: 15,
             attribution: 'CLPA © <a href="https://www.avalanches.fr">INRAE</a>, <a href="https://www.georisques.gouv.fr">Géorisques</a>',
           },
+          relief: {
+            type: 'raster-dem',
+            tiles: [RELIEF],
+            tileSize: 256,
+            maxzoom: RELIEF_ZOOM,
+            encoding: 'terrarium',
+            attribution: ATTRIBUTION,
+          },
           // Sans simplification, le halo, les couleurs et la trace restent superposés à tous les zooms.
           over: { type: 'geojson', data: riskData([]), tolerance: 0 },
           seen: {
@@ -189,8 +223,27 @@ export function MapView(props: Props) {
           cursor: { type: 'geojson', data: trackData([], [], null) },
         },
         layers: [
+          // Visible là où l'image satellite manque : une photo d'été y ferait croire à l'absence de neige.
+          { id: 'blank', type: 'background', paint: { 'background-color': '#c3cad1' } },
           { id: 'plan', type: 'raster', source: 'plan' },
           { id: 'photo', type: 'raster', source: 'photo', layout: { visibility: 'none' } },
+          {
+            id: 'shade',
+            type: 'hillshade',
+            source: 'shade',
+            minzoom: 13,
+            layout: { visibility: 'none' },
+            paint: {
+              // Le soleil d'hiver au passage du satellite, vers 11 h 30 : les ombres s'accordent à celles de l'image.
+              'hillshade-illumination-direction': 165,
+              'hillshade-illumination-anchor': 'map',
+              'hillshade-exaggeration': 0.45,
+              'hillshade-shadow-color': '#1d2f4a',
+              'hillshade-accent-color': '#1d2f4a',
+              // Presque aucun éclaircissement : une face rocheuse nue paraîtrait enneigée.
+              'hillshade-highlight-color': 'rgba(255, 255, 255, 0.08)',
+            },
+          },
           { id: 'slopes', type: 'raster', source: 'slopes' },
           { id: 'past', type: 'raster', source: 'past', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.45 } },
           { id: 'known', type: 'raster', source: 'known', layout: { visibility: 'none' } },
@@ -286,6 +339,7 @@ export function MapView(props: Props) {
     })
     mapRef.current = map
     map.touchZoomRotate.disableRotation()
+    map.keyboard.disableRotation()
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
     map.addControl(
       new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true }),
@@ -306,6 +360,15 @@ export function MapView(props: Props) {
           { layers },
         )
         .at(0)?.properties
+    /** En 3D, on peut toucher le ciel : la position rendue par la carte ne correspond alors à rien. */
+    const sky = (pt: { x: number; y: number }, at: maplibregl.LngLat) => {
+      if (!map.getTerrain()) return false
+      // Au ras de l'horizon, quelques pixels valent des kilomètres : au-delà de six largeurs de carte, on ignore.
+      const metresPerPixel = (40075016 / (512 * 2 ** map.getZoom())) * Math.cos((at.lat * Math.PI) / 180)
+      if (at.distanceTo(map.getCenter()) > 6 * map.getContainer().clientWidth * metresPerPixel) return true
+      const back = map.project(at)
+      return !(Math.hypot(back.x - pt.x, back.y - pt.y) < 25)
+    }
     let margin = 5
     /** `pull` : on tire sur la ligne, ce qui y crée un point. */
     let drag: { i: number; at: LonLat; from: { x: number; y: number }; pull: boolean; moved: boolean } | null = null
@@ -347,6 +410,7 @@ export function MapView(props: Props) {
     }
     const move = (e: Pointer) => {
       if (drag) {
+        if (sky(e.point, e.lngLat)) return
         drag.at = e.lngLat.toArray() as LonLat
         if (Math.hypot(e.point.x - drag.from.x, e.point.y - drag.from.y) > 3) drag.moved = true
         if (drag.moved) source().setData(preview(drag))
@@ -380,6 +444,7 @@ export function MapView(props: Props) {
         swallowClick = false
         return
       }
+      if (sky(e.point, e.lngLat)) return
       const p = latest.current
       const at = e.lngLat.toArray() as LonLat
       const v = hit(e.point, ['vertices'], margin)
@@ -404,17 +469,23 @@ export function MapView(props: Props) {
       const l = hit(e.point, LINES, margin)
       if (l) return p.onInsert(l.leg + 1, at)
       p.onSelect(null)
-      if (p.known) p.onLook(at, Math.abs(map.unproject([e.point.x, e.point.y - 2 * margin]).lat - at[1]))
+      if (p.known) p.onLook(at, ((2 * margin * 360) / (512 * 2 ** map.getZoom())) * Math.cos((at[1] * Math.PI) / 180))
     })
     map.doubleClickZoom.disable()
 
     map.on('moveend', () => {
       localStorage.setItem(VIEW, JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() }))
     })
+    const view = () => latest.current.onView(map.getCenter().toArray() as LonLat, map.getZoom())
+    map.on('moveend', view)
+    view()
     let again: ReturnType<typeof setTimeout> | undefined
     // Une tuile de pentes en attente ressemble à un terrain peu raide : on le signale.
     const pending = () => {
-      if (map.getSource('slopes')) latest.current.onSlopeLoading(!map.isSourceLoaded('slopes'))
+      if (!map.getSource('slopes')) return
+      latest.current.onSlopeLoading(!map.isSourceLoaded('slopes'))
+      // De même, une montagne dont le relief manque encore paraît plate.
+      latest.current.onReliefLoading(!!map.getTerrain() && !map.isSourceLoaded('relief'))
     }
     map.on('move', pending)
     map.on('sourcedata', pending)
@@ -427,6 +498,8 @@ export function MapView(props: Props) {
     map.on('error', (e) => {
       const { sourceId } = e as unknown as { sourceId?: string }
       if (sourceId === 'slopes') latest.current.onSlopeError()
+      else if (sourceId === 'relief' || sourceId === 'shade') latest.current.onReliefError()
+      else if (sourceId === 'snow') latest.current.onSnowError()
       else if (sourceId === 'known') latest.current.onLayerError()
       else if (sourceId === 'past') {
         // MapLibre ne redemande jamais une tuile en échec : on s'en charge, sans attendre un mouvement de la carte.
@@ -449,7 +522,7 @@ export function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, base, slopes, cursor, target, risk, over, known, past, seen, choice } = props
+  const { points, legs, selected, drawing, base, snowDay, slopes, relief, cursor, target, risk, over, known, past, seen, choice } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -510,6 +583,56 @@ export function MapView(props: Props) {
       }),
     [base, slopes],
   )
+  useEffect(() => {
+    return whenReady((m) => {
+      // Tout est recréé à chaque date : en changeant seulement l'adresse, des tuiles d'un autre jour pouvaient rester.
+      if (m.getLayer('snow')) m.removeLayer('snow')
+      if (m.getSource('snow')) m.removeSource('snow')
+      const shown = base === 'snow' && snowDay !== null
+      m.setLayoutProperty('shade', 'visibility', shown ? 'visible' : 'none')
+      if (!shown) return
+      ;(m.getSource('shade') as maplibregl.RasterDEMTileSource).readImageNow = readRelief
+      m.addSource('snow', {
+        type: 'raster',
+        tiles: [SNOW(snowDay)],
+        tileSize: 512,
+        ...SNOW_ZOOMS,
+        attribution:
+          'Contient des données <a href="https://www.copernicus.eu">Copernicus</a> Sentinel-2, via <a href="https://planetarycomputer.microsoft.com">Planetary Computer</a>',
+      })
+      m.addLayer({ id: 'snow', type: 'raster', source: 'snow' }, 'shade')
+    })
+  }, [base, snowDay])
+  const compass = useRef<maplibregl.NavigationControl | null>(null)
+  useEffect(
+    () =>
+      whenReady((m) => {
+        if (relief === !!compass.current) return
+        if (relief) {
+          compass.current = new maplibregl.NavigationControl({ showZoom: false, visualizePitch: true })
+          m.addControl(compass.current, 'top-right')
+          // Sans exagération : les pentes se voient telles qu'elles sont.
+          ;(m.getSource('relief') as maplibregl.RasterDEMTileSource).readImageNow = readRelief
+          m.setTerrain({ source: 'relief', exaggeration: 1 })
+          m.setSky({ 'sky-color': '#8fbce6', 'horizon-color': '#e6eff7', 'fog-color': '#e6eff7', 'fog-ground-blend': 0.8 })
+          m.dragRotate.enable()
+          m.touchZoomRotate.enableRotation()
+          m.touchPitch.enable()
+          m.keyboard.enableRotation()
+          m.easeTo({ pitch: 60, duration: 800 })
+        } else {
+          m.removeControl(compass.current!)
+          compass.current = null
+          m.dragRotate.disable()
+          m.touchZoomRotate.disableRotation()
+          m.touchPitch.disable()
+          m.keyboard.disableRotation()
+          m.setTerrain(null)
+          m.easeTo({ pitch: 0, bearing: 0, duration: 500 })
+        }
+      }),
+    [relief],
+  )
   useEffect(
     () => whenReady((m) => (m.getSource('risk') as maplibregl.GeoJSONSource).setData(riskData(risk))),
     [risk],
@@ -565,7 +688,7 @@ export function MapView(props: Props) {
     const { clientWidth, clientHeight } = map.getContainer()
     const left = Math.min(latest.current.inset.left, clientWidth * 0.55)
     const hidden = Math.min(latest.current.inset.bottom, clientHeight * 0.55)
-    map.fitBounds(bounds, { padding: { top: 80, left: left + 50, right: 70, bottom: hidden + 40 }, maxZoom: 14, duration: 600 })
+    map.fitBounds(bounds, { padding: { top: 80, left: left + 50, right: 70, bottom: hidden + 40 }, maxZoom: 14, bearing: map.getBearing(), duration: 600 })
   }, [target])
 
   return <div ref={box} className="map" />

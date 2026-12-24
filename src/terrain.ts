@@ -146,13 +146,15 @@ export function exposureAt(g: Grid, p: LonLat): Exposure {
 
 // Le LiDAR HD colle nettement mieux à la carte des pentes de l'IGN que l'ancien relief,
 // qui ne sert qu'à combler les zones sans LiDAR.
-const LIDAR = 'IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93'
+export const LIDAR = 'IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93'
 const OLDER = 'ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES'
 
 export async function relief(tx: number, ty: number): Promise<Float32Array> {
-  const z = await download(LIDAR, tx, ty)
+  const [x, y] = [tx * SPAN, ty * SPAN]
+  const box: Box = [x, y, x + SPAN, y + SPAN]
+  const z = await download(LIDAR, box)
   if (z.every((v) => v > -1000)) return z
-  const older = await download(OLDER, tx, ty)
+  const older = await download(OLDER, box)
   return z.map((v, i) => (v > -1000 ? v : older[i]))
 }
 
@@ -170,16 +172,21 @@ function tile(tx: number, ty: number): Promise<Float32Array> {
   return t
 }
 
-async function download(layer: string, tx: number, ty: number): Promise<Float32Array> {
-  const [x, y] = [tx * SPAN, ty * SPAN]
+/** Ouest, sud, est, nord en Web Mercator. */
+type Box = [number, number, number, number]
+
+/** Altitudes sur une grille de `size` × `size` mailles, du nord au sud. */
+export async function download(layer: string, box: Box, signal?: AbortSignal, size = N): Promise<Float32Array> {
   const url =
     'https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&CRS=EPSG:3857' +
-    `&LAYERS=${layer}&FORMAT=image/x-bil;bits=32&WIDTH=${N}&HEIGHT=${N}` +
-    `&BBOX=${x},${y},${x + SPAN},${y + SPAN}`
+    `&LAYERS=${layer}&FORMAT=image/x-bil;bits=32&WIDTH=${size}&HEIGHT=${size}` +
+    `&BBOX=${box}`
   for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted()
+    const limit = AbortSignal.timeout(10_000)
     let res: Response
     try {
-      res = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+      res = await fetch(url, { signal: signal ? AbortSignal.any([signal, limit]) : limit })
     } catch (e) {
       // L'IGN laisse parfois une requête sans réponse : une nouvelle tentative suffit en général.
       if (attempt < 2 && (e as Error).name === 'TimeoutError') continue
@@ -187,7 +194,7 @@ async function download(layer: string, tx: number, ty: number): Promise<Float32A
     }
     if (res.ok) {
       const data = await res.arrayBuffer()
-      if (data.byteLength !== N * N * 4) throw new Error('Grille de relief IGN illisible')
+      if (data.byteLength !== size * size * 4) throw new Error('Grille de relief IGN illisible')
       return new Float32Array(data)
     }
     if (attempt >= 2 || (res.status !== 429 && res.status < 500)) throw new Error(`Relief IGN : HTTP ${res.status}`)

@@ -76,6 +76,10 @@ button:disabled { opacity: 0.35; cursor: default; }
 
 .layers { position: absolute; top: 138px; right: 10px; z-index: 3; }
 .layers > button { width: 30px; height: 30px; margin-left: auto; }
+.layers > .three { margin-top: 8px; font-size: 13px; font-weight: 600; }
+.layers > .three[aria-pressed='true'] { background: var(--accent); color: #fff; }
+/* La boussole de la vue 3D se place sous les boutons Calques et 3D. */
+.map .maplibregl-ctrl-group:has(.maplibregl-ctrl-compass) { margin-top: 107px; }
 .layers > div { position: absolute; top: 0; right: 38px; width: 230px; padding: 12px; border-radius: 12px; }
 .layers label { display: flex; align-items: center; gap: 10px; margin: 12px 0 8px; }
 .layers input { flex: 1; min-width: 0; accent-color: var(--accent); }
@@ -89,6 +93,10 @@ button:disabled { opacity: 0.35; cursor: default; }
 .switch button { flex: 1; height: 32px; border-radius: 8px; }
 .switch [aria-pressed='true'], .switch [aria-checked='true'] { background: var(--surface); box-shadow: 0 1px 3px rgb(16 36 56 / 0.2); font-weight: 600; }
 
+.passes { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; text-align: center; font-size: 13px; }
+.snow-date { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 46px); z-index: 2; padding: 5px 11px; border-radius: 9px; background: var(--surface); box-shadow: var(--shadow); font-size: 13px; }
+.app:has(.show-strip) .snow-date { bottom: 132px; }
+.app:has(.show-strip) .legend { bottom: 90px; }
 .legend { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 10px); z-index: 2; display: flex; gap: 10px; padding: 5px 11px; border-radius: 9px; font-size: 13px; }
 .legend i { display: inline-block; width: 14px; height: 10px; margin-right: 5px; border-radius: 3px; }
 .legend [role='status']:empty { display: none; }
@@ -247,5 +255,7 @@ tbody th { font-weight: 600; }
 .narrow .toolbar { position: absolute; left: 50%; bottom: calc(var(--sheet) + 8px); z-index: 3; max-width: calc(100% - 16px); translate: -50% 0; transition: bottom 0.2s ease-out; }
 .narrow:not([data-tab='profile']) :is(.head, .sport) { display: none; }
 .narrow .legend { top: 64px; bottom: auto; gap: 8px; font-size: 12px; }
+.narrow .snow-date { top: 98px; bottom: auto; }
 .narrow .notices { top: 102px; }
+.narrow:has(.snow-date) .notices { top: 136px; }
 .narrow .search { flex: 1 1 auto; }

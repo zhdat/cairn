@@ -28,6 +28,9 @@ La trace en cours est enregistrée dans le navigateur (`localStorage`), sans syn
 - `src/Panels.tsx` : vigilance neige et météo
 - `src/Sheet.tsx` : volet du téléphone (sur ordinateur : panneau flottant redimensionnable)
 - `src/terrain.ts` : grille de relief IGN LiDAR HD (~7 m), pente, orientation, pentes raides au-dessus
+- `src/relief.ts` : relief de la vue 3D (LiDAR HD, complété par le relief mondial de l'IGN), sans exagération
+- `src/snow.ts` : fond « Neige », images Sentinel-2 récentes (Copernicus, via Microsoft Planetary Computer, sans clé)
+- `src/snowTile.ts` : dessin de ce fond, neige du satellite et détails de la photo IGN, nuages en rose (infrarouge), hachures sans image
 - `src/hazard.ts` : regroupement en passages à surveiller
 - `src/weather.ts` : météo Open-Meteo et versants sous le vent
 - `src/bra.ts` : lecture du bulletin, massif de chaque point, niveau par passage

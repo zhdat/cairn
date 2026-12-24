@@ -1,7 +1,8 @@
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { age, cause, CAUSES, type Avalanche } from './avalanches'
 import { CLPA, drawTile } from './clpa'
 import type { LonLat } from './geo'
@@ -53,6 +54,8 @@ type Props = {
   target: { points: LonLat[] } | null
   /** Largeur et hauteur (px) masquées par les panneaux. */
   inset: { left: number; bottom: number }
+  /** Boutons ajoutés à ceux de la carte. */
+  controls: ReactNode
   risk: Risk[]
   /** Portions hors des limites de la méthode de réduction. */
   over: LonLat[][]
@@ -165,6 +168,11 @@ export function MapView(props: Props) {
   const mapRef = useRef<maplibregl.Map | null>(null)
   const latest = useRef(props)
   latest.current = props
+  const [slot] = useState(() => {
+    const el = document.createElement('div')
+    el.className = 'maplibregl-ctrl maplibregl-ctrl-group rail'
+    return el
+  })
 
   useEffect(() => {
     const raster = (layer: string, maxzoom: number, format?: string) => ({
@@ -340,12 +348,14 @@ export function MapView(props: Props) {
     mapRef.current = map
     map.touchZoomRotate.disableRotation()
     map.keyboard.disableRotation()
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
+    // En bas, chaque contrôle se place au-dessus des précédents.
+    map.addControl(new maplibregl.ScaleControl(), 'bottom-right')
     map.addControl(
       new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true }),
-      'top-right',
+      'bottom-right',
     )
-    map.addControl(new maplibregl.ScaleControl(), 'bottom-right')
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right')
+    map.addControl({ onAdd: () => slot, onRemove: () => slot.remove() }, 'bottom-right')
 
     const source = () => map.getSource('track') as maplibregl.GeoJSONSource
     /** Élément de la trace sous le pointeur, avec une marge adaptée au doigt. */
@@ -610,7 +620,7 @@ export function MapView(props: Props) {
         if (relief === !!compass.current) return
         if (relief) {
           compass.current = new maplibregl.NavigationControl({ showZoom: false, visualizePitch: true })
-          m.addControl(compass.current, 'top-right')
+          m.addControl(compass.current, 'bottom-right')
           // Sans exagération : les pentes se voient telles qu'elles sont.
           ;(m.getSource('relief') as maplibregl.RasterDEMTileSource).readImageNow = readRelief
           m.setTerrain({ source: 'relief', exaggeration: 1 })
@@ -691,5 +701,10 @@ export function MapView(props: Props) {
     map.fitBounds(bounds, { padding: { top: 80, left: left + 50, right: 70, bottom: hidden + 40 }, maxZoom: 14, bearing: map.getBearing(), duration: 600 })
   }, [target])
 
-  return <div ref={box} className="map" />
+  return (
+    <>
+      <div ref={box} className="map" />
+      {createPortal(props.controls, slot)}
+    </>
+  )
 }

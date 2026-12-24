@@ -12,6 +12,7 @@ import { parseGpx, toGpx } from './gpx'
 import { passages, slopeClass, smoothClasses } from './hazard'
 import { elevations, searchPlaces, type Place } from './ign'
 import { loadRoute, routesNear } from './known'
+import { BaseChoice, LayersPanel, More, Overlay } from './Layers'
 import { MapView, type Base, type Choice, type PastState, type Risk } from './MapView'
 import { DEFAULTS, judgeAll, type Settings } from './method'
 import { km, metres, Profile } from './Profile'
@@ -606,6 +607,16 @@ export function App() {
         cursor={cursor}
         target={target}
         inset={inset}
+        controls={
+          <>
+            <button aria-pressed={tilted} onClick={tilt} aria-label="Vue 3D" title="Vue 3D">
+              3D
+            </button>
+            <button aria-expanded={layers} onClick={() => setLayers(!layers)} aria-label="Calques" title="Calques">
+              <Layers size={21} />
+            </button>
+          </>
+        }
         risk={risk}
         over={over}
         known={known}
@@ -676,73 +687,61 @@ export function App() {
         )}
       </div>
 
-      <section className="layers" aria-label="Fond de carte">
-        <button className="icon" aria-expanded={layers} onClick={() => setLayers(!layers)} aria-label="Calques" title="Calques">
-          <Layers size={19} />
-        </button>
-        <button className="icon three" aria-pressed={tilted} onClick={tilt} aria-label="Vue 3D" title="Vue 3D">
-          3D
-        </button>
-        {layers && (
-          <div>
-            <div className="switch">
-              <button aria-pressed={base === 'plan'} onClick={() => setBase('plan')}>
-                Plan
-              </button>
-              <button aria-pressed={base === 'photo'} onClick={() => setBase('photo')}>
-                Photo
-              </button>
-              <button aria-pressed={base === 'snow'} onClick={() => setBase('snow')}>
-                Neige
-              </button>
-            </div>
-            {base === 'snow' && (
-              <>
-                <div className="passes">
-                  <button
-                    className="icon"
-                    aria-label="Image plus ancienne"
-                    title="Image plus ancienne"
-                    disabled={snowAt < 0 || snowAt >= days.length - 1}
-                    onClick={() => setPickedDay(days[snowAt + 1].day)}
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
-                  <span role="status">
-                    {snowPass ? (
-                      <>
-                        <b>{day(snowPass.day)}</b>
-                        <br />
-                        {Math.round(snowPass.clouds)} % de nuages
-                      </>
-                    ) : snowPasses === null ? 'Chargement…' : snowPasses === 'error' ? 'Dates indisponibles' : 'Aucune image récente'}
-                  </span>
-                  <button
-                    className="icon"
-                    aria-label="Image plus récente"
-                    title="Image plus récente"
-                    disabled={snowAt <= 0}
-                    onClick={() => setPickedDay(days[snowAt - 1].day)}
-                  >
-                    <ChevronRight size={18} />
-                  </button>
-                </div>
-                {snowDay !== bestDay && (
-                  <button className="link" onClick={() => setPickedDay(null)}>
-                    Revenir à l'image conseillée
-                  </button>
-                )}
+      {layers && (
+        <LayersPanel onClose={() => setLayers(false)}>
+          <BaseChoice base={base} onChange={setBase} />
+          {base === 'snow' && (
+            <div className="snow-choice">
+              <div className="passes">
+                <button
+                  className="icon"
+                  aria-label="Image plus ancienne"
+                  title="Image plus ancienne"
+                  disabled={snowAt < 0 || snowAt >= days.length - 1}
+                  onClick={() => setPickedDay(days[snowAt + 1].day)}
+                >
+                  <ChevronLeft size={18} />
+                </button>
+                <span role="status">
+                  {snowPass ? (
+                    <>
+                      <b>{day(snowPass.day)}</b>
+                      <br />
+                      {Math.round(snowPass.clouds)} % de nuages
+                    </>
+                  ) : snowPasses === null ? 'Chargement…' : snowPasses === 'error' ? 'Dates indisponibles' : 'Aucune image récente'}
+                </span>
+                <button
+                  className="icon"
+                  aria-label="Image plus récente"
+                  title="Image plus récente"
+                  disabled={snowAt <= 0}
+                  onClick={() => setPickedDay(days[snowAt - 1].day)}
+                >
+                  <ChevronRight size={18} />
+                </button>
+              </div>
+              {snowDay !== bestDay && (
+                <button className="link" onClick={() => setPickedDay(null)}>
+                  Revenir à l'image conseillée
+                </button>
+              )}
+              <p>Neige vue par satellite, à 10 m près. Il a pu neiger ou fondre depuis. Rien ici ne renseigne sur l'épaisseur ni la stabilité.</p>
+              <More>
                 <p>
-                  La neige vient du satellite, à 10 m près. De près, les détails viennent d'une photo IGN d'été et du relief : ils ne montrent pas la neige du jour. La date conseillée dépend du centre de la carte. Il a pu neiger ou fondre depuis. Les nuages sont teintés en rose, mais certains
-                  peuvent échapper au tri : compare deux dates. Hachures : pas d'image ce jour-là, essaie une autre date. Rien ici ne renseigne sur l'épaisseur ni la stabilité.
+                  De près, les détails viennent d'une photo IGN d'été et du relief : ils ne montrent pas la neige du jour. La date conseillée
+                  dépend du centre de la carte. Les nuages sont teintés en rose, mais certains peuvent échapper au tri : compare deux dates.
+                  Hachures : pas d'image ce jour-là, essaie une autre date.
                 </p>
-              </>
-            )}
-            <label>
-              Pentes
+              </More>
+            </div>
+          )}
+          <Overlay label="Pentes" on={slopes > 0} onChange={(on) => setSlopes(on ? 0.5 : 0)}>
+            <label className="opacity">
+              Opacité
               <input
                 type="range"
-                min={0}
+                min={0.1}
                 max={1}
                 step={0.05}
                 value={slopes}
@@ -751,33 +750,29 @@ export function App() {
               />
             </label>
             <p>Sans couleur : moins de 30° ou pas de donnée. La carte des pentes ne dit rien de l'état de la neige.</p>
-            <label>
-              <input
-                type="checkbox"
-                checked={known}
-                onChange={(e) => {
-                  setKnown(e.target.checked)
-                  setChoice(null)
-                  // Sinon, toucher un itinéraire poserait un point.
-                  if (e.target.checked) setDrawing(false)
-                }}
-              />
-              Itinéraires d'hiver connus
-            </label>
-            {known && <p>Hors mode Tracer, touche un itinéraire pour le charger.</p>}
-            <label>
-              <input
-                type="checkbox"
-                checked={seen}
-                onChange={(e) => {
-                  setSeen(e.target.checked)
-                  if (e.target.checked) setDrawing(false)
-                }}
-              />
-              Avalanches signalées
-            </label>
-            {seen && reports.state === 'loading' && <p>Chargement…</p>}
-            {seen && reports.state === 'error' && (
+          </Overlay>
+          <Overlay
+            label="Itinéraires d'hiver connus"
+            on={known}
+            onChange={(on) => {
+              setKnown(on)
+              setChoice(null)
+              // Sinon, toucher un itinéraire poserait un point.
+              if (on) setDrawing(false)
+            }}
+          >
+            <p>Hors mode Tracer, touche un itinéraire pour le charger.</p>
+          </Overlay>
+          <Overlay
+            label="Avalanches signalées"
+            on={seen}
+            onChange={(on) => {
+              setSeen(on)
+              if (on) setDrawing(false)
+            }}
+          >
+            {reports.state === 'loading' && <p>Chargement…</p>}
+            {reports.state === 'error' && (
               <p>
                 data-avalanche.org ne répond pas.{' '}
                 <button className="link" onClick={retryReports}>
@@ -785,34 +780,39 @@ export function App() {
                 </button>
               </p>
             )}
-            {seen && reports.state === 'ok' && (
-              <p>
-                {reports.value.avalanches.length} avalanches, <b className="recent">5 derniers jours</b>, <b className="season">6 derniers mois</b> ou plus
-                anciennes. Relevées sur data-avalanche.org depuis le {day(reports.value.since)}, à jour le {day(reports.value.checked)}. Beaucoup
-                d'avalanches ne sont signalées par personne.
-                <br />
-                Causes d'après les récits :{' '}
-                {(Object.keys(CAUSES) as Cause[])
-                  .map((c) => `${CAUSES[c].toLowerCase()} ${reported.filter((a) => cause(a.text) === c).length}`)
-                  .join(', ')}
-                . Les tirs préventifs sont rarement signalés ici : pour savoir s'il y en a, demande à la station.
-              </p>
+            {reports.state === 'ok' && (
+              <>
+                <p>
+                  <b className="recent">5 derniers jours</b>, <b className="season">6 derniers mois</b> ou plus anciennes. Beaucoup d'avalanches ne
+                  sont signalées par personne.
+                </p>
+                <More>
+                  <p>
+                    {reports.value.avalanches.length} avalanches relevées sur data-avalanche.org depuis le {day(reports.value.since)}, à jour le{' '}
+                    {day(reports.value.checked)}.
+                    <br />
+                    Causes d'après les récits :{' '}
+                    {(Object.keys(CAUSES) as Cause[])
+                      .map((c) => `${CAUSES[c].toLowerCase()} ${reported.filter((a) => cause(a.text) === c).length}`)
+                      .join(', ')}
+                    . Les tirs préventifs sont rarement signalés ici : pour savoir s'il y en a, demande à la station.
+                  </p>
+                </More>
+              </>
             )}
-            <label>
-              <input type="checkbox" checked={past} onChange={(e) => (setPast(e.target.checked), setPastState('loading'))} />
-              Zones d'avalanche connues
-            </label>
-            {past && (
-              <p>
-                {pastState === 'loading' && <b>Chargement… </b>}
-                {pastState === 'error' && <b>Une partie manque, nouvel essai dans quelques secondes. </b>}
-                <span className="zone">En violet</span> : une avalanche est déjà descendue jusque-là (témoignages, photos et traces au sol, carte
-                CLPA). Une zone sans couleur n'est pas une zone sûre.
-              </p>
-            )}
-          </div>
-        )}
-      </section>
+          </Overlay>
+          <Overlay label="Zones d'avalanche connues" on={past} onChange={(on) => (setPast(on), setPastState('loading'))}>
+            <p>
+              {pastState === 'loading' && <b>Chargement… </b>}
+              {pastState === 'error' && <b>Une partie manque, nouvel essai dans quelques secondes. </b>}
+              <span className="zone">En violet</span> : une avalanche est déjà descendue jusque-là. Une zone sans couleur n'est pas une zone sûre.
+            </p>
+            <More>
+              <p>D'après les témoignages, photos et traces au sol de la carte CLPA.</p>
+            </More>
+          </Overlay>
+        </LayersPanel>
+      )}
 
       {base === 'snow' && (
         <p className="snow-date" role="status">

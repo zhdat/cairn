@@ -1,6 +1,6 @@
 import {
   ArrowLeftRight, Bike, Check, ChevronLeft, ChevronRight, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
-  PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Search as SearchIcon, TreePine, Undo2, Upload, type LucideIcon,
+  PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, Undo2, Upload, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnownZones, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
@@ -22,6 +22,7 @@ import { km, metres, Profile } from './Profile'
 import {
   add, convert, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
 } from './route'
+import { SendDialog } from './SendDialog'
 import { PEEK, PEEK_RISK, Sheet, snapHeight, useMedia, type Snap } from './Sheet'
 import { HINT, Start, START, START_KNOWN } from './Start'
 import { best, passes, type Pass } from './snow'
@@ -120,6 +121,7 @@ export function App() {
   const [snap, setSnap] = useState<Snap>('peek')
   const [strip, setStrip] = useState(true)
   const [layers, setLayers] = useState(false)
+  const [sending, setSending] = useState(false)
   const [open, setOpen] = useState(true)
   const [width, setWidth] = useState(() => Number(localStorage.getItem(WIDTH)) || 400)
   useEffect(() => localStorage.setItem(WIDTH, String(width)), [width])
@@ -602,6 +604,11 @@ export function App() {
           <Download size={18} />
         </button>
         {wide && (
+          <button className="icon" onClick={() => setSending(true)} disabled={routing} aria-label="Envoyer sur le téléphone" title="Envoyer sur le téléphone">
+            <Smartphone size={18} />
+          </button>
+        )}
+        {wide && (
           <button className="icon" onClick={() => setOpen(false)} aria-label="Replier le panneau" title="Replier le panneau">
             <PanelLeftClose size={18} />
           </button>
@@ -794,6 +801,9 @@ export function App() {
         )}
       </div>
 
+      {sending && (
+        <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)) }} onClose={() => setSending(false)} />
+      )}
       {layers && (
         <LayersPanel onClose={() => setLayers(false)}>
           <BaseChoice base={base} onChange={setBase} />

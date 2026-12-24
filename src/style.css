@@ -386,5 +386,24 @@ tbody th { font-weight: 600; }
 .update .outing { margin: 0; }
 .update .outing select { height: 40px; }
 .update > button, .phone .others button { display: flex; align-items: center; justify-content: center; gap: 7px; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 22px; font-weight: 600; }
-.phone .others { display: flex; gap: 8px; margin-top: 16px; }
-.phone .others button { flex: 1; }
+.phone .others { display: flex; gap: 6px; margin-top: 16px; }
+.phone .others button { flex: auto; padding: 0 8px; font-size: 14px; }
+.welcome .second { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 50px; border: 1px solid var(--line); border-radius: 25px; background: var(--surface); font-size: 16px; font-weight: 600; }
+/* iOS fait rebondir la page entière dès qu'un geste ne trouve rien à faire défiler : seule la liste du volet défile. */
+html:has(.phone), html:has(.phone) body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+.phone { position: fixed; inset: 0; height: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+.phone .analysis { touch-action: pan-y; overscroll-behavior: contain; }
+
+.scanner { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: #000; color: #fff; touch-action: none; }
+.scanner > * { grid-area: 1 / 1; }
+.scanner video { width: 100%; height: 100dvh; object-fit: cover; }
+.scanner i { width: min(70vw, 300px); aspect-ratio: 1; border: 3px solid #fff; border-radius: 24px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.45); }
+.scanner p { align-self: end; max-width: 340px; margin: 0 24px calc(48px + env(safe-area-inset-bottom)); font-size: 17px; font-weight: 600; text-align: center; z-index: 1; }
+.scanner button { place-self: start end; display: grid; place-items: center; width: 48px; height: 48px; margin: calc(12px + env(safe-area-inset-top)) 12px; border-radius: 50%; background: rgb(0 0 0 / 0.6); z-index: 1; }
+
+.send { width: 380px; padding: 0; border: 0; border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.send::backdrop { background: rgb(10 20 30 / 0.5); }
+.send > div { display: grid; gap: 14px; padding: 22px; }
+.send h2 { margin: 0; font-size: 19px; }
+.send .code { display: grid; place-items: center; width: 100%; aspect-ratio: 1; border-radius: 10px; background: #fff; color: #14263a; text-align: center; }
+.send .primary { height: 44px; border-radius: 22px; background: var(--accent); color: #fff; font-weight: 600; }

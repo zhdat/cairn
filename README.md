@@ -28,6 +28,7 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 
 - `src/Phone.tsx`, `src/PhoneMap.tsx` : écrans et carte du téléphone
 - `src/trip.ts` : préparation, sauvegarde et jugement d'une sortie
+- `src/SendDialog.tsx`, `src/Scanner.tsx`, `src/transfer.ts` : QR code de l'ordinateur au téléphone ; `server/transfer.ts` garde la trace un jour, en mémoire
 - `src/where.ts` : endroit de la trace où l'on se trouve, aller ou retour
 - `src/usePosition.ts` : GPS
 - `src/offline.ts` : cartes gardées ; `src/sw.js` : application gardée (liste remplie par `vite.config.ts`)

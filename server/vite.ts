@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
+import { transfers } from './transfer.ts'
 import { webcams } from './webcams.ts'
 
 /** Les relais du bulletin et des avalanches signalées, pour `vite` et `vite preview`. En production : `server/main.ts`. */
@@ -12,6 +13,11 @@ export function bra(): Plugin {
     middlewares.use('/api/avalanches', async (_, res) => {
       const r = await avalanches()
       res.writeHead(r.status, { 'Content-Type': r.type, 'Cache-Control': 'no-store' }).end(r.body)
+    })
+    const transfer = transfers()
+    middlewares.use('/api/transfer', async (req, res) => {
+      const r = await transfer.handle(req, (req.url ?? '').replace(/^\/|\?.*$/g, ''))
+      res.writeHead(r.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(r.body)
     })
     const cams = webcams(join(dir, 'data/webcams.json'))
     middlewares.use('/api/webcams', async (_, res) => {

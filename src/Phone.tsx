@@ -1,4 +1,4 @@
-import { LocateFixed, Mountain, RefreshCw, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { LocateFixed, Mountain, QrCode, RefreshCw, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { nextOuting, startTime } from './Conditions'
 import { climb, type LonLat } from './geo'
@@ -9,9 +9,11 @@ import { appKept, canStore } from './offline'
 import { OutingPicker, Vigilance, type Analysis } from './Panels'
 import { PhoneMap } from './PhoneMap'
 import { km, metres, Profile } from './Profile'
+import { Scanner } from './Scanner'
 import { Sheet, type Snap } from './Sheet'
 import { SECTORS, sector, TooLong } from './terrain'
 import { assess, forget, load, outdated, prepare, type Trip } from './trip'
+import { codeIn, receiveTrace, type Trace } from './transfer'
 import { usePosition, type Fix, type Trouble } from './usePosition'
 import { around, follow, LOST, spotsNear, type Spot } from './where'
 
@@ -37,7 +39,8 @@ export function Phone() {
   const [trip, setTrip] = useState<Trip | null>(null)
   const [loaded, setLoaded] = useState(false)
   /** Trace importée, pas encore préparée. */
-  const [draft, setDraft] = useState<{ name: string; points: LonLat[] } | null>(null)
+  const [draft, setDraft] = useState<Trace | null>(null)
+  const [scanning, setScanning] = useState(false)
   const [outing, setOuting] = useState(nextOuting)
   const [step, setStep] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -60,7 +63,29 @@ export function Phone() {
       setNotice(failure(e))
     }
   }
-  const run = async (from: Trip | NonNullable<typeof draft>) => {
+  const receive = async (code: string) => {
+    setScanning(false)
+    setNotice('Réception de la trace…')
+    try {
+      setDraft(await receiveTrace(code))
+      setNotice(null)
+    } catch (e) {
+      setNotice(failure(e))
+    }
+  }
+  // QR code lu par l'appareil photo du téléphone : il ouvre l'adresse, avec le code dedans.
+  useEffect(() => {
+    const open = () => {
+      const code = codeIn(location.hash)
+      if (!code) return
+      history.replaceState(null, '', location.pathname)
+      void receive(code)
+    }
+    open()
+    addEventListener('hashchange', open)
+    return () => removeEventListener('hashchange', open)
+  }, [])
+  const run = async (from: Trip | Trace) => {
     const { signal } = (abort.current = new AbortController())
     setNotice(null)
     setStep('Préparation…')
@@ -107,11 +132,13 @@ export function Phone() {
       </button>
     </p>
   )
+  const scanner = scanning && <Scanner onCode={receive} onClose={() => setScanning(false)} />
   if (!loaded) return null
   if (trip && !draft)
     return (
       <>
         {input}
+        {scanner}
         <Field
           key={`${trip.name}|${trip.line.length}`}
           trip={trip}
@@ -120,6 +147,7 @@ export function Phone() {
           outing={<OutingPicker outing={outing} onChange={setOuting} />}
           onUpdate={() => run(trip)}
           onImport={() => file.current!.click()}
+          onScan={() => setScanning(true)}
           onForget={() => {
             if (!confirm(`Supprimer « ${trip.name} » de ce téléphone ?`)) return
             void forget()
@@ -129,15 +157,17 @@ export function Phone() {
         />
       </>
     )
-  const installed = matchMedia('(display-mode: standalone)').matches
+  const elsewhere = !matchMedia('(display-mode: standalone)').matches && canStore()
   return (
     <main className="welcome short">
       {input}
+      {scanner}
       {draft ? (
         <>
           <h1>{draft.name}</h1>
           <OutingPicker outing={outing} onChange={setOuting} />
           <p>L'analyse, le bulletin et la carte autour de la trace vont être gardés sur ce téléphone. Compte quelques dizaines de Mo, de préférence en Wi-Fi.</p>
+          {elsewhere && <p className="problem">Tu es dans le navigateur. Si Cairn est sur ton écran d'accueil, ouvre-le et scanne le code depuis là : la sortie préparée ici ne s'y retrouvera peut-être pas.</p>}
           <button className="primary" disabled={step !== null} onClick={() => run(draft)}>
             {step ?? 'Préparer la sortie'}
           </button>
@@ -156,11 +186,16 @@ export function Phone() {
         <>
           <h1>Cairn</h1>
           <p>Importe la trace préparée sur ton ordinateur. Sur le terrain, tu verras où tu en es et les passages à surveiller, même sans réseau.</p>
-          <button className="primary" onClick={() => file.current!.click()}>
+          <button className="primary" onClick={() => setScanning(true)}>
+            <QrCode size={20} />
+            Scanner le QR code
+          </button>
+          <button className="second" onClick={() => file.current!.click()}>
             <Upload size={20} />
             Importer un GPX
           </button>
-          {!installed && canStore() && <p>Ajoute d'abord Cairn à ton écran d'accueil et ouvre-le de là : une sortie préparée dans le navigateur peut ne pas s'y retrouver.</p>}
+          <p>Le QR code s'affiche sur l'ordinateur avec « Envoyer sur le téléphone », à côté du nom de la trace.</p>
+          {elsewhere && <p>Ajoute d'abord Cairn à ton écran d'accueil et ouvre-le de là : une sortie préparée dans le navigateur peut ne pas s'y retrouver.</p>}
           {!canStore() && <p className="problem">Adresse sans HTTPS : ni la position ni le hors ligne ne fonctionneront ici.</p>}
           <a href="/?complet">Ouvrir le site complet</a>
         </>
@@ -170,13 +205,14 @@ export function Phone() {
   )
 }
 
-function Field({ trip, step, notice, outing, onUpdate, onImport, onForget }: {
+function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForget }: {
   trip: Trip
   step: string | null
   notice: React.ReactNode
   outing: React.ReactNode
   onUpdate(): void
   onImport(): void
+  onScan(): void
   onForget(): void
 }) {
   const { line } = trip
@@ -268,7 +304,7 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onForget }: {
         {!step && notice}
       </div>
       <Sheet snap={snap} peek={peek} onSnap={setSnap}>
-        <div ref={card} className="now">
+        <div ref={card} className="now" data-grab>
           {!locate ? (
             <button className="primary" onClick={() => (localStorage.setItem(LOCATE, '1'), setLocate(true))}>
               <LocateFixed size={20} />
@@ -337,9 +373,13 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onForget }: {
             onPick={show}
           />
           <div className="others">
+            <button onClick={onScan}>
+              <QrCode size={18} />
+              Scanner
+            </button>
             <button onClick={onImport}>
               <Upload size={18} />
-              Autre GPX
+              GPX
             </button>
             <button onClick={onForget}>
               <Trash2 size={18} />

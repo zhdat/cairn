@@ -5,6 +5,7 @@ import { extname, join } from 'node:path'
 import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
+import { transfers } from './transfer.ts'
 import { webcams } from './webcams.ts'
 
 const DIST = join(import.meta.dirname, '../dist')
@@ -36,6 +37,8 @@ setInterval(() => void avalanches(), 61 * 60_000).unref()
 const clpa = zones(join(DATA, 'clpa'))
 const cams = webcams(join(DATA, 'webcams.json'))
 
+const transfer = transfers()
+
 const server = createServer(async (req, res) => {
   const path = (req.url ?? '/').split('?')[0]
   const send = (status: number, type: string, body: string | Buffer, cache = 'no-store', encoding?: string) =>
@@ -50,6 +53,10 @@ const server = createServer(async (req, res) => {
         'X-Robots-Tag': 'noindex',
       })
       .end(req.method === 'HEAD' ? undefined : body)
+  if (/^\/api\/transfer(\/|$)/.test(path)) {
+    const r = await transfer.handle(req, path.slice('/api/transfer/'.length))
+    return send(r.status, 'application/json', r.body)
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'text/plain', '')
   if (path === '/sante') return send(200, 'text/plain', 'ok')
   if (path.startsWith('/api/bra/')) {

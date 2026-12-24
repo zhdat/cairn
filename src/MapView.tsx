@@ -59,8 +59,9 @@ type Props = {
   risk: Risk[]
   /** Portions hors des limites de la méthode de réduction. */
   over: LonLat[][]
-  /** Passage à faire ressortir ; vide = aucun. */
-  spot: LonLat[]
+  /** Passages à surveiller, et l'indice de celui à faire ressortir (-1 = aucun). */
+  spots: LonLat[][]
+  spot: number
   /** Itinéraires connus et avalanches passées. */
   known: boolean
   past: boolean
@@ -87,7 +88,15 @@ type Props = {
 }
 
 const ATTRIBUTION = '© <a href="https://geoservices.ign.fr">IGN</a> Géoplateforme'
+/** Opacité d'un passage, réglée sans toucher aux données : les remplacer ferait clignoter le halo. */
+const SHOWN: maplibregl.ExpressionSpecification = ['coalesce', ['feature-state', 'shown'], 0]
+const FADE = 280
+const PLAN = 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'
+const PHOTO = 'ORTHOIMAGERY.ORTHOPHOTOS'
+const SLOPES = 'GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN'
 const VIEW = 'cairn.view'
+/** Sans fondu : sur des calques transparents, il fait clignoter les tuiles une à une. */
+const STEADY = { 'raster-fade-duration': 0 }
 const LINES = ['line', 'line-unsure']
 
 const trackData = (points: LonLat[], legs: Leg[], selected: number | null): GeoJSON.FeatureCollection => ({
@@ -196,10 +205,13 @@ export function MapView(props: Props) {
       style: {
         version: 8,
         sources: {
-          plan: raster('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 19),
-          photo: raster('ORTHOIMAGERY.ORTHOPHOTOS', 19, 'image/jpeg'),
+          plan: raster(PLAN, 19),
+          photo: raster(PHOTO, 19, 'image/jpeg'),
+          // Vue de loin, quelques tuiles pour tout l'écran : elle évite des trous gris pendant que le détail arrive.
+          'plan-far': raster(PLAN, 12),
+          'photo-far': raster(PHOTO, 12, 'image/jpeg'),
           shade: { type: 'raster-dem', tiles: [SHADE], tileSize: SHADE_SIZE, minzoom: 12, maxzoom: SHADE_ZOOM, encoding: 'terrarium' },
-          slopes: raster('GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN', 16),
+          slopes: raster(SLOPES, 16),
           known: {
             ...raster(KNOWN, 16),
             minzoom: 6,
@@ -222,7 +234,7 @@ export function MapView(props: Props) {
             attribution: ATTRIBUTION,
           },
           // Sans simplification, le halo, les couleurs et la trace restent superposés à tous les zooms.
-          spot: { type: 'geojson', data: riskData([]), tolerance: 0 },
+          spots: { type: 'geojson', data: riskData([]), tolerance: 0 },
           over: { type: 'geojson', data: riskData([]), tolerance: 0 },
           seen: {
             type: 'geojson',
@@ -236,8 +248,10 @@ export function MapView(props: Props) {
         layers: [
           // Visible là où l'image satellite manque : une photo d'été y ferait croire à l'absence de neige.
           { id: 'blank', type: 'background', paint: { 'background-color': '#c3cad1' } },
-          { id: 'plan', type: 'raster', source: 'plan' },
-          { id: 'photo', type: 'raster', source: 'photo', layout: { visibility: 'none' } },
+          { id: 'plan-far', type: 'raster', source: 'plan-far', paint: STEADY },
+          { id: 'photo-far', type: 'raster', source: 'photo-far', layout: { visibility: 'none' }, paint: STEADY },
+          { id: 'plan', type: 'raster', source: 'plan', paint: STEADY },
+          { id: 'photo', type: 'raster', source: 'photo', layout: { visibility: 'none' }, paint: STEADY },
           {
             id: 'shade',
             type: 'hillshade',
@@ -255,22 +269,22 @@ export function MapView(props: Props) {
               'hillshade-highlight-color': 'rgba(255, 255, 255, 0.08)',
             },
           },
-          { id: 'slopes', type: 'raster', source: 'slopes' },
-          { id: 'past', type: 'raster', source: 'past', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.45 } },
-          { id: 'known', type: 'raster', source: 'known', layout: { visibility: 'none' } },
+          { id: 'slopes', type: 'raster', source: 'slopes', paint: STEADY },
+          { id: 'past', type: 'raster', source: 'past', layout: { visibility: 'none' }, paint: { ...STEADY, 'raster-opacity': 0.45 } },
+          { id: 'known', type: 'raster', source: 'known', layout: { visibility: 'none' }, paint: STEADY },
           {
             id: 'spot-casing',
             type: 'line',
-            source: 'spot',
+            source: 'spots',
             layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': '#fff', 'line-width': 38 },
+            paint: { 'line-color': '#fff', 'line-width': 38, 'line-opacity': SHOWN },
           },
           {
             id: 'spot',
             type: 'line',
-            source: 'spot',
+            source: 'spots',
             layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': '#00b0f0', 'line-width': 30 },
+            paint: { 'line-color': '#00b0f0', 'line-width': 30, 'line-opacity': SHOWN },
           },
           {
             id: 'over',
@@ -514,6 +528,10 @@ export function MapView(props: Props) {
       // De même, une montagne dont le relief manque encore paraît plate.
       latest.current.onReliefLoading(!!map.getTerrain() && !map.isSourceLoaded('relief'))
     }
+    // Certains pilotes graphiques (Mali sous Linux) affichent parfois l'image avant d'avoir tout dessiné : un halo manque
+    // le temps d'une image. Envoyer les commandes dès la fin du dessin l'évite, sans attendre le résultat.
+    const gl = map.getCanvas().getContext('webgl2')
+    map.on('render', () => gl?.flush())
     map.on('move', pending)
     map.on('sourcedata', pending)
     map.on('sourcedataloading', pending)
@@ -549,7 +567,7 @@ export function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, base, snowDay, slopes, relief, cursor, target, risk, over, spot, known, past, seen, choice } = props
+  const { points, legs, selected, drawing, base, snowDay, slopes, relief, cursor, target, risk, over, spots, spot, known, past, seen, choice } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -603,8 +621,10 @@ export function MapView(props: Props) {
   useEffect(
     () =>
       whenReady((m) => {
-        m.setLayoutProperty('plan', 'visibility', base === 'plan' ? 'visible' : 'none')
-        m.setLayoutProperty('photo', 'visibility', base === 'photo' ? 'visible' : 'none')
+        for (const id of ['plan', 'photo']) {
+          m.setLayoutProperty(id, 'visibility', base === id ? 'visible' : 'none')
+          m.setLayoutProperty(`${id}-far`, 'visibility', base === id ? 'visible' : 'none')
+        }
         m.setLayoutProperty('slopes', 'visibility', slopes ? 'visible' : 'none')
         m.setPaintProperty('slopes', 'raster-opacity', slopes)
       }),
@@ -627,7 +647,7 @@ export function MapView(props: Props) {
         attribution:
           'Contient des données <a href="https://www.copernicus.eu">Copernicus</a> Sentinel-2, via <a href="https://planetarycomputer.microsoft.com">Planetary Computer</a>',
       })
-      m.addLayer({ id: 'snow', type: 'raster', source: 'snow' }, 'shade')
+      m.addLayer({ id: 'snow', type: 'raster', source: 'snow', paint: STEADY }, 'shade')
     })
   }, [base, snowDay])
   const compass = useRef<maplibregl.NavigationControl | null>(null)
@@ -679,13 +699,45 @@ export function MapView(props: Props) {
       ),
     [over],
   )
+  /** Opacité actuelle de chaque passage encore visible. */
+  const glow = useRef(new Map<number, number>())
   useEffect(
     () =>
-      whenReady((m) =>
-        (m.getSource('spot') as maplibregl.GeoJSONSource).setData(riskData(spot.length > 1 ? [{ level: 0, line: spot }] : [])),
-      ),
-    [spot],
+      whenReady((m) => {
+        m.removeFeatureState({ source: 'spots' })
+        glow.current.clear()
+        ;(m.getSource('spots') as maplibregl.GeoJSONSource).setData({
+          type: 'FeatureCollection',
+          features: spots.map((coordinates, id) => ({ type: 'Feature', id, properties: {}, geometry: { type: 'LineString', coordinates } })),
+        })
+      }),
+    [spots],
   )
+  // Fondu croisé de l'ancien passage au nouveau, depuis là où en était le précédent fondu.
+  useEffect(() => {
+    let frame = 0
+    const off = whenReady((m) => {
+      const from = new Map(glow.current)
+      if (spot >= 0 && !from.has(spot)) from.set(spot, 0)
+      const length = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : FADE
+      const began = performance.now()
+      const step = () => {
+        const t = length ? Math.min(1, (performance.now() - began) / length) : 1
+        for (const [id, start] of from) {
+          const shown = start + ((id === spot ? 1 : 0) - start) * t
+          m.setFeatureState({ source: 'spots', id }, { shown })
+          if (shown) glow.current.set(id, shown)
+          else glow.current.delete(id)
+        }
+        if (t < 1) frame = requestAnimationFrame(step)
+      }
+      step()
+    })
+    return () => {
+      off?.()
+      cancelAnimationFrame(frame)
+    }
+  }, [spot, spots])
   useEffect(() => whenReady((m) => (m.getSource('seen') as maplibregl.GeoJSONSource).setData(seenData(seen))), [seen])
   // Itinéraires connus à l'endroit touché
   useEffect(() => {

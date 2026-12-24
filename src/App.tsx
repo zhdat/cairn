@@ -104,6 +104,13 @@ export function App() {
   const [tilted, setTilted] = useState(false)
   const [reliefLoading, setReliefLoading] = useState(false)
   const [slopeLoading, setSlopeLoading] = useState(true)
+  // Annoncé seulement si ça dure : à chaque mouvement de carte, le mot clignoterait.
+  const [slopeWait, setSlopeWait] = useState(false)
+  useEffect(() => {
+    if (!slopeLoading) return setSlopeWait(false)
+    const t = setTimeout(() => setSlopeWait(true), 600)
+    return () => clearTimeout(t)
+  }, [slopeLoading])
   const [slopeError, setSlopeError] = useState(false)
   const [hover, setHover] = useState<number | null>(null)
   const [target, setTarget] = useState<{ points: LonLat[]; close?: boolean } | null>(null)
@@ -339,12 +346,19 @@ export function App() {
 
   // Passage choisi dans la liste : oublié dès que la trace change ou qu'on quitte l'onglet.
   const focus = picked?.line === line && tab === 'hazard' && snowy ? picked : null
-  const spot = useMemo<LonLat[]>(() => {
-    if (!focus) return []
-    // Un passage d'un seul point déborde sur ses voisins, sinon il n'y aurait pas de ligne à montrer.
-    const pad = focus.from === focus.to ? 1 : 0
-    return line.slice(Math.max(0, focus.from - pad), focus.to + 1 + pad).map((q) => [q.lon, q.lat])
-  }, [focus, line])
+  // Tous les passages sont donnés à la carte d'avance : en choisir un ne change que ce qu'elle montre.
+  // La clé évite de tout redonner quand seule la météo des passages change.
+  const spans = found.map((p) => `${p.from}-${p.to}`).join()
+  const spots = useMemo<LonLat[][]>(
+    () =>
+      found.map(({ from, to }) => {
+        // Un passage d'un seul point déborde sur ses voisins, sinon il n'y aurait pas de ligne à montrer.
+        const pad = from === to ? 1 : 0
+        return line.slice(Math.max(0, from - pad), to + 1 + pad).map((q) => [q.lon, q.lat])
+      }),
+    [spans, line],
+  )
+  const spot = focus ? found.findIndex((p) => p.from === focus.from) : -1
 
   // Itinéraires connus : seule la dernière demande compte.
   const lookup = useRef(0)
@@ -691,6 +705,7 @@ export function App() {
         }
         risk={risk}
         over={over}
+        spots={spots}
         spot={spot}
         known={known}
         past={past}
@@ -924,7 +939,7 @@ export function App() {
             </span>
           )}
           <span role="status">
-            {slopeLoading ? 'Chargement…' : slopeError ? (
+            {slopeWait ? 'Chargement…' : slopeError ? (
               <button className="link" onClick={() => location.reload()}>
                 Pentes incomplètes, recharger
               </button>

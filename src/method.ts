@@ -76,3 +76,16 @@ export function judge(z: number | null, e: Exposure, b: Bulletin | undefined, s:
 export const judgeAll = (
   samples: Sample[], exposures: Exposure[], massifs: (number | null)[] | null, bulletins: Map<number, Bulletin>, s: Settings,
 ): Verdict[] => samples.map((p, i) => judge(p.ele, exposures[i], bulletins.get(massifs?.[i] ?? -1), s))
+
+export const METHOD = 'cairn.method'
+/** Méthode choisie la dernière fois. */
+export function savedMethod(): Settings {
+  try {
+    const { method, group } = JSON.parse(localStorage.getItem(METHOD) ?? '')
+    // Le niveau forcé, les orientations choisies et l'état de la neige ne valent que pour une sortie : ils ne sont pas repris.
+    if (['mrd', 'mre', 'mrp'].includes(method)) return { ...DEFAULTS, method, group: group ?? DEFAULTS.group }
+  } catch {
+    // Premier usage.
+  }
+  return DEFAULTS
+}

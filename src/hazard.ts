@@ -1,4 +1,5 @@
-import type { Sample } from './geo'
+import type { LonLat, Sample } from './geo'
+import type { Verdict } from './method'
 import { sector, STEEP, type Exposure } from './terrain'
 
 export type Kind = 'steep' | 'above' | 'none'
@@ -119,4 +120,45 @@ export function lengthWhere(samples: Sample[], exposures: Exposure[], test: (e: 
     total += (next - prev) / 2
   })
   return total
+}
+
+/** Portion à surveiller : `level` 0 = sous une pente raide, 1 à 4 = classe de pente IGN. */
+export type Risk = { level: number; line: LonLat[] }
+type Point = { lon: number; lat: number; d: number }
+
+/** Portions des passages, découpées par classe de pente, telles que la carte les colore. */
+export function riskLines(line: Point[], found: Passage[], exposures: Exposure[]): Risk[] {
+  const out: Risk[] = []
+  for (const p of found) {
+    const span = line.slice(p.from, p.to + 1)
+    const classes = smoothClasses(span.map((_, k) => slopeClass(exposures[p.from + k].slope)), span.map((q) => q.d))
+    let run: Risk | null = null
+    for (let i = p.from; i <= p.to; i++) {
+      const level = classes[i - p.from]
+      const at: LonLat = [line[i].lon, line[i].lat]
+      if (run && run.level === level) run.line.push(at)
+      else {
+        run?.line.push(at)
+        run = { level, line: run ? [at] : [...(i > 0 ? [[line[i - 1].lon, line[i - 1].lat] as LonLat] : []), at] }
+        out.push(run)
+      }
+    }
+  }
+  return out.filter((r) => r.line.length > 1)
+}
+
+/** Portions hors des limites de la méthode de réduction. */
+export function overLines(line: Point[], verdicts: Verdict[]): LonLat[][] {
+  const runs: LonLat[][] = []
+  let run: LonLat[] | null = null
+  verdicts.forEach((v, i) => {
+    if (v !== 'slope' && v !== 'above' && v !== 'stop') run = null
+    else {
+      const at: LonLat = [line[i].lon, line[i].lat]
+      if (run) run.push(at)
+      else runs.push((run = [at]))
+    }
+  })
+  // Un point isolé reste visible : la ligne est prolongée jusqu'au suivant.
+  return runs.map((r) => (r.length > 1 ? r : [r[0], r[0]]))
 }

@@ -16,6 +16,8 @@ const TYPES: Record<string, string> = {
   '.woff': 'font/woff',
   '.svg': 'image/svg+xml',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png',
 }
 // Tout est lu au démarrage : seuls ces chemins exacts peuvent être servis.
 const files = new Map(

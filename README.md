@@ -5,7 +5,7 @@ Outil personnel de tracé multisport (ski de rando, course, rando, vélo) sur la
 ```sh
 npm install
 npm run dev            # http://localhost:5173
-npm run dev -- --host  # accessible depuis un téléphone sur le même Wi-Fi
+npm run dev -- --host  # accessible sur le même Wi-Fi (sans HTTPS : ni position, ni hors ligne)
 npm test
 npm run build
 ```
@@ -18,6 +18,21 @@ Le bulletin avalanche demande une clé Météo-France (portail-api.meteofrance.f
 un simple hébergement de fichiers statiques ne suffit donc pas pour cette partie.
 
 La trace en cours est enregistrée dans le navigateur (`localStorage`), sans synchronisation entre appareils.
+
+## Téléphone
+
+Une autre application s'ouvre sur téléphone : importer un GPX, préparer la sortie avec du réseau, puis la rouvrir sur le terrain,
+même sans réseau. Elle montre la position sur la trace, le passage en cours et le suivant. La position n'est lue que
+quand l'écran est allumé. L'analyse, le bulletin et la carte (jusqu'à 600 m autour de la trace) sont gardés sur le téléphone.
+Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essaie avec `npm run build`, pas avec `npm run dev`.
+
+- `src/Phone.tsx`, `src/PhoneMap.tsx` : écrans et carte du téléphone
+- `src/trip.ts` : préparation, sauvegarde et jugement d'une sortie
+- `src/where.ts` : endroit de la trace où l'on se trouve, aller ou retour
+- `src/usePosition.ts` : GPS
+- `src/offline.ts` : cartes gardées ; `src/sw.js` : application gardée (liste remplie par `vite.config.ts`)
+
+## Fichiers
 
 - `src/geo.ts` : distances, rééchantillonnage, dénivelé, simplification
 - `src/ign.ts` : tuiles, altimétrie et recherche de lieux (Géoplateforme IGN)

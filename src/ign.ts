@@ -1,5 +1,7 @@
 import type { LonLat } from './geo'
 
+export const PLAN = 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'
+export const SLOPES = 'GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN'
 export const tiles = (layer: string, format = 'image/png') =>
   `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=normal` +
   `&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=${format}`

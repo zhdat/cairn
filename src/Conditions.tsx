@@ -76,6 +76,11 @@ export const useKnownZones = (line: { lon: number; lat: number }[], active: bool
   })
 
 export type Outing = { day: number; hour: number }
+/** Aujourd'hui avant midi, sinon demain. */
+export function nextOuting(): Outing {
+  const hour = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Paris' }))
+  return { day: hour < 12 ? 0 : 1, hour: 8 }
+}
 /** Départ en heure locale, AAAA-MM-JJTHH:MM. */
 export const startTime = (o: Outing) =>
   `${new Date(Date.now() + o.day * 86400_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })}T${String(o.hour).padStart(2, '0')}:00`

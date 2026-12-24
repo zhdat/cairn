@@ -3,7 +3,7 @@ import {
   PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Search as SearchIcon, TreePine, Undo2, Upload, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { startIndex, startTime, useAvalanche, useExposures, useKnownZones, useSeen, useSticky, useWeather, useWebcams, type Outing } from './Conditions'
+import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnownZones, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
 import { MethodControls, OutingPicker, SafeDistance, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
 import { cause, CAUSES, type Avalanche, type Cause } from './avalanches'
 import { covers, LEVELS, rate, riskBetween, type Answer } from './bra'
@@ -11,13 +11,13 @@ import { NAMED, OUT, UNDER, UNKNOWN } from './danger'
 import { bulletinAt, COLORS, DANGER, DANGER_ZOOMS } from './dangerTile'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
-import { passages, slopeClass, smoothClasses } from './hazard'
+import { overLines, passages, riskLines, slopeClass, type Risk } from './hazard'
 import { elevations, searchPlaces, type Place } from './ign'
 import { loadRoute, routesNear } from './known'
 import { BaseChoice, LayersPanel, More, Overlay } from './Layers'
-import { MapView, type Base, type Choice, type PastState, type Risk } from './MapView'
+import { MapView, type Base, type Choice, type PastState } from './MapView'
 import { Menu } from './Menu'
-import { DEFAULTS, judgeAll, type Settings } from './method'
+import { judgeAll, METHOD, savedMethod } from './method'
 import { km, metres, Profile } from './Profile'
 import {
   add, convert, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
@@ -42,7 +42,6 @@ const SLOPES = [
 ]
 const ICONS: Record<Sport, LucideIcon> = { ski: MountainSnow, hike: Mountain, trail: TreePine, run: Footprints, bike: Bike }
 const WIDTH = 'cairn.panel'
-const METHOD = 'cairn.method'
 const TILTED = 'cairn.3d'
 const NONE: Avalanche[] = []
 const NO_CAMS: Webcam[] = []
@@ -65,12 +64,6 @@ function centreLevel(name: string, b: Extract<Answer, { bulletin: unknown }>['bu
   return `${name} : risque ${at(b.altitude)} au-dessus de ${b.altitude} m, ${at(b.altitude - 1)} en dessous.`
 }
 
-/** Aujourd'hui avant midi, sinon demain. */
-function nextOuting(): Outing {
-  const hour = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Paris' }))
-  return { day: hour < 12 ? 0 : 1, hour: 8 }
-}
-
 function saved(): { name: string; plan: Plan; sport: Sport; follow: boolean } {
   try {
     const t = JSON.parse(localStorage.getItem(STORE) ?? '')
@@ -84,17 +77,6 @@ function saved(): { name: string; plan: Plan; sport: Sport; follow: boolean } {
     // Aucune trace enregistrée.
   }
   return { name: '', plan: EMPTY, sport: 'ski', follow: false }
-}
-
-function savedMethod(): Settings {
-  try {
-    const { method, group } = JSON.parse(localStorage.getItem(METHOD) ?? '')
-    // Le niveau forcé, les orientations choisies et l'état de la neige ne valent que pour une sortie : ils ne sont pas repris.
-    if (['mrd', 'mre', 'mrp'].includes(method)) return { ...DEFAULTS, method, group: group ?? DEFAULTS.group }
-  } catch {
-    // Premier usage.
-  }
-  return DEFAULTS
 }
 
 export function App() {
@@ -345,42 +327,11 @@ export function App() {
   }, [fresh])
   const uncovered =
     avalanche.state === 'ok' && avalanche.value.answers.some((a) => 'bulletin' in a && covers(a.bulletin, start) !== 'yes')
-  const risk = useMemo<Risk[]>(() => {
-    if (exposures.state !== 'ok' || !SPORTS[sport].snow) return []
-    const out: Risk[] = []
-    for (const p of found) {
-      const span = line.slice(p.from, p.to + 1)
-      const classes = smoothClasses(span.map((_, k) => slopeClass(exposures.value[p.from + k].slope)), span.map((q) => q.d))
-      let run: Risk | null = null
-      for (let i = p.from; i <= p.to; i++) {
-        const level = classes[i - p.from]
-        const at: LonLat = [line[i].lon, line[i].lat]
-        if (run && run.level === level) run.line.push(at)
-        else {
-          run?.line.push(at)
-          run = { level, line: run ? [at] : [...(i > 0 ? [[line[i - 1].lon, line[i - 1].lat] as LonLat] : []), at] }
-          out.push(run)
-        }
-      }
-    }
-    return out.filter((r) => r.line.length > 1)
-  }, [exposures, found, line, sport])
-
-  const over = useMemo(() => {
-    if (!verdicts || !SPORTS[sport].snow) return []
-    const runs: LonLat[][] = []
-    let run: LonLat[] | null = null
-    verdicts.forEach((v, i) => {
-      if (v !== 'slope' && v !== 'above' && v !== 'stop') run = null
-      else {
-        const at: LonLat = [line[i].lon, line[i].lat]
-        if (run) run.push(at)
-        else runs.push((run = [at]))
-      }
-    })
-    // Un point isolé reste visible : la ligne est prolongée jusqu'au suivant.
-    return runs.map((r) => (r.length > 1 ? r : [r[0], r[0]]))
-  }, [verdicts, line, sport])
+  const risk = useMemo<Risk[]>(
+    () => (exposures.state === 'ok' && SPORTS[sport].snow ? riskLines(line, found, exposures.value) : []),
+    [exposures, found, line, sport],
+  )
+  const over = useMemo(() => (verdicts && SPORTS[sport].snow ? overLines(line, verdicts) : []), [verdicts, line, sport])
 
   const ringed = useMemo(() => ground.rings.map((r) => ({ at: [line[r.i].lon, line[r.i].lat] as LonLat, grade: r.grade })), [ground, line])
   const walked = useMemo(() => ground.walks.map((w) => line.slice(w.from, w.to + 1).map((q): LonLat => [q.lon, q.lat])), [ground, line])

@@ -1,17 +1,18 @@
 import * as maplibregl from 'maplibre-gl'
-import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { age, cause, CAUSES, type Avalanche } from './avalanches'
 import { CLPA, drawTile } from './clpa'
 import type { LonLat } from './geo'
-import { tiles } from './ign'
+import type { Risk } from './hazard'
+import { PLAN, SLOPES, tiles } from './ign'
 import { KNOWN } from './known'
 import { RELIEF, RELIEF_ZOOM, readRelief, reliefTile, SHADE, SHADE_SIZE, SHADE_ZOOM } from './relief'
 import { DANGER_ZOOMS, dangerTile } from './dangerTile'
 import type { Leg } from './route'
 import { SNOW, SNOW_ZOOMS, snowTile } from './snowTile'
+import { OVER, RISK, RISK_CASING } from './trackLayers'
 import type { Webcam } from './webcams'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -38,8 +39,6 @@ maplibregl.addProtocol('shade', async ({ url }, abort) => {
 })
 
 export type Base = 'plan' | 'photo' | 'snow'
-/** Portion à surveiller : `level` 0 = sous une pente raide, 1 à 4 = classe de pente IGN. */
-export type Risk = { level: number; line: LonLat[] }
 export type PastState = 'loading' | 'ok' | 'error'
 export type Choice = { at: LonLat; names: string[] }
 type Props = {
@@ -104,9 +103,7 @@ const ATTRIBUTION = '© <a href="https://geoservices.ign.fr">IGN</a> Géoplatefo
 /** Opacité d'un passage, réglée sans toucher aux données : les remplacer ferait clignoter le halo. */
 const SHOWN: maplibregl.ExpressionSpecification = ['coalesce', ['feature-state', 'shown'], 0]
 const FADE = 280
-const PLAN = 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'
 const PHOTO = 'ORTHOIMAGERY.ORTHOPHOTOS'
-const SLOPES = 'GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN'
 const VIEW = 'cairn.view'
 /** Sans fondu : sur des calques transparents, il fait clignoter les tuiles une à une. */
 const STEADY = { 'raster-fade-duration': 0 }
@@ -346,14 +343,7 @@ export function MapView(props: Props) {
             layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: { 'line-color': '#00b0f0', 'line-width': 30, 'line-opacity': SHOWN },
           },
-          {
-            id: 'over',
-            type: 'line',
-            source: 'over',
-            layout: { 'line-cap': 'round', 'line-join': 'round' },
-            // Opaque : un halo transparent scintille sur les pentes colorées quand la carte bouge.
-            paint: { 'line-color': '#e0436a', 'line-width': 16 },
-          },
+          OVER,
           {
             id: 'casing',
             type: 'line',
@@ -377,26 +367,8 @@ export function MapView(props: Props) {
             filter: ['==', ['get', 'sure'], false],
             paint: { 'line-color': '#1757ac', 'line-width': 4, 'line-dasharray': [2, 1.5] },
           },
-          {
-            id: 'risk-casing',
-            type: 'line',
-            source: 'risk',
-            minzoom: 11.5,
-            layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': '#191919', 'line-width': 9 },
-          },
-          {
-            id: 'risk',
-            type: 'line',
-            source: 'risk',
-            // De loin, les portions ne feraient que quelques pixels : le halo suffit.
-            minzoom: 11.5,
-            layout: { 'line-join': 'round' },
-            paint: {
-              'line-color': ['match', ['get', 'level'], 1, '#f6e500', 2, '#f77a1b', 3, '#f01010', 4, '#c987b9', '#ffffff'],
-              'line-width': 5,
-            },
-          },
+          RISK_CASING,
+          RISK,
           {
             id: 'walks',
             type: 'line',

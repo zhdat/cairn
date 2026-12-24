@@ -160,7 +160,7 @@ export function Profile({ samples, hover, onHover, message, note, bands }: Props
         {chart && s && (
           <div
             className="tip"
-            style={{ left: Math.min(Math.max(chart.x(s.d), M.left + 60), w - 70) }}
+            style={{ left: Math.min(Math.max(chart.x(s.d), 130), w - 130) }}
           >
             <b>{s.ele === null ? 'Altitude inconnue' : `${metres(s.ele)} m`}</b>
             <span>

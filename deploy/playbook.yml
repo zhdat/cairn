@@ -21,7 +21,7 @@
       ansible.builtin.command:
         cmd: >-
           tar czf /tmp/cairn-src.tgz package.json package-lock.json tsconfig.json
-          vite.config.ts index.html Dockerfile .dockerignore src server
+          vite.config.ts index.html Dockerfile .dockerignore src server public
         chdir: '{{ playbook_dir }}/..'
       delegate_to: localhost
       become: false

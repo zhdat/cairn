@@ -1,0 +1,148 @@
+import * as maplibregl from 'maplibre-gl'
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
+import { useEffect, useRef } from 'react'
+import type { LonLat } from './geo'
+import type { Risk } from './hazard'
+import { KEPT, keptTile, MAX_ZOOM } from './offline'
+import { OVER, RISK, RISK_CASING } from './trackLayers'
+import type { Fix } from './usePosition'
+
+maplibregl.setWorkerUrl(workerUrl)
+maplibregl.addProtocol('kept', async ({ url }, abort) => ({ data: await keptTile(url, abort.signal) }))
+
+const data = (features: GeoJSON.Feature[] = []): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features })
+const path = (coordinates: LonLat[], properties = {}): GeoJSON.Feature => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates } })
+const point = (coordinates: LonLat, properties = {}): GeoJSON.Feature => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates } })
+/** Cercle d'incertitude du GPS. */
+function circle([lon, lat]: LonLat, radius: number): GeoJSON.Feature {
+  const dy = radius / 111_195
+  const dx = dy / Math.cos((lat * Math.PI) / 180)
+  const ring = Array.from({ length: 49 }, (_, i) => [lon + dx * Math.cos((i * Math.PI) / 24), lat + dy * Math.sin((i * Math.PI) / 24)])
+  return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } }
+}
+
+type Props = {
+  line: LonLat[]
+  risk: Risk[]
+  over: LonLat[][]
+  /** Passage choisi, à faire ressortir ; vide si aucun. */
+  spot: LonLat[]
+  slopes: boolean
+  fix: Fix | null
+  /** La carte reste centrée sur la position. */
+  following: boolean
+  /** Point montré en parcourant le profil. */
+  cursor: LonLat | null
+  /** Cadrage demandé ; un nouvel objet déclenche le déplacement. */
+  target: { points: LonLat[] } | null
+  /** Hauteur (px) masquée par le volet. */
+  bottom: number
+  onDrag(): void
+}
+
+/** Carte du téléphone : lire la trace et s'y situer, sans rien modifier. */
+export function PhoneMap(props: Props) {
+  const box = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<maplibregl.Map | null>(null)
+  const latest = useRef(props)
+  latest.current = props
+  useEffect(() => {
+    const raster = (tiles: string, minzoom: number) => ({
+      type: 'raster' as const, tiles: [tiles], tileSize: 256, minzoom, maxzoom: MAX_ZOOM,
+    })
+    const geojson = () => ({ type: 'geojson' as const, data: data(), tolerance: 0 })
+    const steady = { 'raster-fade-duration': 0 }
+    const map = new maplibregl.Map({
+      container: box.current!,
+      center: [6.4, 45.2],
+      zoom: 6.5,
+      maxZoom: 17.5,
+      dragRotate: false,
+      touchPitch: false,
+      // « © IGN » est affiché par Phone.tsx, au-dessus du volet.
+      attributionControl: false,
+      style: {
+        version: 8,
+        sources: {
+          plan: raster(KEPT('plan'), 5), slopes: raster(KEPT('slopes'), 11),
+          track: geojson(), spot: geojson(), over: geojson(), risk: geojson(), ends: geojson(), accuracy: geojson(), here: geojson(), cursor: geojson(),
+        },
+        layers: [
+          { id: 'blank', type: 'background', paint: { 'background-color': '#dfe5e9' } },
+          { id: 'plan', type: 'raster', source: 'plan', paint: steady },
+          { id: 'slopes', type: 'raster', source: 'slopes', layout: { visibility: 'none' }, paint: { ...steady, 'raster-opacity': 0.45 } },
+          // Même halo que sur ordinateur, sous la trace et ses couleurs.
+          ...[['#fff', 38], ['#00b0f0', 30]].map(([color, width], i): maplibregl.LineLayerSpecification => ({
+            id: `spot-${i}`,
+            type: 'line',
+            source: 'spot',
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: { 'line-color': color as string, 'line-width': width as number },
+          })),
+          OVER,
+          { id: 'casing', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 8 } },
+          { id: 'line', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1757ac', 'line-width': 5 } },
+          RISK_CASING,
+          RISK,
+          {
+            id: 'ends', type: 'circle', source: 'ends',
+            paint: { 'circle-radius': 7, 'circle-color': ['case', ['get', 'start'], '#1757ac', '#191919'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 },
+          },
+          { id: 'cursor', type: 'circle', source: 'cursor', paint: { 'circle-radius': 8, 'circle-color': '#191919', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
+          { id: 'accuracy', type: 'fill', source: 'accuracy', paint: { 'fill-color': '#00b0f0', 'fill-opacity': 0.18 } },
+          { id: 'here-casing', type: 'circle', source: 'here', paint: { 'circle-radius': 14, 'circle-color': '#fff' } },
+          { id: 'here', type: 'circle', source: 'here', paint: { 'circle-radius': 10, 'circle-color': '#00a3e0', 'circle-stroke-color': '#06324a', 'circle-stroke-width': 2 } },
+        ],
+      },
+    })
+    mapRef.current = map
+    map.touchZoomRotate.disableRotation()
+    map.on('dragstart', () => latest.current.onDrag())
+    const gl = map.getCanvas().getContext('webgl2')
+    map.on('render', () => gl?.flush())
+    return () => map.remove()
+  }, [])
+
+  const { line, risk, over, spot, slopes, fix, following, cursor, target, bottom } = props
+  const whenReady = (fn: (map: maplibregl.Map) => void) => {
+    const map = mapRef.current!
+    if (map.getLayer('here')) {
+      // Rien à renvoyer : React prendrait le résultat pour une fonction de nettoyage.
+      fn(map)
+      return
+    }
+    const run = () => fn(map)
+    map.once('style.load', run)
+    return () => void map.off('style.load', run)
+  }
+  const set = (id: string, features: GeoJSON.Feature[]) => whenReady((m) => (m.getSource(id) as maplibregl.GeoJSONSource).setData(data(features)))
+  useEffect(() => set('track', line.length ? [path(line)] : []), [line])
+  useEffect(() => set('ends', line.length ? [point(line.at(-1)!, { start: false }), point(line[0], { start: true })] : []), [line])
+  useEffect(() => set('risk', risk.map((r) => path(r.line, { level: r.level }))), [risk])
+  useEffect(() => set('over', over.map((l) => path(l))), [over])
+  useEffect(() => set('spot', spot.length ? [path(spot)] : []), [spot])
+  useEffect(() => set('cursor', cursor ? [point(cursor)] : []), [cursor])
+  useEffect(() => set('here', fix ? [point(fix.at)] : []), [fix])
+  useEffect(() => set('accuracy', fix && fix.accuracy > 15 ? [circle(fix.at, fix.accuracy)] : []), [fix])
+  useEffect(() => whenReady((m) => void m.setLayoutProperty('slopes', 'visibility', slopes ? 'visible' : 'none')), [slopes])
+
+  const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500
+  // Le volet déplié ne doit pas laisser la carte sans place.
+  const hidden = () => Math.min(latest.current.bottom, innerHeight * 0.55)
+  useEffect(() => {
+    if (!following || !fix) return
+    const map = mapRef.current!
+    map.easeTo({ center: fix.at, zoom: Math.max(map.getZoom(), 14.5), padding: { top: 60, bottom: hidden(), left: 0, right: 0 }, duration })
+  }, [following, fix, bottom])
+  useEffect(() => {
+    if (!target?.points.length) return
+    const bounds = new maplibregl.LngLatBounds()
+    target.points.forEach((p) => bounds.extend(p))
+    const map = mapRef.current!
+    // Une marge laissée par le suivi s'ajouterait à celle-ci.
+    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 })
+    map.fitBounds(bounds, { padding: { top: 70, bottom: hidden() + 30, left: 40, right: 60 }, maxZoom: 15.5, duration })
+  }, [target])
+
+  return <div ref={box} className="map" />
+}

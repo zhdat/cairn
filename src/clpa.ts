@@ -35,7 +35,7 @@ function cell(id: string): Promise<Zones> {
 }
 
 /** Dessine une tuile. Tout est opaque : les zones superposées forment une seule tache, la transparence vient du calque. */
-export async function drawTile(z: number, x: number, y: number): Promise<ArrayBuffer> {
+export async function drawTile(z: number, x: number, y: number): Promise<ImageBitmap> {
   const data = await Promise.all(cellsOf(z, x, y).map(cell))
   const canvas = new OffscreenCanvas(SIZE, SIZE)
   const ctx = canvas.getContext('2d')!
@@ -61,7 +61,7 @@ export async function drawTile(z: number, x: number, y: number): Promise<ArrayBu
     lines.forEach((l) => trace(path, l))
     ctx.stroke(path)
   }
-  return (await canvas.convertToBlob()).arrayBuffer()
+  return canvas.transferToImageBitmap()
 }
 
 /** Chaque point est-il dans une zone d'avalanche connue, ou à moins de 30 m d'un couloir connu ? */

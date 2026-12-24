@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { gradients, type Sample } from './geo'
 
 const CLASSES = ['< 10 %', '10–20 %', '20–30 %', '> 30 %']
@@ -17,7 +17,61 @@ function ticks(min: number, max: number, count: number): number[] {
   return out
 }
 
-type Props = { samples: Sample[]; hover: number | null; onHover(i: number | null): void; message: string; note(i: number): string; bands: { from: number; to: number; color: string }[] }
+type Chart = {
+  total: number
+  x(d: number): number
+  y(e: number): number
+  runs: { c: number | null; pts: string[] }[]
+  areas: string[]
+  xt: number[]
+  yt: number[]
+}
+type Band = { from: number; to: number; color: string }
+
+/** Partie fixe du profil : la redessiner à chaque mouvement du pointeur le ferait traîner. */
+const Drawing = memo(function Drawing({ chart, samples, bands, w, h }: { chart: Chart; samples: Sample[]; bands: Band[]; w: number; h: number }) {
+  return (
+    <>
+      {chart.yt.map((v) => (
+        <g key={v}>
+          <line className="grid" x1={M.left} x2={w - M.right} y1={chart.y(v)} y2={chart.y(v)} />
+          <text x={M.left - 6} y={chart.y(v) + 4} textAnchor="end">
+            {metres(v)}
+          </text>
+        </g>
+      ))}
+      {chart.xt.map((v) => (
+        <text key={v} x={chart.x(v)} y={h - 6} textAnchor="middle">
+          {v === 0 ? 'km' : km(v)}
+        </text>
+      ))}
+      {chart.areas.map((d, i) => (
+        <path key={i} className="area" d={d} />
+      ))}
+      {chart.runs.map((r, i) => (
+        <polyline
+          key={i}
+          points={r.pts.join(' ')}
+          style={{ stroke: r.c === null ? 'var(--muted)' : `var(--grade-${r.c})` }}
+        />
+      ))}
+      {bands.map((b) => (
+        <rect
+          key={b.from}
+          className="band"
+          x={chart.x(samples[b.from].d)}
+          y={h - M.bottom + 2}
+          width={Math.max(3, chart.x(samples[b.to].d) - chart.x(samples[b.from].d))}
+          height={6}
+          rx={2}
+          fill={b.color}
+        />
+      ))}
+    </>
+  )
+})
+
+type Props = { samples: Sample[]; hover: number | null; onHover(i: number | null): void; message: string; note(i: number): string; bands: Band[] }
 
 export function Profile({ samples, hover, onHover, message, note, bands }: Props) {
   const box = useRef<HTMLDivElement>(null)
@@ -29,7 +83,7 @@ export function Profile({ samples, hover, onHover, message, note, bands }: Props
   }, [])
 
   const grads = useMemo(() => gradients(samples), [samples])
-  const chart = useMemo(() => {
+  const chart = useMemo<Chart | null>(() => {
     const eles = samples.flatMap((s) => (s.ele === null ? [] : [s.ele]))
     const total = samples.at(-1)?.d ?? 0
     if (!w || !h || eles.length < 2 || total <= 0) return null
@@ -112,41 +166,7 @@ export function Profile({ samples, hover, onHover, message, note, bands }: Props
       >
         {chart ? (
           <svg width={w} height={h}>
-            {chart.yt.map((v) => (
-              <g key={v}>
-                <line className="grid" x1={M.left} x2={w - M.right} y1={chart.y(v)} y2={chart.y(v)} />
-                <text x={M.left - 6} y={chart.y(v) + 4} textAnchor="end">
-                  {metres(v)}
-                </text>
-              </g>
-            ))}
-            {chart.xt.map((v) => (
-              <text key={v} x={chart.x(v)} y={h - 6} textAnchor="middle">
-                {v === 0 ? 'km' : km(v)}
-              </text>
-            ))}
-            {chart.areas.map((d, i) => (
-              <path key={i} className="area" d={d} />
-            ))}
-            {chart.runs.map((r, i) => (
-              <polyline
-                key={i}
-                points={r.pts.join(' ')}
-                style={{ stroke: r.c === null ? 'var(--muted)' : `var(--grade-${r.c})` }}
-              />
-            ))}
-            {bands.map((b) => (
-              <rect
-                key={b.from}
-                className="band"
-                x={chart.x(samples[b.from].d)}
-                y={h - M.bottom + 2}
-                width={Math.max(3, chart.x(samples[b.to].d) - chart.x(samples[b.from].d))}
-                height={6}
-                rx={2}
-                fill={b.color}
-              />
-            ))}
+            <Drawing chart={chart} samples={samples} bands={bands} w={w} h={h} />
             {s && (
               <g>
                 <line className="cross" x1={chart.x(s.d)} x2={chart.x(s.d)} y1={M.top} y2={h - M.bottom} />

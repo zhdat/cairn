@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
@@ -20,11 +21,20 @@ const TYPES: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
   '.png': 'image/png',
 }
+// Compressés une fois pour toutes ; images et polices le sont déjà.
+const pack = (body: Buffer) => ({
+  br: brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }),
+  gzip: gzipSync(body),
+})
 // Tout est lu au démarrage : seuls ces chemins exacts peuvent être servis.
 const files = new Map(
   readdirSync(DIST, { recursive: true, encoding: 'utf8' })
     .filter((f) => statSync(join(DIST, f)).isFile())
-    .map((f) => ['/' + f, { type: TYPES[extname(f)] ?? 'application/octet-stream', body: readFileSync(join(DIST, f)) }]),
+    .map((f) => {
+      const body = readFileSync(join(DIST, f))
+      const packed = /\.(html|js|css|svg|json|webmanifest)$/.test(f) ? pack(body) : undefined
+      return ['/' + f, { type: TYPES[extname(f)] ?? 'application/octet-stream', body, packed }]
+    }),
 )
 files.set('/', files.get('/index.html')!)
 
@@ -77,7 +87,10 @@ const server = createServer(async (req, res) => {
   }
   const file = files.get(path)
   if (!file) return send(404, 'text/plain; charset=utf-8', 'Page introuvable')
-  send(200, file.type, file.body, path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache')
+  if (file.packed) res.setHeader('Vary', 'Accept-Encoding')
+  const accepted = String(req.headers['accept-encoding'] ?? '')
+  const encoding = file.packed && (['br', 'gzip'] as const).find((e) => new RegExp(`\\b${e}\\b(?!\\s*;\\s*q=0(\\.0*)?\\s*(,|$))`).test(accepted))
+  send(200, file.type, encoding ? file.packed![encoding] : file.body, path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache', encoding)
 })
 server.listen(Number(process.env.PORT ?? 3000))
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => server.close(() => process.exit()).closeAllConnections())

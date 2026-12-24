@@ -8,15 +8,19 @@ import { weather, type Place, type Weather } from './weather'
 
 export type Async<T> = { state: 'idle' | 'loading' } | { state: 'error'; error: unknown } | { state: 'ok'; value: T }
 
+/** Toujours les mêmes objets : un nouveau à chaque rendu ferait tout recalculer, et redessiner le relief en 3D. */
+const IDLE = { state: 'idle' } as const
+const LOADING = { state: 'loading' } as const
+
 /** Lance `run` quand `key` change ; un résultat périmé n'est jamais affiché avec une autre clé. */
 function useAsync<T>(key: unknown, active: boolean, run: (signal: AbortSignal) => Promise<T>): [Async<T>, () => void] {
-  const [result, setResult] = useState<{ key: unknown; value: Async<T> }>({ key: null, value: { state: 'idle' } })
+  const [result, setResult] = useState<{ key: unknown; value: Async<T> }>({ key: null, value: IDLE })
   const [attempt, setAttempt] = useState(0)
   const done = result.key === key && result.value.state === 'ok'
   useEffect(() => {
     if (!active || done) return
     const abort = new AbortController()
-    setResult({ key, value: { state: 'loading' } })
+    setResult({ key, value: LOADING })
     run(abort.signal).then(
       (value) => abort.signal.aborted || setResult({ key, value: { state: 'ok', value } }),
       (error) => {
@@ -28,7 +32,7 @@ function useAsync<T>(key: unknown, active: boolean, run: (signal: AbortSignal) =
     return () => abort.abort()
     // `run` ne dépend que de `key`.
   }, [key, active, attempt])
-  const value: Async<T> = result.key === key ? result.value : { state: active ? 'loading' : 'idle' }
+  const value: Async<T> = result.key === key ? result.value : active ? LOADING : IDLE
   return [value, () => setAttempt((n) => n + 1)]
 }
 

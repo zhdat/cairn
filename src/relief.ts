@@ -44,14 +44,16 @@ const EDGE = 2
 export function encode(z: Float32Array, size: number): Uint8ClampedArray<ArrayBuffer> {
   const wide = size + 2 * EDGE
   const out = new Uint8ClampedArray(wide * wide * 4)
-  z.forEach((v, i) => {
-    const h = Math.round(((v > LOWEST ? v : 0) + 32768) * 256)
-    const o = 4 * ((Math.floor(i / size) + EDGE) * wide + (i % size) + EDGE)
-    out[o] = h >> 16
-    out[o + 1] = (h >> 8) & 255
-    out[o + 2] = h & 255
-    out[o + 3] = 255
-  })
+  // Boucles simples : jusqu'à 262 144 mailles par tuile, sur le fil qui anime la carte.
+  for (let r = 0, i = 0; r < size; r++)
+    for (let c = 0, o = 4 * ((r + EDGE) * wide + EDGE); c < size; c++, i++, o += 4) {
+      const v = z[i]
+      const h = Math.round(((v > LOWEST ? v : 0) + 32768) * 256)
+      out[o] = h >> 16
+      out[o + 1] = (h >> 8) & 255
+      out[o + 2] = h & 255
+      out[o + 3] = 255
+    }
   return out
 }
 

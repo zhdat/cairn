@@ -1,6 +1,6 @@
 import * as maplibregl from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { age, cause, CAUSES, type Avalanche } from './avalanches'
 import { CLPA, drawTile } from './clpa'
@@ -8,6 +8,7 @@ import type { LonLat } from './geo'
 import type { Risk } from './hazard'
 import { PLAN, SLOPES, tiles } from './ign'
 import { KNOWN } from './known'
+import { lightenMoves } from './lightMesh'
 import { RELIEF, RELIEF_ZOOM, readRelief, reliefTile, SHADE, SHADE_SIZE, SHADE_ZOOM } from './relief'
 import { DANGER_ZOOMS, dangerTile } from './dangerTile'
 import type { Leg } from './route'
@@ -226,7 +227,7 @@ function savedView(): { center: LonLat; zoom: number } {
   return { center: [6.4, 45.2], zoom: 7.5 }
 }
 
-export function MapView(props: Props) {
+export const MapView = memo(function MapView(props: Props) {
   const box = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const latest = useRef(props)
@@ -514,20 +515,36 @@ export function MapView(props: Props) {
       )
       return trackData(next, near, i)
     }
-    const move = (e: Pointer) => {
+    const follow = (e: Pointer) => {
       if (drag) {
         if (sky(e.point, e.lngLat)) return
         drag.at = e.lngLat.toArray() as LonLat
         if (Math.hypot(e.point.x - drag.from.x, e.point.y - drag.from.y) > 3) drag.moved = true
         if (drag.moved) source().setData(preview(drag))
-      } else if (!('touches' in e.originalEvent)) {
+      } else if (!('touches' in e.originalEvent) && !map.isMoving()) {
         const { drawing } = latest.current
         const v = hit(e.point, ['vertices'], 6)
         const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, MARKS, 6) ? 'pointer' : hitLine(e.point, 6) ? 'grab' : drawing ? 'crosshair' : ''
         map.getCanvas().style.cursor = over
       }
     }
+    /** Dernier mouvement reçu, traité une seule fois par image : une souris en envoie bien plus. */
+    let queued: Pointer | null = null
+    let frame = 0
+    const flush = () => {
+      cancelAnimationFrame(frame)
+      frame = 0
+      const e = queued
+      queued = null
+      if (e) follow(e)
+    }
+    const move = (e: Pointer) => {
+      queued = e
+      frame ||= requestAnimationFrame(flush)
+    }
     const up = () => {
+      // Le point se pose là où on l'a lâché, pas à l'image précédente.
+      if (drag) flush()
       if (drag?.moved) {
         if (drag.pull) latest.current.onInsert(drag.i, drag.at)
         else latest.current.onMove(drag.i, drag.at)
@@ -643,6 +660,7 @@ export function MapView(props: Props) {
       else console.error(e.error)
     })
     return () => {
+      cancelAnimationFrame(frame)
       clearTimeout(again)
       clearTimeout(redo)
       window.removeEventListener('mouseup', up)
@@ -757,6 +775,7 @@ export function MapView(props: Props) {
     [rings, walks, webcams],
   )
   const compass = useRef<maplibregl.NavigationControl | null>(null)
+  const stopLight = useRef<(() => void) | undefined>(undefined)
   useEffect(
     () =>
       whenReady((m) => {
@@ -767,6 +786,7 @@ export function MapView(props: Props) {
           // Sans exagération : les pentes se voient telles qu'elles sont.
           ;(m.getSource('relief') as maplibregl.RasterDEMTileSource).readImageNow = readRelief
           m.setTerrain({ source: 'relief', exaggeration: 1 })
+          if (m.terrain) stopLight.current = lightenMoves(m, m.terrain)
           m.setSky({ 'sky-color': '#8fbce6', 'horizon-color': '#e6eff7', 'fog-color': '#e6eff7', 'fog-ground-blend': 0.8 })
           m.dragRotate.enable()
           m.touchZoomRotate.enableRotation()
@@ -780,6 +800,8 @@ export function MapView(props: Props) {
           m.touchZoomRotate.disableRotation()
           m.touchPitch.disable()
           m.keyboard.disableRotation()
+          stopLight.current?.()
+          stopLight.current = undefined
           m.setTerrain(null)
           m.easeTo({ pitch: 0, bearing: 0, duration: 500 })
         }
@@ -898,4 +920,4 @@ export function MapView(props: Props) {
       {createPortal(props.controls, slot)}
     </>
   )
-}
+})

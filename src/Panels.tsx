@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import { covers, LEVELS, type Bulletin, type Rating, type Reason } from './bra'
 import { startIndex, type Async, type Avalanche, type Outing } from './Conditions'
 import type { Sample } from './geo'
@@ -466,7 +466,7 @@ function Ground({ analysis: a }: { analysis: Analysis }) {
 
 const VERBS = { steep: 'Pente traversée', above: 'Pente raide au-dessus' }
 
-export function Vigilance(props: {
+export const Vigilance = memo(function Vigilance(props: {
   empty: boolean
   exposures: Async<Exposure[]>
   /** Dernière analyse connue ; `stale` si la trace a changé depuis. */
@@ -548,7 +548,7 @@ export function Vigilance(props: {
       </p>
     </div>
   )
-}
+})
 
 function PassageItem({ passage: p, analysis: a, rating: r, method, uncovered, current, onPick }: {
   passage: Passage
@@ -601,7 +601,7 @@ function PassageItem({ passage: p, analysis: a, rating: r, method, uncovered, cu
   )
 }
 
-export function WeatherTable({ weather: w, outing, low, high, onRetry }: {
+export const WeatherTable = memo(function WeatherTable({ weather: w, outing, low, high, onRetry }: {
   weather: Async<Weather>
   outing: Outing
   low: Place | null
@@ -677,4 +677,4 @@ export function WeatherTable({ weather: w, outing, low, high, onRetry }: {
       </p>
     </>
   )
-}
+})

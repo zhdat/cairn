@@ -20,6 +20,10 @@ export const COLORS: Record<number, [number, number, number, number]> = {
   [UNKNOWN]: [90, 100, 112, 110],
 }
 
+/** Les mêmes couleurs, un entier par pixel. */
+const PACKED: number[] = []
+for (const [code, color] of Object.entries(COLORS)) PACKED[Number(code)] = new Uint32Array(Uint8Array.from(color).buffer)[0]
+
 let last = 0
 let worker: Worker | null = null
 const asked = new Map<number, { done(codes: Uint8Array): void; fail(e: Error): void }>()
@@ -99,7 +103,7 @@ function cached(tx: number, ty: number, view: View, key: string): Promise<Uint8A
   return p
 }
 
-export async function dangerTile(key: string, z: number, x: number, y: number, signal: AbortSignal): Promise<ArrayBuffer> {
+export async function dangerTile(key: string, z: number, x: number, y: number, signal: AbortSignal): Promise<ImageBitmap> {
   const view = JSON.parse(decodeURIComponent(key)) as View
   const [west, , , north] = boundsOf(z, x, y)
   const pixel = (boundsOf(z, x, y)[2] - west) / SIZE
@@ -119,18 +123,18 @@ export async function dangerTile(key: string, z: number, x: number, y: number, s
   )
   signal.throwIfAborted()
   const image = new ImageData(SIZE, SIZE)
-  rows.forEach((r, py) => {
-    let tx = NaN
-    let part: Uint8Array | undefined
-    const ty = Math.floor(r / N)
-    cols.forEach((c, px) => {
-      if (Math.floor(c / N) !== tx) part = parts.get(`${(tx = Math.floor(c / N))},${ty}`)
-      image.data.set(COLORS[part![(r - ty * N) * N + (c - tx * N)]], 4 * (py * SIZE + px))
-    })
-  })
-  const canvas = new OffscreenCanvas(SIZE, SIZE)
-  canvas.getContext('2d')!.putImageData(image, 0, 0)
-  return (await canvas.convertToBlob()).arrayBuffer()
+  const pixels = new Uint32Array(image.data.buffer)
+  for (let py = 0; py < SIZE; py++) {
+    const ty = Math.floor(rows[py] / N)
+    const row = (rows[py] - ty * N) * N
+    for (let px = 0, tx = NaN, part: Uint8Array | undefined; px < SIZE; px++) {
+      const at = Math.floor(cols[px] / N)
+      if (at !== tx) part = parts.get(`${(tx = at)},${ty}`)
+      pixels[py * SIZE + px] = PACKED[part![row + cols[px] - tx * N]]
+    }
+  }
+  // Directement une image : passer par un PNG coûterait un codage puis un décodage.
+  return createImageBitmap(image)
 }
 
 /** Massif et bulletin au centre de la carte, pour le volet des calques ; null hors des massifs suivis. */

@@ -219,6 +219,10 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForge
   const [settings, setSettings] = useState(savedMethod)
   useEffect(() => localStorage.setItem(METHOD, JSON.stringify(settings)), [settings])
   const { analysis, loading, rose, levels, summary, risk, over } = useMemo(() => assess(trip, settings), [trip, settings])
+  const bands = useMemo(
+    () => (analysis?.passages ?? []).map((p) => ({ ...p, color: `var(--c${p.kind === 'steep' ? slopeClass(p.slope) : 'above'})` })),
+    [analysis],
+  )
   const path = useMemo(() => line.map((p): LonLat => [p.lon, p.lat]), [line])
 
   const [locate, setLocate] = useState(() => localStorage.getItem(LOCATE) === '1')
@@ -338,7 +342,7 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForge
             hover={shown}
             onHover={setHover}
             message="Altitudes indisponibles."
-            bands={(analysis?.passages ?? []).map((p) => ({ ...p, color: `var(--c${p.kind === 'steep' ? slopeClass(p.slope) : 'above'})` }))}
+            bands={bands}
             note={(i) => {
               const e = analysis?.exposures[i]
               return e?.slope == null ? '' : ` · terrain ${Math.round(e.slope)}° ${SECTORS[sector(e.aspect)]}`

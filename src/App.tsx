@@ -22,6 +22,7 @@ import { km, metres, Profile } from './Profile'
 import {
   add, convert, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
 } from './route'
+import { useStable } from './useStable'
 import { SendDialog } from './SendDialog'
 import { PEEK, PEEK_RISK, Sheet, snapHeight, useMedia, type Snap } from './Sheet'
 import { HINT, Start, START, START_KNOWN } from './Start'
@@ -393,7 +394,7 @@ export function App() {
     }
   }
 
-  const tilt = () => {
+  const tilt = useStable(() => {
     setTilted(!tilted)
     if (tilted || localStorage.getItem(TILTED)) return
     localStorage.setItem(TILTED, '1')
@@ -402,7 +403,7 @@ export function App() {
         ? 'Vue 3D : tourne avec deux doigts, incline en les glissant ensemble vers le haut ou le bas.'
         : 'Vue 3D : glisse avec le bouton droit pour tourner et incliner.',
     )
-  }
+  })
 
   const importFile = async (f: File) => {
     try {
@@ -452,16 +453,22 @@ export function App() {
   const tools = drawing || enough || history.past.length > 0 || history.future.length > 0
   const peek = snowy ? PEEK_RISK : PEEK
   const sheet = enough ? snapHeight(snap === 'full' ? 'half' : snap, peek) : drawing ? HINT : known && SPORTS[sport].snow ? START_KNOWN : START
-  const inset = { left: wide && open ? width + 12 : 0, bottom: wide ? (strip && enough ? STRIP + 12 : 0) : sheet + (tools ? 60 : 0) }
+  const left = wide && open ? width + 12 : 0
+  const bottom = wide ? (strip && enough ? STRIP + 12 : 0) : sheet + (tools ? 60 : 0)
+  const inset = useMemo(() => ({ left, bottom }), [left, bottom])
   const shownWeather = useSticky(forecast)
   const shownAvalanche = useSticky(avalanche)
+  const bands = useMemo(
+    () => (fresh?.passages ?? []).map((p) => ({ ...p, color: `var(--c${p.kind === 'steep' ? slopeClass(p.slope) : 'above'})` })),
+    [fresh],
+  )
   const profile = (
     <Profile
       samples={samples}
       hover={hover}
       onHover={setHover}
       message={message}
-      bands={(fresh?.passages ?? []).map((p) => ({ ...p, color: `var(--c${p.kind === 'steep' ? slopeClass(p.slope) : 'above'})` }))}
+      bands={bands}
       note={(i) => {
         const e = exposures.state === 'ok' ? exposures.value[i] : undefined
         return e?.slope == null ? '' : ` · terrain ${Math.round(e.slope)}° ${SECTORS[sector(e.aspect)]}`
@@ -516,16 +523,21 @@ export function App() {
     </div>
   )
 
-  const summary = summarize(
-    samples,
-    exposures.state === 'ok'
-      ? { exposures: exposures.value, verdicts }
-      : exposures.state === 'error'
-        ? exposures.error instanceof TooLong ? 'too-long' : 'error'
-        : 'loading',
-    settings.method,
-    ground.rings.filter((r) => r.grade >= 2).length,
-  )
+  const again = { exposures: useStable(retryExposures), weather: useStable(retryForecast), avalanche: useStable(retryAvalanche) }
+  const pick = useStable((p: { from: number; to: number }, a: Analysis) => {
+    if (snap === 'full') setSnap('half')
+    setDrawing(false)
+    setPicked({ line: a.line, from: p.from, to: p.to })
+    setTarget({ points: a.samples.slice(p.from, p.to + 1).map((q): LonLat => [q.lon, q.lat]), close: true })
+  })
+
+  const summary = useMemo(() => {
+    const state =
+      exposures.state === 'ok' ? { exposures: exposures.value, verdicts }
+      : exposures.state === 'error' ? (exposures.error instanceof TooLong ? 'too-long' : 'error')
+      : 'loading'
+    return summarize(samples, state, settings.method, ground.rings.filter((r) => r.grade >= 2).length)
+  }, [samples, exposures, verdicts, settings.method, ground])
   // Sur ordinateur, l'onglet Vigilance donne déjà le détail juste en dessous.
   const riskLine = snowy && !(wide && tab === 'hazard') && (
     <button
@@ -663,20 +675,15 @@ export function App() {
             onSettings={setSettings}
             levels={levels}
             rose={rose}
-            onRetry={retryExposures}
-            onRetryWeather={retryForecast}
-            onRetryAvalanche={retryAvalanche}
+            onRetry={again.exposures}
+            onRetryWeather={again.weather}
+            onRetryAvalanche={again.avalanche}
             picked={focus?.from ?? null}
-            onPick={(p, a) => {
-              if (snap === 'full') setSnap('half')
-              setDrawing(false)
-              setPicked({ line: a.line, from: p.from, to: p.to })
-              setTarget({ points: a.samples.slice(p.from, p.to + 1).map((q): LonLat => [q.lon, q.lat]), close: true })
-            }}
+            onPick={pick}
           />
         )}
         {tab === 'weather' && (
-          <WeatherTable weather={shownWeather} outing={outing} low={ends.low} high={ends.high} onRetry={retryForecast} />
+          <WeatherTable weather={shownWeather} outing={outing} low={ends.low} high={ends.high} onRetry={again.weather} />
         )}
       </div>
     </>
@@ -690,6 +697,40 @@ export function App() {
       {ringed.length > 0 && <span className="mark"><i className="ring" />Terrain avalancheux</span>}
     </>
   )
+
+  const controls = useMemo(
+    () => (
+      <>
+        <button aria-pressed={tilted} onClick={tilt} aria-label="Vue 3D" title="Vue 3D">
+          3D
+        </button>
+        <button aria-expanded={layers} onClick={() => setLayers(!layers)} aria-label="Calques" title="Calques">
+          <Layers size={21} />
+        </button>
+      </>
+    ),
+    [tilted, layers, tilt],
+  )
+  // Des fonctions qui ne changent jamais : la carte n'est redessinée que si ce qu'elle montre change.
+  const onMap = {
+    onLook: useStable(look),
+    onChoose: useStable(choose),
+    onPastState: setPastState,
+    onLayerError: useStable(() => setNotice('Itinéraires connus : une partie de la carte ne se charge pas.')),
+    onReliefError: useStable(() => setNotice('Vue 3D : une partie du relief ne se charge pas, elle peut paraître plate à tort.')),
+    onSnowError: useStable(() => setNotice('Images satellites : une partie ne se charge pas. Change de fond puis reviens pour réessayer.')),
+    onDangerState: setDangerState,
+    onView: useStable((center: LonLat, zoom: number) => setView({ center, zoom })),
+    onReliefLoading: setReliefLoading,
+    onAdd: useStable((p: LonLat) => commit((all) => add(all, p, modeFor(sport, follow)))),
+    onInsert: useStable((i: number, p: LonLat) => (commit((all) => insert(all, i, p)), setSelected(drawing ? null : i))),
+    onMove: useStable((i: number, p: LonLat) => commit((all) => move(all, i, p))),
+    onLink: useStable((i: number) => commit((all) => add(all, all.points[i], modeFor(sport, follow)))),
+    onRemove: useStable((i: number) => commit((all) => remove(all, i))),
+    onSelect: useStable((i: number | null) => (setSelected(i), setPicked(null))),
+    onSlopeError: useStable(() => setSlopeError(true)),
+    onSlopeLoading: setSlopeLoading,
+  }
 
   const css = { '--left': `${inset.left + 12}px`, '--bottom': `${inset.bottom}px`, '--sheet': `${sheet}px`, '--strip': `${STRIP}px` }
   return (
@@ -711,16 +752,7 @@ export function App() {
         cursor={cursor}
         target={target}
         inset={inset}
-        controls={
-          <>
-            <button aria-pressed={tilted} onClick={tilt} aria-label="Vue 3D" title="Vue 3D">
-              3D
-            </button>
-            <button aria-expanded={layers} onClick={() => setLayers(!layers)} aria-label="Calques" title="Calques">
-              <Layers size={21} />
-            </button>
-          </>
-        }
+        controls={controls}
         risk={risk}
         over={over}
         spots={spots}
@@ -729,23 +761,7 @@ export function App() {
         past={past}
         seen={reported}
         choice={choice}
-        onLook={look}
-        onChoose={choose}
-        onPastState={setPastState}
-        onLayerError={() => setNotice('Itinéraires connus : une partie de la carte ne se charge pas.')}
-        onReliefError={() => setNotice('Vue 3D : une partie du relief ne se charge pas, elle peut paraître plate à tort.')}
-        onSnowError={() => setNotice('Images satellites : une partie ne se charge pas. Change de fond puis reviens pour réessayer.')}
-        onDangerState={setDangerState}
-        onView={(center, zoom) => setView({ center, zoom })}
-        onReliefLoading={setReliefLoading}
-        onAdd={(p) => commit((all) => add(all, p, modeFor(sport, follow)))}
-        onInsert={(i, p) => (commit((all) => insert(all, i, p)), setSelected(drawing ? null : i))}
-        onMove={(i, p) => commit((all) => move(all, i, p))}
-        onLink={(i) => commit((all) => add(all, all.points[i], modeFor(sport, follow)))}
-        onRemove={(i) => commit((all) => remove(all, i))}
-        onSelect={(i) => (setSelected(i), setPicked(null))}
-        onSlopeError={() => setSlopeError(true)}
-        onSlopeLoading={setSlopeLoading}
+        {...onMap}
       />
 
       <div className="top">

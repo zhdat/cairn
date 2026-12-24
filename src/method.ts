@@ -13,12 +13,14 @@ export type Settings = {
   /** Niveau choisi à la main ; null = celui du bulletin. */
   level: number | null
   group: Group
+  /** Orientations signalées choisies à la main ; null = celles du bulletin. */
+  rose: number[] | null
   /** Neige mouillée : l'orientation ne réduit plus le risque. */
   wet: boolean
   /** Quantité critique de neige fraîche atteinte : au moins niveau 3, et la rose du bulletin ne suffit plus. */
   fresh: boolean
 }
-export const DEFAULTS: Settings = { method: 'mrd', level: null, group: 'none', wet: false, fresh: false }
+export const DEFAULTS: Settings = { method: 'mrd', level: null, rose: null, group: 'none', wet: false, fresh: false }
 /**
  * `slope` : la pente traversée dépasse la limite ; `above` : une pente dominante la dépasse ;
  * `stop` : la méthode demande de renoncer à ce niveau ; `unknown` : niveau ou relief inconnu.
@@ -31,8 +33,11 @@ export const worst = (v: Verdict[]) => v.reduce((a, b) => (ORDER.indexOf(b) > OR
 export const LIMITS = { mrd: [0, 40, 35, 30, 30, 30], mre: [0, Infinity, 40, 35, 30, 30] }
 /** Niveau à partir duquel la méthode demande de renoncer. */
 export const STOP = { mrd: 4, mre: 5, mrp: 5 }
-const DOMINANT = 3
+export const DOMINANT = 3
 const GROUP = { none: 1, big: 2, small: 2, spaced: 3 }
+
+/** En MRP, une quantité critique de neige fraîche vaut au moins un risque 3. */
+export const raise = (level: number | null, s: Settings) => (level !== null && s.method === 'mrp' && s.fresh ? Math.max(3, level) : level)
 
 /** Une pente de cette raideur et de cette orientation (secteur) sort-elle des limites ? */
 export function exceeds(slope: number, sector: number, level: number, rose: number[], s: Settings): boolean {
@@ -55,15 +60,12 @@ export function exceeds(slope: number, sector: number, level: number, rose: numb
 }
 
 export function judge(z: number | null, e: Exposure, b: Bulletin | undefined, s: Settings): Verdict {
-  const between = (high: number | null) => {
-    const level = s.level ?? (b ? riskBetween(b, z, high) : null)
-    return level !== null && s.method === 'mrp' && s.fresh ? Math.max(3, level) : level
-  }
+  const between = (high: number | null) => raise(s.level ?? (b ? riskBetween(b, z, high) : null), s)
   const here = between(z)
   if (here === null) return 'unknown'
   if (here >= STOP[s.method]) return 'stop'
   if (e.slope === null) return 'unknown'
-  const rose = b?.rose ?? []
+  const rose = s.rose ?? b?.rose ?? []
   if (e.own.some((slope, i) => exceeds(slope, i, here, rose, s))) return 'slope'
   // Une avalanche venue d'au-dessus part plus haut que la trace, où le niveau peut être plus élevé.
   const over = e.above ? between(z === null ? null : Math.max(z, e.top ?? z))! : 0

@@ -5,7 +5,7 @@ import type { Exposure } from './terrain'
 
 const [N, E, S, O] = [0, 2, 4, 6]
 const at = (sector: number, slope: number) => Array.from({ length: 8 }, (_, i) => (i === sector ? slope : 0))
-const flat: Exposure = { slope: 5, aspect: 0, own: at(N, 5), above: 0, over: at(N, 0), top: null, partial: false }
+const flat: Exposure = { slope: 5, aspect: 0, own: at(N, 5), above: 0, over: at(N, 0), top: null, near: null, here: null, hollow: 0, area: 0, partial: false }
 const own = (sector: number, slope: number): Exposure => ({ ...flat, slope, own: at(sector, slope) })
 const under = (sector: number, slope: number, top = 2500): Exposure => ({ ...flat, above: 1 << sector, over: at(sector, slope), top })
 const bulletin = (low: number, high = low, rose: number[] = []) =>
@@ -73,4 +73,11 @@ it('niveau inconnu, forcé, ou relief incomplet', () => {
   expect(judge(2100, flat, bulletin(4), { ...mrd, level: 1 })).toBe('ok')
   expect(judge(2100, { ...flat, slope: null, partial: true }, bulletin(1), mrd)).toBe('unknown')
   expect(judge(2100, { ...flat, partial: true }, bulletin(1), mrd)).toBe('unknown')
+})
+
+it('MRE : les orientations choisies à la main remplacent celles du bulletin', () => {
+  const b = bulletin(3)
+  expect(judge(2100, own(S, 36), b, { ...mre, rose: [S] })).toBe('slope')
+  expect(judge(2100, own(N, 36), b, { ...mre, rose: [S] })).toBe('ok')
+  expect(judge(2100, own(N, 36), b, { ...mre, rose: [] })).toBe('slope')
 })

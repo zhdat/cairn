@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchAvalanches, type Store } from './avalanches'
+import { knownAt } from './clpa'
+import { fetchWebcams, type Webcam } from './webcams'
 import { fetchBulletin, locate, type Answer } from './bra'
 import { analyse, type Exposure } from './terrain'
 import { weather, type Place, type Weather } from './weather'
@@ -63,6 +65,15 @@ export function useAvalanche(line: { lon: number; lat: number }[], active: boole
 }
 
 export const useSeen = (active: boolean) => useAsync<Store>('avalanches', active, fetchAvalanches)
+
+export const useWebcams = (active: boolean) => useAsync<Webcam[]>('webcams', active, fetchWebcams)
+/** Points de la trace situés dans une zone d'avalanche connue. */
+export const useKnownZones = (line: { lon: number; lat: number }[], active: boolean) =>
+  useAsync<boolean[]>(line, active && line.length > 1, async (signal) => {
+    await new Promise((r) => setTimeout(r, 600))
+    signal.throwIfAborted()
+    return knownAt(line)
+  })
 
 export type Outing = { day: number; hour: number }
 /** Départ en heure locale, AAAA-MM-JJTHH:MM. */

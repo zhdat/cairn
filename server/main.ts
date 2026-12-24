@@ -5,6 +5,7 @@ import { extname, join } from 'node:path'
 import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
+import { webcams } from './webcams.ts'
 
 const DIST = join(import.meta.dirname, '../dist')
 const TYPES: Record<string, string> = {
@@ -31,6 +32,7 @@ void avalanches()
 setInterval(() => void avalanches(), 61 * 60_000).unref()
 
 const clpa = zones(join(DATA, 'clpa'))
+const cams = webcams(join(DATA, 'webcams.json'))
 
 const server = createServer(async (req, res) => {
   const path = (req.url ?? '/').split('?')[0]
@@ -55,6 +57,10 @@ const server = createServer(async (req, res) => {
   if (path === '/api/avalanches') {
     const r = await avalanches()
     return send(r.status, r.type, r.body)
+  }
+  if (path === '/api/webcams') {
+    const r = await cams()
+    return send(r.status, r.type, r.body, r.status === 200 ? 'public, max-age=86400' : 'no-store')
   }
   if (path.startsWith('/api/clpa/')) {
     const r = await clpa(path.slice('/api/clpa/'.length))

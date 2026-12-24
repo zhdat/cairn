@@ -211,6 +211,30 @@ dd { font: 600 23px/1.2 'IBM Plex Sans Condensed', sans-serif; white-space: nowr
 .method label.check { justify-content: start; }
 .method select { min-width: 0; max-width: 240px; }
 .method input { flex: none; width: 17px; height: 17px; accent-color: var(--accent); }
+.layers .method .switch button { flex: auto; padding: 0 4px; font-size: 12.5px; white-space: nowrap; }
+.legend span { white-space: nowrap; }
+.orient { display: flex; align-items: center; gap: 14px; }
+.orient svg { flex: none; width: 140px; height: 140px; }
+.orient g { cursor: pointer; }
+.orient path { fill: var(--line); }
+.orient text { font-size: 13px; font-weight: 600; text-anchor: middle; fill: var(--text); pointer-events: none; }
+.orient [aria-checked='true'] path { fill: #8e0e3e; }
+.orient [aria-checked='true'] text { fill: #fff; }
+.orient g:focus-visible { outline: none; }
+.orient g:focus-visible path { stroke: var(--accent); stroke-width: 3; }
+.orient p { font-size: 13px; color: var(--muted); }
+.ground { display: grid; gap: 8px; }
+.ground > p:not(.problem) { display: flex; align-items: center; gap: 10px; }
+.ground > p svg { flex: none; width: 28px; fill: none; stroke: var(--text); stroke-width: 2.2; }
+.ground > p path { stroke-width: 5; stroke-linecap: round; stroke-dasharray: 0 9; }
+.vigilance summary { cursor: pointer; font-weight: 500; }
+.vigilance details p { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.vigilance .bulletin details .text { font-size: inherit; color: inherit; }
+.layers .method { padding-bottom: 12px; }
+.layers .method .outing { margin: 0; }
+.layers .method .switch { background: var(--soft); }
+.layers .method .switch [aria-checked='true'] { background: var(--accent); }
+.layers .method details p { margin-bottom: 6px; }
 .verdict { display: grid; gap: 8px; }
 .verdict .over { padding: 8px 12px; border-radius: 10px; background: #c4002f; color: #fff; }
 
@@ -258,6 +282,8 @@ tbody th { font-weight: 600; }
 .maplibregl-popup-content { padding: 4px; border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); font: inherit; }
 .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--surface); }
 .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--surface); }
+.legend .walk { width: 24px; height: 9px; background: radial-gradient(circle, #fff 2px, transparent 2.6px) 0 0 / 8px 9px #191919; vertical-align: -1px; }
+.legend .ring { width: 13px; height: 13px; border: 2px solid var(--text); border-radius: 50%; vertical-align: -2px; }
 .legend .halo { background: #e0436a; }
 .seen-card { display: grid; gap: 5px; max-height: 280px; overflow-y: auto; padding: 8px 10px; font: 14px/1.4 'IBM Plex Sans', sans-serif; color: var(--text); }
 .seen-card .text { white-space: pre-line; color: var(--muted); }
@@ -314,10 +340,13 @@ tbody th { font-weight: 600; }
 .narrow .analysis { margin: 0 -16px; padding-inline: 16px; }
 .narrow .toolbar { position: absolute; left: 50%; bottom: calc(var(--sheet) + 8px); z-index: 3; max-width: calc(100% - 16px); translate: -50% 0; transition: bottom 0.2s ease-out; }
 .narrow:not([data-tab='profile']) .sheet:not(.short) :is(.head, .sport) { display: none; }
-.narrow .legend { top: 64px; bottom: auto; gap: 8px; font-size: 12px; }
+.narrow .legend { top: 64px; right: 12px; bottom: auto; flex-wrap: wrap; width: fit-content; gap: 0 8px; font-size: 12px; }
 .narrow .snow-date { top: 98px; bottom: auto; }
 .narrow .notices { top: 102px; }
 .narrow:has(.snow-date) .notices { top: 136px; }
+.narrow:has(.legend .mark) .snow-date { top: 118px; }
+.narrow:has(.legend .mark) .notices { top: 120px; }
+.narrow:has(.legend .mark):has(.snow-date) .notices { top: 154px; }
 .narrow .search { flex: 1 1 auto; }
 /* La mention des sources passe à gauche des boutons ; on zoome avec les doigts. */
 .narrow .map .maplibregl-ctrl-bottom-right > :is(.maplibregl-ctrl-attrib, .maplibregl-ctrl-scale) { position: absolute; right: 64px; margin: 0; }

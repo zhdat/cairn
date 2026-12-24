@@ -66,8 +66,8 @@ describe('source du relief', () => {
 
 describe('passages', () => {
   const samples: Sample[] = Array.from({ length: 20 }, (_, i) => ({ lon: 0, lat: 0, d: i * 20, ele: 2000 + i }))
-  const flat: Exposure = { slope: 10, aspect: 0, own: [], above: 0, over: [], top: null, partial: false }
-  const steep: Exposure = { slope: 37, aspect: 45, own: [], above: 0, over: [], top: null, partial: false }
+  const flat: Exposure = { slope: 10, aspect: 0, own: [], above: 0, over: [], top: null, near: null, here: null, hollow: 0, area: 0, partial: false }
+  const steep: Exposure = { slope: 37, aspect: 45, own: [], above: 0, over: [], top: null, near: null, here: null, hollow: 0, area: 0, partial: false }
   it('regroupe les points proches et relie le vent au versant', () => {
     const e = samples.map((_, i) => ([3, 4, 6, 14].includes(i) ? steep : flat))
     const p = passages(samples, e, [1])

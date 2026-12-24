@@ -6,6 +6,7 @@ import { lengthWhere, slopeClass, type Passage } from './hazard'
 import { LIMITS, STOP, worst, type Group, type Method, type Settings, type Verdict } from './method'
 import { km, metres } from './Profile'
 import { SECTORS, sector, STEEP, TooLong, type Exposure } from './terrain'
+import type { Ring, Walk } from './typical'
 import { sky, TRANSPORT, type Loading, type Place, type Weather } from './weather'
 
 export type Analysis = {
@@ -16,6 +17,11 @@ export type Analysis = {
   ratings: Rating[] | null
   /** Verdict de la méthode de réduction en chaque point ; null tant que le bulletin charge. */
   verdicts: Verdict[] | null
+  /** Terrain avalancheux typique, quel que soit le bulletin, et passages à pied probables. */
+  rings: Ring[]
+  walks: Walk[]
+  /** Les zones d'avalanche connues ont pu être lues ; null tant qu'elles chargent. */
+  zones: boolean | null
 }
 export type Totals = { steep: number; above: number }
 export const totals = (a: Analysis): Totals => ({
@@ -239,6 +245,53 @@ const GROUPS: Record<Group, string> = {
   big: '5 personnes ou plus, avec distances',
 }
 
+/** Rose à toucher : par défaut celle du bulletin, sinon les orientations choisies à la main. */
+function RosePicker({ rose, chosen, onChange }: { rose: number[]; chosen: number[] | null; onChange(r: number[] | null): void }) {
+  const on = chosen ?? rose
+  const toggle = (i: number) => onChange(on.includes(i) ? on.filter((s) => s !== i) : [...on, i].sort())
+  const at = (deg: number, r: number) => {
+    const a = ((deg - 90) * Math.PI) / 180
+    return `${(70 + r * Math.cos(a)).toFixed(1)},${(70 + r * Math.sin(a)).toFixed(1)}`
+  }
+  return (
+    <div className="orient">
+      <svg viewBox="0 0 140 140" role="group" aria-label="Orientations signalées">
+        {SECTORS.map((s, i) => {
+          const [x, y] = at(i * 45, 47).split(',')
+          return (
+            <g
+              key={s}
+              role="checkbox"
+              aria-checked={on.includes(i)}
+              aria-label={s}
+              tabIndex={0}
+              onClick={() => toggle(i)}
+              onKeyDown={(e) => {
+                if (e.key !== ' ' && e.key !== 'Enter') return
+                e.preventDefault()
+                toggle(i)
+              }}
+            >
+              <path d={`M70,70L${at(i * 45 - 21.5, 66)}A66,66 0 0 1 ${at(i * 45 + 21.5, 66)}Z`} />
+              <text x={x} y={Number(y) + 4.5}>{s}</text>
+            </g>
+          )
+        })}
+      </svg>
+      <div>
+        <b>Orientations signalées</b>
+        <p>{chosen ? 'Choisies à la main.' : rose.length ? 'Celles du bulletin. Touche la rose pour les changer.' : 'Aucune donnée par le bulletin. Touche la rose pour en choisir.'}</p>
+        <p>{on.length ? 'Les autres comptent pour un degré de risque de moins.' : 'Sans choix, toutes comptent comme signalées.'}</p>
+        {chosen && (
+          <button className="link" onClick={() => onChange(null)}>
+            Reprendre celles du bulletin
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 /** Règle appliquée à un niveau donné, en une phrase. */
 function rule(m: Method, level: number): string {
   if (level >= STOP[m]) return `Risque ${level} : la ${METHODS[m][0]} demande de renoncer.`
@@ -250,20 +303,10 @@ function rule(m: Method, level: number): string {
     : `Risque ${level} : moins de ${limit}°${where}${level >= 3 ? ', pentes dominantes comprises' : ''}.`
 }
 
-function Reduction({ settings: s, onChange, analysis: a, levels }: {
-  settings: Settings
-  onChange(s: Settings): void
-  analysis: Analysis
-  /** Niveaux en vigueur sur la trace, du plus bas au plus haut. */
-  levels: number[]
-}) {
-  const name = METHODS[s.method][0]
-  const long = (...v: Verdict[]) => (a.verdicts ? lengthWhere(a.samples, a.exposures, (_, i) => v.includes(a.verdicts![i])) : 0)
-  const [slope, above, stop, unknown] = [long('slope'), long('above'), long('stop'), long('unknown')]
-  const has = (v: Verdict) => a.verdicts?.includes(v)
+/** Réglages communs à la trace et à la carte du risque. `rose` : orientations du bulletin en vigueur. */
+export function MethodControls({ settings: s, onChange, rose }: { settings: Settings; onChange(s: Settings): void; rose: number[] }) {
   return (
-    <section className="card method">
-      <h3>Méthode de réduction du risque</h3>
+    <>
       <div className="switch" role="radiogroup" aria-label="Méthode de réduction du risque">
         {(Object.keys(METHODS) as Method[]).map((m) => (
           <button key={m} role="radio" aria-checked={s.method === m} onClick={() => onChange({ ...s, method: m })}>
@@ -282,6 +325,8 @@ function Reduction({ settings: s, onChange, analysis: a, levels }: {
           ))}
         </select>
       </label>
+      {s.method !== 'mrd' && <RosePicker rose={rose} chosen={s.rose} onChange={(rose) => onChange({ ...s, rose })} />}
+      {s.method === 'mrd' && <p className="caveat">La MRD ne tient pas compte de l'orientation : mêmes limites sur tous les versants.</p>}
       {s.method === 'mrp' && (
         <>
           <label>
@@ -307,6 +352,26 @@ function Reduction({ settings: s, onChange, analysis: a, levels }: {
           </p>
         </>
       )}
+    </>
+  )
+}
+
+function Reduction({ settings: s, onChange, analysis: a, levels, rose }: {
+  settings: Settings
+  onChange(s: Settings): void
+  analysis: Analysis
+  /** Niveaux en vigueur sur la trace, du plus bas au plus haut. */
+  levels: number[]
+  rose: number[]
+}) {
+  const name = METHODS[s.method][0]
+  const long = (...v: Verdict[]) => (a.verdicts ? lengthWhere(a.samples, a.exposures, (_, i) => v.includes(a.verdicts![i])) : 0)
+  const [slope, above, stop, unknown] = [long('slope'), long('above'), long('stop'), long('unknown')]
+  const has = (v: Verdict) => a.verdicts?.includes(v)
+  return (
+    <section className="card method">
+      <h3>Méthode de réduction du risque</h3>
+      <MethodControls settings={s} onChange={onChange} rose={rose} />
       {levels.map((l) => rule(s.method, l)).filter(Boolean).map((r) => <p key={r}>{r}</p>)}
       <div className="verdict" role="status">
         {!a.verdicts ? (
@@ -341,6 +406,64 @@ function Reduction({ settings: s, onChange, analysis: a, levels }: {
   )
 }
 
+/** Pourquoi la distance de sécurité change d'un endroit à l'autre. */
+export function SafeDistance() {
+  return (
+    <details>
+      <summary>À quelle distance d'une pente est-on à l'abri ?</summary>
+      <p>
+        Il n'y a pas de distance fixe : elle dépend de la hauteur de la pente et du terrain en dessous. Cairn part du plus haut départ
+        possible et descend à 25° : tout ce qui se trouve sous cette ligne peut être atteint.
+      </p>
+      <p>
+        Repère, à l'horizontale depuis le départ : environ 110 m pour 50 m de dénivelé, 215 m pour 100 m, 430 m pour 200 m. Une bosse ou une
+        crête arrête la zone plus tôt.
+      </p>
+      <p>
+        C'est une estimation : une très grosse avalanche va plus loin. La recherche s'arrête à 700 m, donc sous une face de plus de 300 m de
+        haut, la zone réelle peut dépasser celle affichée.
+      </p>
+    </details>
+  )
+}
+
+const GRADES = ['', 'Terrain avalancheux', 'Terrain avalancheux typique', 'Terrain avalancheux très typique']
+
+/** Ce que dit le terrain seul : à regarder même quand le bulletin est favorable. */
+function Ground({ analysis: a }: { analysis: Analysis }) {
+  const most = Math.max(0, ...a.rings.map((r) => r.grade))
+  const walked = a.walks.reduce((sum, w) => sum + a.samples[w.to].d - a.samples[w.from].d, 0)
+  return (
+    <section className="card ground">
+      <h3>Terrain, sans le bulletin</h3>
+      <p>
+        <svg viewBox="0 0 28 28" aria-hidden><circle cx="14" cy="14" r="6" /><circle cx="14" cy="14" r="11" /></svg>
+        {most
+          ? `${a.rings.length} point${a.rings.length > 1 ? 's' : ''} en terrain avalancheux, dont ${a.rings.filter((r) => r.grade === 3).length} très typique${a.rings.filter((r) => r.grade === 3).length > 1 ? 's' : ''}. À évaluer sur place même par risque faible.`
+          : 'Aucun point typique repéré, ce qui ne veut pas dire que le terrain est sûr.'}
+      </p>
+      <p>
+        <svg viewBox="0 0 28 28" aria-hidden><path d="M3 14h22" /></svg>
+        {a.walks.length
+          ? `${a.walks.length} passage${a.walks.length > 1 ? 's' : ''} à pied probable${a.walks.length > 1 ? 's' : ''}, ${Math.round(walked / 10) * 10} m environ.`
+          : 'Aucun passage à pied repéré.'}
+      </p>
+      {a.zones === false && <p className="problem">Zones d'avalanche connues indisponibles : les anneaux sont sous-estimés.</p>}
+      <details>
+        <summary>Comment c'est calculé</summary>
+        <p>
+          <b>Anneaux gris</b> (1 à 3) : pente de 30° ou plus, plus de 35°, grande pente de 3 hectares ou plus, couloir ou combe, zone
+          d'avalanche connue (CLPA). Plus il y a de critères réunis, plus il y a d'anneaux. La forêt n'est pas prise en compte.
+        </p>
+        <p>
+          <b>Pointillés blancs</b> : 40° ou plus sur la trace, ou 35° sur une arête ou dans un couloir. La neige et ton niveau décident du reste.
+        </p>
+        <p>Idées reprises de Skitourenguru, avec nos propres seuils, non validés par un spécialiste.</p>
+      </details>
+    </section>
+  )
+}
+
 const VERBS = { steep: 'Pente traversée', above: 'Pente raide au-dessus' }
 
 export function Vigilance(props: {
@@ -358,6 +481,8 @@ export function Vigilance(props: {
   settings: Settings
   onSettings(s: Settings): void
   levels: number[]
+  /** Orientations signalées par les bulletins de la trace. */
+  rose: number[]
   onRetry(): void
   onRetryWeather(): void
   onRetryAvalanche(): void
@@ -386,7 +511,8 @@ export function Vigilance(props: {
       ) : (
         <div className={stale ? 'stale' : ''} aria-busy={stale}>
           {stale && <p className="wait">Trace modifiée, nouvelle analyse en cours…</p>}
-          <Reduction settings={props.settings} onChange={props.onSettings} analysis={a} levels={props.levels} />
+          <Reduction settings={props.settings} onChange={props.onSettings} analysis={a} levels={props.levels} rose={props.rose} />
+          <Ground analysis={a} />
           <div className="tiles">
             <div className="card">
               <strong>{km(sum.steep)} km</strong>
@@ -399,6 +525,7 @@ export function Vigilance(props: {
               {!stale && <Change now={sum.above} before={props.before?.above} />}
             </div>
           </div>
+          <SafeDistance />
           {a.exposures.some((x) => x.partial) && (
             <p className="problem">Relief en partie inconnu autour de la trace (frontière ?) : analyse incomplète.</p>
           )}
@@ -433,6 +560,10 @@ function PassageItem({ passage: p, analysis: a, rating: r, method, uncovered, cu
   onPick(): void
 }) {
   const verdict = a.verdicts && worst(a.verdicts.slice(p.from, p.to + 1))
+  const span = a.exposures.slice(p.from, p.to + 1)
+  const near = Math.min(...span.map((e) => e.near ?? Infinity))
+  const rise = Math.max(...span.map((e, i) => (e.top === null ? 0 : e.top - (a.samples[p.from + i].ele ?? e.top))))
+  const grade = Math.max(0, ...a.rings.filter((r) => r.i >= p.from && r.i <= p.to).map((r) => r.grade))
   return (
     <li>
       <button onClick={onPick} aria-current={current || undefined} title="Voir sur la carte et ajuster la trace">
@@ -446,11 +577,14 @@ function PassageItem({ passage: p, analysis: a, rating: r, method, uncovered, cu
             km {km(a.samples[p.from].d)}
             {p.to > p.from && ` à ${km(a.samples[p.to].d)}`}
             {p.low !== null && ` · ${metres(p.low)}–${metres(p.high!)} m`}
+            {p.kind === 'above' && near < Infinity && rise >= 10 && ` · 30° ou plus dès ${Math.round(near / 10) * 10} m, jusqu'à ${Math.round(rise / 10) * 10} m plus haut`}
           </small>
           <span className="tags">
             {verdict === 'stop' && <em className="over">{method} : renoncer</em>}
             {verdict === 'slope' && <em className="over">Hors {method} : pente trop raide</em>}
             {verdict === 'above' && <em className="over">Hors {method} : pente dominante</em>}
+            {grade > 0 && <em>{GRADES[grade]}</em>}
+            {a.walks.some((w) => w.from <= p.to && w.to >= p.from) && <em>À pied probable</em>}
             {p.kind === 'steep' && p.above && <em>Dominé par une pente raide</em>}
             {(p.wind || p.windAbove) && <em>Sous le vent</em>}
             {r && r.level !== null && (

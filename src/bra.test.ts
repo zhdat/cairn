@@ -47,7 +47,7 @@ describe('bulletin', () => {
 describe('passage', () => {
   const p = { from: 0, to: 1, aspects: [0] } as Passage
   const samples = [1500, 1600].map((ele, i) => ({ lon: 0, lat: 0, d: i * 20, ele }))
-  const exposure = { slope: 35, aspect: 0, own: [], above: 0, over: [], top: null as number | null, partial: false }
+  const exposure = { slope: 35, aspect: 0, own: [], above: 0, over: [], top: null as number | null, near: null, here: null, hollow: 0, area: 0, partial: false }
   const b: Bulletin = {
     ...withRisk('RISQUE1="1" LOC1="&lt;1800" ALTITUDE="1800" RISQUE2="3" LOC2="&gt;1800"'),
     rose: [0, 1],

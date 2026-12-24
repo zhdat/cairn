@@ -8,7 +8,7 @@ export type Summary = { tone: 'over' | 'unknown' | 'neutral'; text: string }
 export type Relief = 'loading' | 'error' | 'too-long' | { exposures: Exposure[]; verdicts: Verdict[] | null }
 
 /** Le verdict en une ligne : le plus grave d'abord, et jamais « sûr » ni « OK ». */
-export function summarize(samples: Sample[], relief: Relief, method: Method): Summary {
+export function summarize(samples: Sample[], relief: Relief, method: Method, typical = 0): Summary {
   if (relief === 'loading') return { tone: 'neutral', text: 'Analyse du risque…' }
   if (relief === 'error') return { tone: 'unknown', text: 'Risque non évalué : relief indisponible' }
   if (relief === 'too-long') return { tone: 'unknown', text: 'Risque non évalué : trace trop longue' }
@@ -23,5 +23,7 @@ export function summarize(samples: Sample[], relief: Relief, method: Method): Su
   if (some('slope', 'above')) return { tone: 'over', text: `${km(long('slope', 'above'))} km hors ${name}${partial}` }
   if (verdicts.every((v) => v === 'unknown')) return { tone: 'unknown', text: 'Risque non évalué' }
   if (partial) return { tone: 'unknown', text: `Risque non évalué sur ${km(long('unknown'))} km` }
+  // Un niveau de risque faible ne change rien au terrain : on le rappelle.
+  if (typical) return { tone: 'neutral', text: `Aucun point hors ${name}, mais ${typical} passage${typical > 1 ? 's' : ''} en terrain avalancheux typique` }
   return { tone: 'neutral', text: `Aucun point hors ${name}, sans garantie` }
 }

@@ -9,8 +9,10 @@ import type { LonLat } from './geo'
 import { tiles } from './ign'
 import { KNOWN } from './known'
 import { RELIEF, RELIEF_ZOOM, readRelief, reliefTile, SHADE, SHADE_SIZE, SHADE_ZOOM } from './relief'
+import { DANGER_ZOOMS, dangerTile } from './dangerTile'
 import type { Leg } from './route'
 import { SNOW, SNOW_ZOOMS, snowTile } from './snowTile'
+import type { Webcam } from './webcams'
 
 maplibregl.setWorkerUrl(workerUrl)
 maplibregl.addProtocol('clpa', async ({ url }) => {
@@ -26,6 +28,10 @@ maplibregl.addProtocol('relief', async ({ url }, abort) => {
   return { data: await reliefTile(z, x, y, abort.signal) }
 })
 
+maplibregl.addProtocol('danger', async ({ url }, abort) => {
+  const [key, z, x, y] = url.slice('danger://'.length).split('/')
+  return { data: await dangerTile(key, Number(z), Number(x), Number(y), abort.signal) }
+})
 maplibregl.addProtocol('shade', async ({ url }, abort) => {
   const [z, x, y] = url.slice('shade://'.length).split('/').map(Number)
   return { data: await reliefTile(z, x, y, abort.signal, SHADE_SIZE) }
@@ -47,6 +53,12 @@ type Props = {
   /** Jour de l'image satellite ; null = pas encore connu. */
   snowDay: string | null
   slopes: number
+  /** Adresse des tuiles de la carte du risque ; null = masquée. */
+  danger: string | null
+  /** Points en terrain avalancheux typique, et passages à pied probables. */
+  rings: { at: LonLat; grade: number }[]
+  walks: LonLat[][]
+  webcams: Webcam[]
   /** Vue en relief, orientable. */
   relief: boolean
   cursor: LonLat | null
@@ -74,6 +86,7 @@ type Props = {
   onLayerError(): void
   onReliefError(): void
   onSnowError(): void
+  onDangerState(s: PastState): void
   onView(center: LonLat, zoom: number): void
   onReliefLoading(loading: boolean): void
   onPastState(s: PastState): void
@@ -98,6 +111,8 @@ const VIEW = 'cairn.view'
 /** Sans fondu : sur des calques transparents, il fait clignoter les tuiles une à une. */
 const STEADY = { 'raster-fade-duration': 0 }
 const LINES = ['line', 'line-unsure']
+/** Repères qui ouvrent une fiche. */
+const MARKS = ['seen', 'webcams']
 
 const trackData = (points: LonLat[], legs: Leg[], selected: number | null): GeoJSON.FeatureCollection => ({
   type: 'FeatureCollection',
@@ -162,6 +177,44 @@ function describe(a: Avalanche): HTMLElement {
   link.target = '_blank'
   link.rel = 'noreferrer'
   return box
+}
+
+function camCard(c: Webcam): HTMLElement {
+  const box = document.createElement('div')
+  box.className = 'seen-card'
+  const add = (tag: string, text: string) => {
+    const e = document.createElement(tag)
+    e.textContent = text
+    box.append(e)
+    return e
+  }
+  const link = (text: string, href: string) => Object.assign(add('a', text) as HTMLAnchorElement, { href, target: '_blank', rel: 'noreferrer' })
+  add('b', c.name)
+  if (c.ele !== null) add('span', `${c.ele} m`)
+  link('Ouvrir la webcam', c.url)
+  link('Fiche Camptocamp', `https://www.camptocamp.org/waypoints/${c.id}`)
+  return box
+}
+
+/** Pictogramme dessiné ici : une image chargée arriverait après les points. */
+function camIcon(): ImageData {
+  const [w, h] = [56, 44]
+  const ctx = new OffscreenCanvas(w, h).getContext('2d')!
+  const box = (x: number, y: number, dx: number, dy: number, r: number, color: string) => {
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.roundRect(x, y, dx, dy, r)
+    ctx.fill()
+  }
+  box(0, 0, w, h, 14, '#fff')
+  box(4, 4, w - 8, h - 8, 10, '#0f5e59')
+  box(13, 14, 20, 16, 4, '#fff')
+  ctx.beginPath()
+  ctx.moveTo(35, 22)
+  ctx.lineTo(43, 15)
+  ctx.lineTo(43, 29)
+  ctx.fill()
+  return ctx.getImageData(0, 0, w, h)
 }
 
 function savedView(): { center: LonLat; zoom: number } {
@@ -243,6 +296,13 @@ export function MapView(props: Props) {
           },
           track: { type: 'geojson', data: trackData([], [], null), tolerance: 0, attribution: 'Itinéraires © OpenStreetMap' },
           risk: { type: 'geojson', data: riskData([]), tolerance: 0 },
+          walks: { type: 'geojson', data: riskData([]), tolerance: 0 },
+          rings: { type: 'geojson', data: riskData([]) },
+          webcams: {
+            type: 'geojson',
+            data: riskData([]),
+            attribution: 'Webcams © <a href="https://www.camptocamp.org">Camptocamp</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/deed.fr">CC BY-SA</a>)',
+          },
           cursor: { type: 'geojson', data: trackData([], [], null) },
         },
         layers: [
@@ -338,6 +398,30 @@ export function MapView(props: Props) {
             },
           },
           {
+            id: 'walks',
+            type: 'line',
+            source: 'walks',
+            minzoom: 11.5,
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: { 'line-color': '#fff', 'line-width': 4.5, 'line-dasharray': [0, 1.8] },
+          },
+          // Un anneau de plus par degré. Le liseré blanc les détache des pentes colorées.
+          ...[1, 2, 3].flatMap((grade) =>
+            [4.5, 2.2].map((width, k): maplibregl.CircleLayerSpecification => ({
+              id: `ring-${grade}-${k}`,
+              type: 'circle',
+              source: 'rings',
+              minzoom: 11.5,
+              filter: ['>=', ['get', 'grade'], grade],
+              paint: {
+                'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 2 + 2.5 * grade, 15, 5 + 5.5 * grade],
+                'circle-color': 'transparent',
+                'circle-stroke-color': k ? '#3f4a55' : '#fff',
+                'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, width * 0.6, 15, width],
+              },
+            })),
+          ),
+          {
             id: 'seen',
             type: 'circle',
             source: 'seen',
@@ -388,6 +472,11 @@ export function MapView(props: Props) {
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right')
     map.addControl({ onAdd: () => slot, onRemove: () => slot.remove() }, 'bottom-right')
 
+    map.once('style.load', () => {
+      map.addImage('webcam', camIcon(), { pixelRatio: 2 })
+      map.addLayer({ id: 'webcams', type: 'symbol', source: 'webcams', layout: { 'icon-image': 'webcam', 'icon-allow-overlap': true } }, 'vertices')
+    })
+
     const source = () => map.getSource('track') as maplibregl.GeoJSONSource
     /** Élément de la trace sous le pointeur, avec une marge adaptée au doigt. */
     const hit = (pt: { x: number; y: number }, layers: string[], margin: number) =>
@@ -428,7 +517,7 @@ export function MapView(props: Props) {
       const v = hit(e.point, ['vertices'], margin)
       // Au doigt, hors tracé, il faut d'abord toucher le point : sinon on le déplacerait en bougeant la carte.
       if (v && (!touch || drawing || v.i === selected)) drag = { i: v.i, pull: false, ...start }
-      const l = !v && !touch && (drawing || !hit(e.point, ['seen'], margin)) && hit(e.point, LINES, margin)
+      const l = !v && !touch && (drawing || !hit(e.point, MARKS, margin)) && hit(e.point, LINES, margin)
       if (l) drag = { i: l.leg + 1, pull: true, ...start }
       if (drag) e.preventDefault()
     }
@@ -458,7 +547,7 @@ export function MapView(props: Props) {
       } else if (!('touches' in e.originalEvent)) {
         const { drawing } = latest.current
         const v = hit(e.point, ['vertices'], 6)
-        const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, ['seen'], 6) ? 'pointer' : hit(e.point, LINES, 6) ? 'grab' : drawing ? 'crosshair' : ''
+        const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, MARKS, 6) ? 'pointer' : hit(e.point, LINES, 6) ? 'grab' : drawing ? 'crosshair' : ''
         map.getCanvas().style.cursor = over
       }
     }
@@ -507,6 +596,13 @@ export function MapView(props: Props) {
           .addTo(map)
         return
       }
+      const c = hit(e.point, ['webcams'], margin)
+      const cam = c && p.webcams.find((w) => w.id === c.id)
+      if (cam) {
+        p.onSelect(null)
+        new maplibregl.Popup({ closeButton: false, maxWidth: '300px', focusAfterOpen: false }).setLngLat([cam.lon, cam.lat]).setDOMContent(camCard(cam)).addTo(map)
+        return
+      }
       const l = hit(e.point, LINES, margin)
       if (l) return p.onInsert(l.leg + 1, at)
       p.onSelect(null)
@@ -521,10 +617,11 @@ export function MapView(props: Props) {
     map.on('moveend', view)
     view()
     let again: ReturnType<typeof setTimeout> | undefined
+    let redo: ReturnType<typeof setTimeout> | undefined
     // Une tuile de pentes en attente ressemble à un terrain peu raide : on le signale.
     const pending = () => {
       if (!map.getSource('slopes')) return
-      latest.current.onSlopeLoading(!map.isSourceLoaded('slopes'))
+      latest.current.onSlopeLoading(!map.isSourceLoaded('slopes') || (!!map.getSource('danger') && !map.isSourceLoaded('danger')))
       // De même, une montagne dont le relief manque encore paraît plate.
       latest.current.onReliefLoading(!!map.getTerrain() && !map.isSourceLoaded('relief'))
     }
@@ -539,11 +636,21 @@ export function MapView(props: Props) {
     map.on('sourcedataloading', (e) => {
       if (e.sourceId === 'past' && latest.current.past && !again) latest.current.onPastState('loading')
     })
+    map.on('idle', () => latest.current.danger && !redo && latest.current.onDangerState('ok'))
     map.on('idle', () => latest.current.past && !again && latest.current.onPastState('ok'))
     map.on('error', (e) => {
       const { sourceId } = e as unknown as { sourceId?: string }
       if (sourceId === 'slopes') latest.current.onSlopeError()
       else if (sourceId === 'relief' || sourceId === 'shade') latest.current.onReliefError()
+      else if (sourceId === 'danger') {
+        latest.current.onDangerState('error')
+        redo ??= setTimeout(() => {
+          redo = undefined
+          if (!map.getSource('danger')) return
+          latest.current.onDangerState('loading')
+          map.refreshTiles('danger')
+        }, 8000)
+      }
       else if (sourceId === 'snow') latest.current.onSnowError()
       else if (sourceId === 'known') latest.current.onLayerError()
       else if (sourceId === 'past') {
@@ -561,13 +668,14 @@ export function MapView(props: Props) {
     })
     return () => {
       clearTimeout(again)
+      clearTimeout(redo)
       window.removeEventListener('mouseup', up)
       window.removeEventListener('touchend', up)
       map.remove()
     }
   }, [])
 
-  const { points, legs, selected, drawing, base, snowDay, slopes, relief, cursor, target, risk, over, spots, spot, known, past, seen, choice } = props
+  const { points, legs, selected, drawing, base, snowDay, slopes, relief, cursor, target, risk, over, spots, spot, known, past, seen, choice, danger, rings, walks, webcams } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -650,6 +758,27 @@ export function MapView(props: Props) {
       m.addLayer({ id: 'snow', type: 'raster', source: 'snow', paint: STEADY }, 'shade')
     })
   }, [base, snowDay])
+  useEffect(() => {
+    return whenReady((m) => {
+      // Recréé à chaque réglage, comme le fond « Neige » : jamais deux calculs différents côte à côte.
+      if (m.getLayer('danger')) m.removeLayer('danger')
+      if (m.getSource('danger')) m.removeSource('danger')
+      if (!danger) return
+      m.addSource('danger', { type: 'raster', tiles: [danger], tileSize: 512, ...DANGER_ZOOMS, attribution: 'Bulletin avalanche © Météo-France' })
+      m.addLayer({ id: 'danger', type: 'raster', source: 'danger', paint: STEADY }, 'past')
+    })
+  }, [danger])
+  useEffect(
+    () =>
+      whenReady((m) => {
+        const set = (id: string, features: GeoJSON.Feature[]) => (m.getSource(id) as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features })
+        const point = (at: LonLat, properties: object): GeoJSON.Feature => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: at } })
+        set('rings', rings.map((r) => point(r.at, { grade: r.grade })))
+        set('walks', walks.map((coordinates) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates } })))
+        set('webcams', webcams.map((w) => point([w.lon, w.lat], { id: w.id })))
+      }),
+    [rings, walks, webcams],
+  )
   const compass = useRef<maplibregl.NavigationControl | null>(null)
   useEffect(
     () =>

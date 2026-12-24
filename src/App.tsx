@@ -3,10 +3,12 @@ import {
   PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Search as SearchIcon, TreePine, Undo2, Upload, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { startIndex, startTime, useAvalanche, useExposures, useSeen, useSticky, useWeather, type Outing } from './Conditions'
-import { OutingPicker, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
+import { startIndex, startTime, useAvalanche, useExposures, useKnownZones, useSeen, useSticky, useWeather, useWebcams, type Outing } from './Conditions'
+import { MethodControls, OutingPicker, SafeDistance, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
 import { cause, CAUSES, type Avalanche, type Cause } from './avalanches'
-import { covers, rate, riskBetween } from './bra'
+import { covers, LEVELS, rate, riskBetween, type Answer } from './bra'
+import { NAMED, OUT, UNDER, UNKNOWN } from './danger'
+import { bulletinAt, COLORS, DANGER, DANGER_ZOOMS } from './dangerTile'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
 import { passages, slopeClass, smoothClasses } from './hazard'
@@ -27,7 +29,9 @@ import { SNOW_ZOOMS } from './snowTile'
 import { duration, hours, modeFor, SPORTS, type Sport } from './sport'
 import { summarize } from './summary'
 import { SECTORS, sector, TooLong } from './terrain'
+import { onFoot, rings, typical } from './typical'
 import { windLoading } from './weather'
+import type { Webcam } from './webcams'
 
 const STORE = 'cairn.track'
 const SLOPES = [
@@ -41,6 +45,8 @@ const WIDTH = 'cairn.panel'
 const METHOD = 'cairn.method'
 const TILTED = 'cairn.3d'
 const NONE: Avalanche[] = []
+const NO_CAMS: Webcam[] = []
+const rgb = (code: number) => `rgb(${COLORS[code].slice(0, 3).join(' ')})`
 
 /** Hauteur (px) du bandeau de profil sur ordinateur. */
 const STRIP = 172
@@ -51,6 +57,13 @@ const TABS = [
 ] as const
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Europe/Paris' })
+
+/** « Belledonne : risque 3 (marqué) au-dessus de 2200 m, 2 en dessous. » */
+function centreLevel(name: string, b: Extract<Answer, { bulletin: unknown }>['bulletin']): string {
+  const at = (z: number | null) => riskBetween(b, z, z)
+  if (b.altitude === null) return `${name} : risque ${at(null) ?? 'non chiffré'}${at(null) ? ` (${LEVELS[at(null)!]})` : ''}.`
+  return `${name} : risque ${at(b.altitude)} au-dessus de ${b.altitude} m, ${at(b.altitude - 1)} en dessous.`
+}
 
 /** Aujourd'hui avant midi, sinon demain. */
 function nextOuting(): Outing {
@@ -76,7 +89,7 @@ function saved(): { name: string; plan: Plan; sport: Sport; follow: boolean } {
 function savedMethod(): Settings {
   try {
     const { method, group } = JSON.parse(localStorage.getItem(METHOD) ?? '')
-    // Le niveau forcé et l'état de la neige ne valent que pour une sortie : ils ne sont pas repris.
+    // Le niveau forcé, les orientations choisies et l'état de la neige ne valent que pour une sortie : ils ne sont pas repris.
     if (['mrd', 'mre', 'mrp'].includes(method)) return { ...DEFAULTS, method, group: group ?? DEFAULTS.group }
   } catch {
     // Premier usage.
@@ -138,6 +151,23 @@ export function App() {
   const [reports, retryReports] = useSeen(seen)
   const reported = useMemo(() => (seen && reports.state === 'ok' ? reports.value.avalanches : NONE), [seen, reports])
   const [choice, setChoice] = useState<Choice | null>(null)
+  const [danger, setDanger] = useState(false)
+  const [dangerState, setDangerState] = useState<PastState>('loading')
+  const [cams, setCams] = useState(false)
+  const [webcams, retryWebcams] = useWebcams(cams)
+  /** Bulletin au centre de la carte ; `undefined` tant qu'il charge, null hors des massifs suivis. */
+  const [centre, setCentre] = useState<Answer | null | undefined>()
+  useEffect(() => {
+    if (!danger || !view) return
+    let stale = false
+    bulletinAt(view.center).then(
+      (a) => stale || setCentre(a),
+      (e) => (console.error(e), stale || setCentre(null)),
+    )
+    return () => {
+      stale = true
+    }
+  }, [danger, view])
 
   useEffect(() => {
     try {
@@ -266,6 +296,12 @@ export function App() {
   // Le résumé du risque s'affiche dans tous les onglets.
   const snowy = SPORTS[sport].snow
   const [exposures, retryExposures] = useExposures(line, snowy && !routing)
+  const [zones] = useKnownZones(line, snowy && !routing)
+  const ground = useMemo(() => {
+    if (exposures.state !== 'ok') return { rings: [], walks: [] }
+    const grades = exposures.value.map((e, i) => typical(e, zones.state === 'ok' && zones.value[i]))
+    return { rings: rings(samples, grades, exposures.value.map((e) => e.slope ?? 0)), walks: onFoot(samples, exposures.value) }
+  }, [exposures, zones, samples])
   const found = useMemo(
     () => (exposures.state === 'ok' ? passages(samples, exposures.value, loading?.sectors ?? []) : []),
     [samples, exposures, loading],
@@ -287,6 +323,8 @@ export function App() {
     if (settings.level === null && avalanche.state !== 'ok' && avalanche.state !== 'error') return null
     return judgeAll(samples, exposures.value, avalanche.state === 'ok' ? avalanche.value.each : null, bulletins, settings)
   }, [avalanche, exposures, samples, settled, bulletins, settings])
+  const rose = useMemo(() => [...new Set([...bulletins.values()].flatMap((b) => b.rose))].sort(), [bulletins])
+  const dangerTiles = useMemo(() => (danger ? DANGER({ settings, start }) : null), [danger, settings, start])
   const levels = useMemo(() => {
     if (settings.level !== null) return [settings.level]
     if (avalanche.state !== 'ok') return []
@@ -298,8 +336,8 @@ export function App() {
   }, [avalanche, bulletins, samples, settings.level])
   // La dernière analyse reste lisible, marquée comme périmée, pendant qu'on ajuste la trace.
   const fresh = useMemo<Analysis | null>(
-    () => (exposures.state === 'ok' ? { line, samples, exposures: exposures.value, passages: found, ratings, verdicts } : null),
-    [exposures, line, samples, found, ratings, verdicts],
+    () => (exposures.state === 'ok' ? { line, samples, exposures: exposures.value, passages: found, ratings, verdicts, ...ground, zones: zones.state === 'ok' ? true : zones.state === 'error' ? false : null } : null),
+    [exposures, line, samples, found, ratings, verdicts, ground, zones],
   )
   const [kept, setKept] = useState<{ now: Analysis; before: Totals | null } | null>(null)
   useEffect(() => {
@@ -343,6 +381,9 @@ export function App() {
     // Un point isolé reste visible : la ligne est prolongée jusqu'au suivant.
     return runs.map((r) => (r.length > 1 ? r : [r[0], r[0]]))
   }, [verdicts, line, sport])
+
+  const ringed = useMemo(() => ground.rings.map((r) => ({ at: [line[r.i].lon, line[r.i].lat] as LonLat, grade: r.grade })), [ground, line])
+  const walked = useMemo(() => ground.walks.map((w) => line.slice(w.from, w.to + 1).map((q): LonLat => [q.lon, q.lat])), [ground, line])
 
   // Passage choisi dans la liste : oublié dès que la trace change ou qu'on quitte l'onglet.
   const focus = picked?.line === line && tab === 'hazard' && snowy ? picked : null
@@ -527,6 +568,7 @@ export function App() {
         ? exposures.error instanceof TooLong ? 'too-long' : 'error'
         : 'loading',
     settings.method,
+    ground.rings.filter((r) => r.grade >= 2).length,
   )
   // Sur ordinateur, l'onglet Vigilance donne déjà le détail juste en dessous.
   const riskLine = snowy && !(wide && tab === 'hazard') && (
@@ -659,6 +701,7 @@ export function App() {
             settings={settings}
             onSettings={setSettings}
             levels={levels}
+            rose={rose}
             onRetry={retryExposures}
             onRetryWeather={retryForecast}
             onRetryAvalanche={retryAvalanche}
@@ -678,6 +721,15 @@ export function App() {
     </>
   )
 
+  // Repères de la trace : la carte ne les montre qu'à partir de ce zoom.
+  const near = !view || view.zoom >= 11.5
+  const marks = near && (ringed.length > 0 || walked.length > 0) && (
+    <>
+      {walked.length > 0 && <span className="mark"><i className="walk" />À pied probable</span>}
+      {ringed.length > 0 && <span className="mark"><i className="ring" />Terrain avalancheux</span>}
+    </>
+  )
+
   const css = { '--left': `${inset.left + 12}px`, '--bottom': `${inset.bottom}px`, '--sheet': `${sheet}px`, '--strip': `${STRIP}px` }
   return (
     <div className={`app ${wide ? 'wide' : 'narrow'}`} data-tab={tab} style={css as CSSProperties}>
@@ -689,6 +741,10 @@ export function App() {
         base={base}
         snowDay={snowDay}
         slopes={slopes}
+        danger={dangerTiles}
+        rings={ringed}
+        walks={walked}
+        webcams={cams && webcams.state === 'ok' ? webcams.value : NO_CAMS}
         relief={tilted}
         cursor={cursor}
         target={target}
@@ -717,6 +773,7 @@ export function App() {
         onLayerError={() => setNotice('Itinéraires connus : une partie de la carte ne se charge pas.')}
         onReliefError={() => setNotice('Vue 3D : une partie du relief ne se charge pas, elle peut paraître plate à tort.')}
         onSnowError={() => setNotice('Images satellites : une partie ne se charge pas. Change de fond puis reviens pour réessayer.')}
+        onDangerState={setDangerState}
         onView={(center, zoom) => setView({ center, zoom })}
         onReliefLoading={setReliefLoading}
         onAdd={(p) => commit((all) => add(all, p, modeFor(sport, follow)))}
@@ -835,7 +892,40 @@ export function App() {
               </More>
             </div>
           )}
-          <Overlay label="Pentes" on={slopes > 0} onChange={(on) => setSlopes(on ? 0.5 : 0)}>
+          <Overlay
+            label="Risque selon le bulletin"
+            on={danger}
+            onChange={(on) => {
+              setDanger(on)
+              // Deux échelles de couleur superposées seraient illisibles.
+              setSlopes(on ? 0 : 0.5)
+            }}
+          >
+            <div className="method">
+              <p role="status">
+                {settings.level !== null ? `Risque ${settings.level} forcé sur toute la carte.`
+                  : centre === undefined ? 'Chargement du bulletin…'
+                  : centre === null ? 'Pas de bulletin au centre de la carte. Tu peux forcer un niveau.'
+                  : !('bulletin' in centre) ? `${centre.name} : bulletin indisponible. Tu peux forcer un niveau.`
+                  : covers(centre.bulletin, start) !== 'yes' ? `${centre.name} : le bulletin ne couvre pas ton départ (${start.slice(8, 10)}/${start.slice(5, 7)} à ${outing.hour} h).`
+                  : centreLevel(centre.name, centre.bulletin)}
+              </p>
+              <OutingPicker outing={outing} onChange={setOuting} />
+              <MethodControls settings={settings} onChange={setSettings} rose={centre && 'bulletin' in centre && covers(centre.bulletin, start) === 'yes' ? centre.bulletin.rose : []} />
+              <p>
+                Chaque pente est comparée à la limite de la méthode, au niveau du bulletin pour son massif et son altitude. Sans couleur ne veut
+                pas dire sûr.
+              </p>
+              <More>
+                <p>
+                  « Signalé » : pente hors limites tournée vers une orientation signalée. « Dessous » : zone qu'une avalanche partie d'une pente
+                  hors limites pourrait atteindre, montrée à partir du risque 3. « Inconnu » : pente raide sans bulletin valable, ou relief manquant.
+                </p>
+              </More>
+              <SafeDistance />
+            </div>
+          </Overlay>
+          <Overlay label="Pentes" on={slopes > 0} onChange={(on) => (setSlopes(on ? 0.5 : 0), on && setDanger(false))}>
             <label className="opacity">
               Opacité
               <input
@@ -910,6 +1000,18 @@ export function App() {
               <p>D'après les témoignages, photos et traces au sol de la carte CLPA.</p>
             </More>
           </Overlay>
+          <Overlay label="Webcams" on={cams} onChange={(on) => (setCams(on), on && setDrawing(false))}>
+            {webcams.state === 'loading' && <p>Chargement…</p>}
+            {webcams.state === 'error' && (
+              <p>
+                Camptocamp ne répond pas.{' '}
+                <button className="link" onClick={retryWebcams}>
+                  Réessayer
+                </button>
+              </p>
+            )}
+            {webcams.state === 'ok' && <p>Touche une caméra pour ouvrir l'image chez son exploitant. Liste tenue par les membres de Camptocamp, incomplète.</p>}
+          </Overlay>
         </LayersPanel>
       )}
 
@@ -924,6 +1026,23 @@ export function App() {
                 : 'Date inconnue'}
         </p>
       )}
+      {danger && (
+        <div className="legend" aria-label="Légende du risque">
+          {view && view.zoom < DANGER_ZOOMS.minzoom - 0.5 ? (
+            <span role="status">Zoome pour voir le risque</span>
+          ) : (
+            <>
+              <span><i style={{ background: rgb(OUT) }} />Hors {settings.method.toUpperCase()}</span>
+              {settings.method !== 'mrd' && <span><i style={{ background: rgb(NAMED) }} />Signalé</span>}
+              <span><i style={{ background: rgb(UNDER), opacity: 0.6 }} />Dessous</span>
+              <span><i style={{ background: rgb(UNKNOWN), opacity: 0.6 }} />Inconnu</span>
+              {marks}
+              {dangerState === 'error' ? <span role="status">Incomplet, nouvel essai…</span> : slopeWait && <span role="status">Calcul…</span>}
+            </>
+          )}
+        </div>
+      )}
+      {!danger && !slopes && marks && <div className="legend" aria-label="Légende de la trace">{marks}</div>}
       {slopes > 0 && (
         <div className="legend" aria-label="Légende des pentes">
           {SLOPES.map(([label, color]) => (
@@ -938,6 +1057,7 @@ export function App() {
               Hors {settings.method.toUpperCase()}
             </span>
           )}
+          {marks}
           <span role="status">
             {slopeWait ? 'Chargement…' : slopeError ? (
               <button className="link" onClick={() => location.reload()}>

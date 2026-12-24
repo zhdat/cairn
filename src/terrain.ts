@@ -3,14 +3,14 @@ import type { LonLat } from './geo'
 /** Grille de relief IGN en Web Mercator : 10 m projetés, soit environ 7 m réels en montagne. */
 export const CELL = 10
 export const N = 256
-const SPAN = CELL * N
+export const SPAN = CELL * N
 const EARTH = 6378137
 const MAX_TILES = 90
 
 /** Distance horizontale maximale à laquelle on cherche une pente raide au-dessus de la trace. */
-const REACH = 700
+export const REACH = 700
 /** Angle minimal entre la zone de départ et la trace : en dessous, on suppose que l'avalanche s'arrête avant. */
-const RUNOUT = Math.tan((25 * Math.PI) / 180)
+export const RUNOUT = Math.tan((25 * Math.PI) / 180)
 export const STEEP = 30
 /** Seuils de raideur des méthodes de réduction. */
 const CLASSES = [STEEP, 35, 40]
@@ -20,9 +20,14 @@ export const SECTORS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO']
 /** Secteur (0 = N, 1 = NE…) d'une direction en degrés. */
 export const sector = (deg: number) => Math.round((((deg % 360) + 360) % 360) / 45) % 8
 
-const mercator = ([lon, lat]: LonLat): [number, number] => [
+export const mercator = ([lon, lat]: LonLat): [number, number] => [
   (lon * Math.PI * EARTH) / 180,
   Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * EARTH,
+]
+
+export const lonLat = (x: number, y: number): LonLat => [
+  (x / EARTH) * (180 / Math.PI),
+  (Math.atan(Math.sinh(y / EARTH)) * 180) / Math.PI,
 ]
 
 /** Colonnes vers l'est, lignes vers le nord. NaN = altitude inconnue. */
@@ -77,8 +82,50 @@ export type Exposure = {
   over: number[]
   /** Altitude maximale de ces pentes ; null si aucune. */
   top: number | null
+  /** Distance horizontale (m) de la plus proche de ces pentes ; null si aucune. */
+  near: number | null
+  /** Pente au point même, sans marge ; null si inconnue. */
+  here: number | null
+  /** Creux (m) en travers de la pente, à une vingtaine de mètres de part et d'autre : positif en couloir, négatif sur une arête. */
+  hollow: number
+  /** Surface raide d'un seul tenant autour du point (ha), comptée jusqu'à `WIDE`. */
+  area: number
   /** Le relief manque dans une partie des alentours. */
   partial: boolean
+}
+
+/** Au-delà, une pente raide est « grande » : inutile de la mesurer plus loin. */
+export const WIDE = 3
+
+/** Surface raide reliée aux mailles voisines du point. */
+function steepArea(g: Grid, c0: number, r0: number, cell: number): number {
+  const cap = Math.ceil((WIDE * 10_000) / (cell * cell))
+  const seen = new Set<number>()
+  const open: [number, number][] = []
+  const visit = (c: number, r: number) => {
+    // Numéro unique dans un carré de 4096 mailles centré sur le point.
+    const id = (c - c0 + 2048) * 4096 + (r - r0 + 2048)
+    if (seen.has(id) || !(slopeAt(g, c, r, cell).slope >= STEEP)) return
+    seen.add(id)
+    open.push([c, r])
+  }
+  for (let dc = -2; dc <= 2; dc++) for (let dr = -2; dr <= 2; dr++) if (dc * dc + dr * dr <= 5) visit(c0 + dc, r0 + dr)
+  for (let i = 0; i < open.length && seen.size < cap; i++) {
+    const [c, r] = open[i]
+    visit(c + 1, r)
+    visit(c - 1, r)
+    visit(c, r + 1)
+    visit(c, r - 1)
+  }
+  return Math.min(WIDE, (seen.size * cell * cell) / 10_000)
+}
+
+/** Creux en travers de la pente au point donné. */
+function hollowAt(g: Grid, c: number, r: number, aspect: number): number {
+  const a = ((aspect + 90) * Math.PI) / 180
+  const [dc, dr] = [Math.round(3 * Math.sin(a)), Math.round(3 * Math.cos(a))]
+  const h = (g.at(c + dc, r + dr) + g.at(c - dc, r - dr)) / 2 - g.at(c, r)
+  return Number.isNaN(h) ? 0 : h
 }
 
 export function exposureAt(g: Grid, p: LonLat): Exposure {
@@ -107,6 +154,7 @@ export function exposureAt(g: Grid, p: LonLat): Exposure {
   const over = new Array<number>(8).fill(0)
   const hits = CLASSES.map(() => 0)
   let top = -Infinity
+  let near = Infinity
   const steps = Math.floor(REACH / cell)
   for (let k = 0; k < RAYS; k++) {
     const a = (k / RAYS) * 2 * Math.PI
@@ -130,6 +178,7 @@ export function exposureAt(g: Grid, p: LonLat): Exposure {
       if (s.slope >= STEEP && off <= 45) {
         CLASSES.forEach((c, k) => s.slope >= c && hits[k]++)
         top = Math.max(top, z)
+        near = Math.min(near, i * cell)
         above |= 1 << sector(s.aspect)
         over[sector(s.aspect)] = Math.max(over[sector(s.aspect)], s.slope)
       }
@@ -138,9 +187,13 @@ export function exposureAt(g: Grid, p: LonLat): Exposure {
   // Quelques cellules isolées sont du bruit (talus, rocher).
   const real = hits[0] >= 6
   const steepest = (slope: number) => CLASSES.findLast((c, k) => slope >= c && hits[k] >= 6) ?? 0
+  const center = slopeAt(g, c0, r0, cell)
   return {
     slope: slope < 0 ? null : slope, aspect, own, partial,
-    above: real ? above : 0, over: over.map(steepest), top: real ? top : null,
+    above: real ? above : 0, over: over.map(steepest), top: real ? top : null, near: real ? near : null,
+    here: Number.isNaN(center.slope) ? null : center.slope,
+    hollow: hollowAt(g, c0, r0, center.aspect),
+    area: slope >= STEEP ? steepArea(g, c0, r0, cell) : 0,
   }
 }
 
@@ -160,14 +213,30 @@ export async function relief(tx: number, ty: number): Promise<Float32Array> {
 
 const cache = new Map<string, Promise<Float32Array>>()
 
-function tile(tx: number, ty: number): Promise<Float32Array> {
+/** L'IGN refuse les rafales : six téléchargements à la fois, les suivants attendent. */
+const waiting: (() => void)[] = []
+let busy = 0
+export async function gently<T>(run: () => Promise<T>): Promise<T> {
+  if (busy >= 6) await new Promise<void>((go) => waiting.push(go))
+  else busy++
+  try {
+    return await run()
+  } finally {
+    const next = waiting.shift()
+    if (next) next()
+    else busy--
+  }
+}
+
+/** Relief d'un carré de 2560 m projetés, partagé par l'analyse de la trace et la carte du risque. */
+export function tile(tx: number, ty: number): Promise<Float32Array> {
   const key = `${tx},${ty}`
   let t = cache.get(key)
   if (!t) {
-    t = relief(tx, ty)
+    t = gently(() => relief(tx, ty))
     cache.set(key, t)
     t.catch(() => cache.delete(key))
-    if (cache.size > 200) cache.delete(cache.keys().next().value!)
+    if (cache.size > 300) cache.delete(cache.keys().next().value!)
   }
   return t
 }
@@ -197,8 +266,9 @@ export async function download(layer: string, box: Box, signal?: AbortSignal, si
       if (data.byteLength !== size * size * 4) throw new Error('Grille de relief IGN illisible')
       return new Float32Array(data)
     }
-    if (attempt >= 2 || (res.status !== 429 && res.status < 500)) throw new Error(`Relief IGN : HTTP ${res.status}`)
-    await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt))
+    // 429 : l'IGN demande de ralentir. On insiste davantage, une tuile perdue serait un trou dans l'analyse.
+    if (attempt >= (res.status === 429 ? 5 : 2) || (res.status !== 429 && res.status < 500)) throw new Error(`Relief IGN : HTTP ${res.status}`)
+    await new Promise((r) => setTimeout(r, Math.min(8000, 1000 * 2 ** attempt) * (0.75 + Math.random() / 2)))
   }
 }
 

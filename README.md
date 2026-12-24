@@ -37,6 +37,9 @@ La trace en cours est enregistrée dans le navigateur (`localStorage`), sans syn
 - `src/hazard.ts` : regroupement en passages à surveiller
 - `src/weather.ts` : météo Open-Meteo et versants sous le vent
 - `src/bra.ts` : lecture du bulletin, massif de chaque point, niveau par passage
+- `src/danger.ts` : carte du risque, méthode appliquée à chaque maille (`danger.worker.ts` : calcul hors du fil principal, `dangerTile.ts` : bulletins et dessin des tuiles)
+- `src/typical.ts` : terrain avalancheux typique et passages à pied probables
+- `src/webcams.ts` : webcams, `server/webcams.ts` : relais vers Camptocamp, liste gardée une semaine
 - `src/method.ts` : méthodes de réduction MRD, MRE et MRP, verdict en chaque point
 - `src/summary.ts` : verdict en une ligne, visible dans tous les onglets
 - `src/known.ts` : itinéraires d'hiver connus (Fondation Petzl, flux IGN), assemblage des morceaux
@@ -86,6 +89,33 @@ un degré de moins. La MRP (expert) divise le potentiel de danger (2, 4, 8, 16) 
 et de groupe, avec un résultat à garder sous 1 ; règles reprises de G. Tsao, Le Crampon n° 345, GUMS, 2009.
 Au risque 3, elle exige un facteur de chaque classe : sans groupe précisé, toute pente de 30° ou plus est hors limites.
 Une pente dominante est jugée au niveau de risque le plus élevé entre la trace et son sommet.
+
+En MRE et en MRP, la rose peut être corrigée à la main. La MRD ignore l'orientation. YETI, lui, demande de saisir la rose et
+affiche deux couleurs ; nous ne savons pas quelle limite il applique hors des orientations saisies.
+
+## Carte du risque
+
+Calque « Risque selon le bulletin » : la méthode choisie est appliquée à chaque maille du relief (7 m), au niveau du bulletin pour
+son massif et son altitude. À partir du risque 3, la zone située sous les pentes hors limites est colorée aussi, avec la règle des
+« pentes au-dessus » décrite plus bas. Sur deux secteurs (Belledonne, Beaufortain), cette zone concorde avec l'analyse de la trace
+pour 96 % et 91 % des points comparés. La trace garde en plus une marge de 15 m : elle peut être hors limites juste à côté d'une couleur.
+
+La distance de sécurité sous une pente n'est donc pas fixe : environ 2,1 fois le dénivelé jusqu'au départ le plus haut, à l'horizontale.
+La recherche s'arrête à 700 m : sous une face de plus de 300 m de haut, la zone réelle peut aller plus loin.
+
+## Terrain typique et passages à pied
+
+Idées de Skitourenguru, dont les formules ne sont pas entièrement publiées ; seuils choisis ici, **non validés par un spécialiste**.
+
+- Anneaux gris (1 à 3), sans tenir compte du bulletin : 30° (1 point) ou 35° (2 points), grande pente d'au moins 3 ha, couloir ou
+  combe, zone CLPA (1 point chacun). Un anneau pour 2 points, deux pour 3, trois pour 4 et plus. La forêt n'est pas prise en compte.
+- Passages à pied (pointillés blancs) : 40° sur la trace, ou 35° sur une arête ou dans un couloir, sur 30 m au moins. Sur des traces de
+  la Fondation Petzl, environ un tiers des points des « passages délicats » dépassent ces seuils, contre 1 % ailleurs.
+
+## Webcams
+
+Fiches de Camptocamp (CC BY-SA 3.0), environ 200 dont une centaine dans les Alpes françaises. Leur API refuse les autres sites :
+le serveur les relève une fois par semaine dans `data/webcams.json`. L'image s'ouvre chez son exploitant.
 
 ## Itinéraires connus et avalanches passées
 

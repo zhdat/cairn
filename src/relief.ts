@@ -1,4 +1,4 @@
-import { download, LIDAR } from './terrain'
+import { download, gently, LIDAR } from './terrain'
 
 /** Relief de la vue 3D, préparé dans le navigateur à partir des altitudes IGN. */
 export const RELIEF = 'relief://{z}/{x}/{y}'
@@ -53,21 +53,6 @@ export function encode(z: Float32Array, size: number): Uint8ClampedArray<ArrayBu
     out[o + 3] = 255
   })
   return out
-}
-
-/** L'IGN refuse les rafales : six téléchargements à la fois, les suivants attendent. */
-const waiting: (() => void)[] = []
-let busy = 0
-async function gently<T>(run: () => Promise<T>): Promise<T> {
-  if (busy >= 6) await new Promise<void>((go) => waiting.push(go))
-  else busy++
-  try {
-    return await run()
-  } finally {
-    const next = waiting.shift()
-    if (next) next()
-    else busy--
-  }
 }
 
 const pixels = new WeakMap<object, ImageData>()

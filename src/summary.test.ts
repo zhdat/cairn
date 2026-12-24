@@ -26,6 +26,10 @@ describe('résumé du risque', () => {
   it('reste prudent quand rien ne dépasse', () => {
     expect(of('ok', 'ok', 'ok', 'ok', 'ok')).toEqual({ tone: 'neutral', text: 'Aucun point hors MRD, sans garantie' })
   })
+  it('rappelle le terrain typique quand rien ne dépasse', () => {
+    const verdicts = samples.map((): Verdict => 'ok')
+    expect(summarize(samples, { exposures, verdicts }, 'mrd', 2).text).toBe('Aucun point hors MRD, mais 2 passages en terrain avalancheux typique')
+  })
   it('distingue attente et échec', () => {
     expect(summarize(samples, 'loading', 'mrd').tone).toBe('neutral')
     expect(summarize(samples, { exposures, verdicts: null }, 'mrd').text).toBe('En attente du bulletin…')

@@ -63,3 +63,43 @@ export async function drawTile(z: number, x: number, y: number): Promise<ArrayBu
   }
   return (await canvas.convertToBlob()).arrayBuffer()
 }
+
+/** Chaque point est-il dans une zone d'avalanche connue, ou à moins de 30 m d'un couloir connu ? */
+export async function knownAt(points: { lon: number; lat: number }[]): Promise<boolean[]> {
+  const idOf = (p: { lon: number; lat: number }) => `${Math.floor(p.lon * PER_DEGREE)},${Math.floor(p.lat * PER_DEGREE)}`
+  const ids = [...new Set(points.map(idOf))]
+  const loaded = new Map(await Promise.all(ids.map(async (id) => [id, index(await cell(id))] as const)))
+  return points.map((p) => loaded.get(idOf(p))!(p.lon, p.lat))
+}
+
+type Point = [number, number]
+const MARGIN = 30
+/** Test d'appartenance aux zones d'un carré ; l'emprise de chaque zone écarte vite celles qui sont loin. */
+export function index({ areas, lines }: Zones): (lon: number, lat: number) => boolean {
+  const pad = MARGIN / 70_000
+  const box = (points: Point[]) => {
+    const b = [Infinity, Infinity, -Infinity, -Infinity]
+    for (const [x, y] of points) (b[0] = Math.min(b[0], x), b[1] = Math.min(b[1], y), b[2] = Math.max(b[2], x), b[3] = Math.max(b[3], y))
+    return (x: number, y: number) => x >= b[0] - pad && x <= b[2] + pad && y >= b[1] - pad && y <= b[3] + pad
+  }
+  const zones = areas.map((rings) => ({ rings, near: box(rings[0] ?? []) }))
+  const paths = lines.map((line) => ({ line, near: box(line) }))
+  return (x, y) => {
+    const crossed = (ring: Point[]) => {
+      let odd = false
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [[xi, yi], [xj, yj]] = [ring[i], ring[j]]
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) odd = !odd
+      }
+      return odd
+    }
+    if (zones.some((z) => z.near(x, y) && z.rings.filter(crossed).length % 2 === 1)) return true
+    const [kx, ky] = [111_320 * Math.cos((y * Math.PI) / 180), 111_320]
+    return paths.some(({ line, near }) => near(x, y) && line.some(([bx, by], i) => {
+      const [ax, ay] = line[Math.max(0, i - 1)]
+      const [ux, uy, px, py] = [(bx - ax) * kx, (by - ay) * ky, (x - ax) * kx, (y - ay) * ky]
+      const t = Math.max(0, Math.min(1, (px * ux + py * uy) / (ux * ux + uy * uy || 1)))
+      return Math.hypot(px - t * ux, py - t * uy) <= MARGIN
+    }))
+  }
+}

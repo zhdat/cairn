@@ -1,6 +1,6 @@
 import {
-  ArrowLeftRight, Bike, ChevronLeft, ChevronRight, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
-  PencilLine, Redo2, Repeat, RotateCcwSquare, Search as SearchIcon, TreePine, Undo2, Upload, type LucideIcon,
+  ArrowLeftRight, Bike, Check, ChevronLeft, ChevronRight, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
+  PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Search as SearchIcon, TreePine, Undo2, Upload, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { startIndex, startTime, useAvalanche, useExposures, useSeen, useSticky, useWeather, type Outing } from './Conditions'
@@ -14,12 +14,14 @@ import { elevations, searchPlaces, type Place } from './ign'
 import { loadRoute, routesNear } from './known'
 import { BaseChoice, LayersPanel, More, Overlay } from './Layers'
 import { MapView, type Base, type Choice, type PastState, type Risk } from './MapView'
+import { Menu } from './Menu'
 import { DEFAULTS, judgeAll, type Settings } from './method'
 import { km, metres, Profile } from './Profile'
 import {
   add, convert, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
 } from './route'
 import { Sheet, snapHeight, useMedia, type Snap } from './Sheet'
+import { HINT, Start, START, START_KNOWN } from './Start'
 import { best, passes, type Pass } from './snow'
 import { SNOW_ZOOMS } from './snowTile'
 import { duration, hours, modeFor, SPORTS, type Sport } from './sport'
@@ -91,7 +93,7 @@ export function App() {
   const routing = legs.some((l) => l.state === 'pending')
   const [sport, setSport] = useState(initial.sport)
   const [follow, setFollow] = useState(initial.follow)
-  const [drawing, setDrawing] = useState(!initial.plan.points.length)
+  const [drawing, setDrawing] = useState(false)
   const [selected, setSelected] = useState<number | null>(null)
   const [base, setBase] = useState<Base>('plan')
   const [slopes, setSlopes] = useState(SPORTS[initial.sport].snow ? 0.5 : 0)
@@ -420,19 +422,12 @@ export function App() {
       }
     if (SPORTS[next].snow !== SPORTS[sport].snow) setSlopes(SPORTS[next].snow ? 0.5 : 0)
   }
-  const message = failed
-    ? 'Profil indisponible.'
-    : enough
-      ? settled
-        ? 'Aucune altitude connue sur cette trace.'
-        : 'Calcul du profil…'
-      : drawing
-        ? 'Clique sur la carte pour poser ton premier point, puis le suivant.'
-        : 'Appuie sur Tracer, ou importe un GPX.'
+  const message = failed ? 'Profil indisponible.' : settled ? 'Aucune altitude connue sur cette trace.' : 'Calcul du profil…'
 
   const cursor = useMemo(() => (at ? ([at.lon, at.lat] as LonLat) : null), [at])
-  const sheet = snapHeight(snap === 'full' ? 'half' : snap)
-  const inset = { left: wide && open ? width + 12 : 0, bottom: wide ? (strip ? STRIP + 12 : 0) : sheet + 56 }
+  const tools = drawing || enough || history.past.length > 0 || history.future.length > 0
+  const sheet = enough ? snapHeight(snap === 'full' ? 'half' : snap) : drawing ? HINT : known && SPORTS[sport].snow ? START_KNOWN : START
+  const inset = { left: wide && open ? width + 12 : 0, bottom: wide ? (strip && enough ? STRIP + 12 : 0) : sheet + (tools ? 60 : 0) }
   const shownWeather = useSticky(forecast)
   const shownAvalanche = useSticky(avalanche)
   const profile = (
@@ -454,19 +449,45 @@ export function App() {
       <Icon size={19} />
     </button>
   )
-  const toolbar = (
+  const network = sport === 'bike' ? 'routes' : 'chemins'
+  // En traçant : corriger, choisir le mode, terminer. Ensuite : prolonger ou transformer la trace.
+  const toolbar = tools && (
     <div className="toolbar" role="toolbar" aria-label="Outils de tracé">
-      <button className="draw" aria-pressed={drawing} onClick={() => (setDrawing(!drawing), setSelected(null))}>
-        <PencilLine size={19} />
-        {drawing ? 'Terminer' : 'Tracer'}
-      </button>
       {tool('Annuler', Undo2, undo, !history.past.length)}
       {tool('Rétablir', Redo2, redo, !history.future.length)}
-      <hr />
-      {tool('Fermer la boucle', RotateCcwSquare, () => commit((p) => add(p, p.points[0], modeFor(sport, follow))), points.length < 3 || isLoop(plan))}
-      {tool('Aller-retour', Repeat, () => commit(outAndBack), !enough)}
-      {tool('Inverser le sens', ArrowLeftRight, () => commit(reverse), !enough)}
-      {tool('Tout effacer', Eraser, () => (commit(() => EMPTY), setKept(null), setDrawing(true)), !points.length)}
+      {drawing && (
+        <button
+          className="follow"
+          aria-pressed={follow}
+          onClick={() => setFollow(!follow)}
+          title={`Suivre les ${network}${sport === 'trail' ? ', en évitant les routes' : ''} : s'applique aux prochains points posés`}
+        >
+          <Route size={18} />
+          Suivre les {network}
+        </button>
+      )}
+      {!drawing && enough && (
+        <Menu
+          label="Transformer la trace"
+          actions={[
+            {
+              label: 'Fermer la boucle',
+              icon: RotateCcwSquare,
+              run: () => commit((p) => add(p, p.points[0], modeFor(sport, follow))),
+              disabled: points.length < 3 || isLoop(plan),
+            },
+            { label: 'Aller-retour', icon: Repeat, run: () => commit(outAndBack) },
+            { label: 'Inverser le sens', icon: ArrowLeftRight, run: () => commit(reverse) },
+            { label: 'Tout effacer', icon: Eraser, run: () => (commit(() => EMPTY), setKept(null)) },
+          ]}
+        />
+      )}
+      {(drawing || enough) && (
+        <button className="draw" autoFocus={drawing} aria-pressed={drawing} onClick={() => (setDrawing(!drawing), setSelected(null))}>
+          {drawing ? <Check size={19} /> : <PencilLine size={19} />}
+          {drawing ? 'Terminer' : 'Prolonger'}
+        </button>
+      )}
     </div>
   )
 
@@ -476,7 +497,37 @@ export function App() {
       <dd>{v}</dd>
     </div>
   )
-  const panel = (
+  const sports = (
+    <div className="sport">
+      <div role="radiogroup" aria-label="Sport">
+        {(Object.keys(SPORTS) as Sport[]).map((id) => {
+          const Icon = ICONS[id]
+          return (
+            <button key={id} role="radio" aria-checked={sport === id} onClick={() => changeSport(id)}>
+              <Icon size={20} />
+              {SPORTS[id].label}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+  const panel = !enough ? (
+    drawing ? (
+      <p className="hint" role="status">
+        <b>{points.length ? 'Pose le point suivant' : 'Touche la carte pour poser le départ'}</b>
+        {points.length ? 'La distance et le dénivelé s\'afficheront ici.' : 'Puis ajoute les points un par un.'}
+      </p>
+    ) : (
+      <Start
+        sports={sports}
+        known={SPORTS[sport].snow ? known : null}
+        onDraw={() => setDrawing(true)}
+        onImport={() => file.current!.click()}
+        onKnown={() => (setKnown(!known), setChoice(null))}
+      />
+    )
+  ) : (
     <>
       <div className="head">
         <input
@@ -503,35 +554,8 @@ export function App() {
             <PanelLeftClose size={18} />
           </button>
         )}
-        <input
-          ref={file}
-          type="file"
-          accept=".gpx,application/gpx+xml,application/xml,text/xml"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            if (f) void importFile(f)
-            e.target.value = ''
-          }}
-        />
       </div>
-      <div className="sport">
-        <div role="radiogroup" aria-label="Sport">
-          {(Object.keys(SPORTS) as Sport[]).map((id) => {
-            const Icon = ICONS[id]
-            return (
-              <button key={id} role="radio" aria-checked={sport === id} onClick={() => changeSport(id)}>
-                <Icon size={20} />
-                {SPORTS[id].label}
-              </button>
-            )
-          })}
-        </div>
-        <label title="S'applique aux prochains points posés">
-          <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
-          {sport === 'bike' ? 'Suivre les routes' : sport === 'trail' ? 'Suivre les chemins, en évitant les routes' : 'Suivre les chemins'}
-        </label>
-      </div>
+      {sports}
       <dl>
         {figure('Distance', enough ? `${km(stats.distance)} km` : '–')}
         {figure('Montée', value(stats.up))}
@@ -646,6 +670,17 @@ export function App() {
         {wide && toolbar}
       </div>
       {!wide && toolbar}
+      <input
+        ref={file}
+        type="file"
+        accept=".gpx,application/gpx+xml,application/xml,text/xml"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          if (f) void importFile(f)
+          e.target.value = ''
+        }}
+      />
 
       <div className="notices">
         {routing && <p className="notice" role="status">Calcul de l'itinéraire…</p>}
@@ -849,7 +884,7 @@ export function App() {
         </div>
       )}
 
-      {wide && (strip ? (
+      {wide && enough && (strip ? (
         <section className="strip" aria-label="Profil">
           {profile}
           <button className="link" onClick={() => setStrip(false)}>
@@ -862,7 +897,11 @@ export function App() {
         </button>
       ))}
 
-      {!wide ? (
+      {!enough && (!wide || open) ? (
+        <section className={`side short ${wide ? '' : 'sheet'}`} style={wide ? { width } : { height: sheet }}>
+          {panel}
+        </section>
+      ) : !wide ? (
         <Sheet snap={snap} onSnap={setSnap}>
           {panel}
         </Sheet>

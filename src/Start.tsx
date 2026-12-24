@@ -1,0 +1,40 @@
+import { MapPinned, PencilLine, Upload } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+/** Hauteurs (px) du volet sur téléphone, tant qu'il n'y a pas de trace. */
+export const START = 226
+export const START_KNOWN = 268
+export const HINT = 76
+
+/** Avant la trace : choisir le sport, puis d'où partir. */
+export function Start({ sports, known, onDraw, onImport, onKnown }: {
+  sports: ReactNode
+  /** null : pas d'itinéraires connus pour ce sport. */
+  known: boolean | null
+  onDraw(): void
+  onImport(): void
+  onKnown(): void
+}) {
+  return (
+    <div className="start">
+      {sports}
+      <button className="primary" onClick={onDraw}>
+        <PencilLine size={20} />
+        Tracer un itinéraire
+      </button>
+      <div className="others">
+        <button onClick={onImport}>
+          <Upload size={18} />
+          Importer un GPX
+        </button>
+        {known !== null && (
+          <button aria-pressed={known} onClick={onKnown}>
+            <MapPinned size={18} />
+            Itinéraires connus
+          </button>
+        )}
+      </div>
+      <p role="status">{known ? 'Zoome sur un massif, puis touche un itinéraire pour le charger.' : ''}</p>
+    </div>
+  )
+}

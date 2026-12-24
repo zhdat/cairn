@@ -24,6 +24,9 @@ La trace en cours est enregistrée dans le navigateur (`localStorage`), sans syn
 - `src/route.ts` : tracé par tronçons, droits ou calculés sur les chemins
 - `src/sport.ts` : réglages et durée estimée par sport
 - `src/MapView.tsx` : carte et édition de la trace
+- `src/Layers.tsx` : volet des calques (`src/thumbs` : vignettes, tirées de la carte)
+- `src/Start.tsx` : écran de départ, sans trace
+- `src/Menu.tsx` : menu « … » de la trace
 - `src/Profile.tsx` : profil altimétrique
 - `src/Panels.tsx` : vigilance neige et météo
 - `src/Sheet.tsx` : volet du téléphone (sur ordinateur : panneau flottant redimensionnable)
@@ -62,7 +65,7 @@ de ville comptent comme des chemins ; un point intermédiaire aide à passer par
 ## Édition
 
 La trace se modifie à tout moment, même pendant l'analyse : glisser un point, ou tirer sur la ligne pour en créer un.
-« Tracer » ne sert qu'à prolonger la trace ; cliquer alors sur un point existant s'y relie (boucle). Les points
+« Prolonger » ajoute des points au bout de la trace ; cliquer alors sur un point existant s'y relie (boucle). Les points
 superposés bougent ensemble. Au doigt, toucher d'abord le point, puis le glisser.
 
 ## Méthodes de réduction du risque

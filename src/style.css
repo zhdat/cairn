@@ -79,8 +79,15 @@ button:disabled { opacity: 0.35; cursor: default; }
 .toolbar { display: flex; align-items: center; gap: 2px; height: 44px; padding: 4px; border-radius: 22px; }
 .toolbar button { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 38px; height: 36px; border-radius: 18px; }
 .toolbar button:hover:not(:disabled, .draw) { background: var(--soft); }
-.toolbar hr { width: 1px; height: 22px; margin: 0 4px; border: 0; background: var(--line); }
-.toolbar .draw { padding: 0 14px; background: var(--accent-soft); font-weight: 600; }
+.toolbar .follow { padding: 0 12px; font-size: 14px; white-space: nowrap; }
+.toolbar .follow[aria-pressed='true'] { background: var(--accent-soft); font-weight: 600; }
+.toolbar svg { flex: none; }
+.narrow .follow svg { display: none; }
+.menu { position: relative; }
+.menu ul { position: absolute; top: 46px; left: 0; z-index: 5; width: max-content; padding: 6px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+.toolbar .menu li button { justify-content: start; gap: 12px; width: 100%; height: 44px; padding: 0 16px 0 12px; border-radius: 10px; }
+.narrow .menu ul { top: auto; bottom: 46px; }
+.toolbar .draw { margin-left: 4px; padding: 0 16px; background: var(--accent-soft); font-weight: 600; }
 .toolbar .draw[aria-pressed='true'] { background: var(--accent); color: #fff; }
 
 .layers { position: absolute; right: 66px; bottom: calc(var(--bottom) + 12px); z-index: 5; display: flex; flex-direction: column; width: 340px; max-height: calc(100dvh - var(--bottom) - 80px); border-radius: 18px; }
@@ -147,8 +154,6 @@ button:disabled { opacity: 0.35; cursor: default; }
 .sport [role='radio'] { flex: 1; display: grid; justify-items: center; gap: 2px; padding: 7px 0 5px; border-radius: 10px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .sport [role='radio']:hover { background: var(--soft); }
 .sport [aria-checked='true'] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
-.sport label { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
-.sport input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
 
 dl { display: flex; flex: none; justify-content: space-between; gap: 8px; margin-top: 14px; }
 dt { font-size: 13px; color: var(--muted); }
@@ -261,6 +266,25 @@ tbody th { font-weight: 600; }
 .point-menu button { height: 36px; padding: 0 12px; border-radius: 7px; font: 500 14px 'IBM Plex Sans', sans-serif; color: var(--text); white-space: nowrap; }
 .point-menu button:hover { background: var(--soft); }
 
+/* Avant la trace : un panneau court, sur un fond de courbes de niveau. */
+.wide .short { bottom: auto; padding: 14px 18px 18px; }
+.short { background: var(--surface) url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 380 260' preserveAspectRatio='xMidYMid slice'><path fill='none' stroke='%2300b0f0' stroke-opacity='.28' stroke-linejoin='round' d='M329 30L329 33L328 37L327 40L325 44L323 47L319 49L314 50L309 50L304 49L300 48L296 48L292 47L289 47L285 46L281 44L278 42L275 39L273 37L270 34L268 30L267 26L269 22L272 19L276 17L280 15L284 14L288 13L292 11L296 10L300 10L304 10L308 11L312 13L315 14L319 16L322 18L326 20L328 23L329 27zM359 30L358 37L356 44L354 50L351 57L345 63L337 68L327 70L317 69L308 68L300 66L293 65L285 64L277 64L269 62L262 58L256 54L250 49L244 43L239 37L236 30L235 22L237 15L244 9L252 4L261 1L269 -2L276 -5L284 -8L291 -10L300 -11L308 -10L316 -7L324 -4L331 -1L338 2L345 6L352 10L357 16L359 23zM388 30L387 40L384 50L381 61L376 71L368 80L355 86L340 89L325 88L312 86L300 84L289 82L277 82L265 81L253 78L242 73L233 66L224 59L216 50L208 41L203 30L202 18L207 8L216 -2L229 -8L242 -13L254 -17L264 -22L275 -26L287 -30L300 -31L313 -29L325 -26L335 -21L346 -17L357 -12L368 -7L378 0L385 10L388 20zM418 30L416 44L413 57L409 71L402 85L390 96L373 104L353 107L333 106L316 103L300 101L285 100L269 100L253 98L237 94L222 88L210 79L198 69L186 57L176 45L170 30L169 15L176 0L190 -12L207 -20L224 -27L239 -32L253 -39L267 -45L283 -50L300 -51L317 -49L333 -44L347 -39L362 -33L377 -27L392 -20L405 -10L414 3L418 16zM447 30L445 47L442 64L436 81L427 98L412 113L390 122L365 125L341 124L319 120L300 118L281 118L262 118L241 116L220 111L202 103L186 91L171 79L157 64L144 48L136 30L137 11L146 -7L164 -21L185 -32L206 -40L224 -47L241 -56L259 -64L279 -70L300 -71L321 -69L341 -63L359 -56L378 -49L397 -42L416 -32L432 -20L443 -4L448 13zM477 30L474 50L470 71L464 92L452 112L433 129L407 139L377 142L349 141L323 137L300 135L277 135L253 136L228 134L204 128L181 118L162 104L144 89L126 72L112 52L103 30L104 7L117 -14L139 -31L164 -43L188 -53L209 -62L230 -72L251 -82L274 -90L300 -92L325 -88L349 -82L371 -74L394 -66L417 -57L440 -46L460 -30L472 -11L477 9zM507 30L504 54L499 78L491 102L477 125L454 144L423 156L389 159L356 157L326 154L300 152L274 154L245 155L215 153L187 146L160 133L137 118L116 100L96 79L79 56L70 30L73 3L89 -21L114 -40L143 -54L171 -66L195 -77L218 -89L242 -101L270 -110L300 -112L330 -108L357 -100L384 -91L410 -83L438 -72L465 -59L488 -41L502 -19L507 6zM62 190L63 193L64 196L65 199L64 203L61 206L58 208L53 209L49 210L44 211L40 212L35 212L31 211L26 210L23 207L20 204L18 202L15 200L12 197L10 194L9 190L11 187L15 184L19 182L22 180L24 178L25 175L28 172L31 169L35 167L40 167L45 167L50 168L55 169L59 170L63 173L65 176L66 180L64 184L63 187zM84 190L86 195L89 202L90 209L88 216L83 222L75 226L66 228L58 230L49 232L40 234L31 234L21 233L13 229L7 224L1 219L-5 214L-11 209L-17 204L-21 197L-21 190L-16 183L-9 178L-2 174L3 170L7 166L10 160L15 153L22 148L30 145L40 143L50 144L60 146L69 148L78 151L86 156L90 163L90 171L88 179L85 185zM106 190L109 198L114 208L116 219L113 229L105 238L93 244L79 247L66 250L54 253L40 256L26 257L12 254L-0 248L-10 241L-18 233L-27 226L-37 219L-46 211L-51 201L-50 190L-43 180L-33 172L-22 166L-15 161L-10 153L-5 144L1 134L12 126L25 121L40 120L55 121L69 123L84 127L97 132L108 140L113 151L114 162L110 173L107 182zM128 190L134 201L140 214L143 229L138 243L127 254L110 262L92 266L75 270L58 275L40 278L21 279L3 275L-13 267L-26 257L-38 247L-49 238L-62 229L-74 218L-81 204L-79 190L-70 177L-56 167L-43 159L-33 151L-27 140L-22 127L-12 114L2 103L20 98L40 96L60 98L79 101L98 106L116 113L129 124L136 138L136 154L132 168L128 180zM151 190L159 204L167 221L171 239L164 257L149 270L128 279L106 285L84 291L63 296L40 301L16 301L-7 296L-26 286L-42 274L-57 262L-72 250L-88 238L-103 224L-110 208L-108 190L-95 174L-78 162L-63 151L-52 140L-45 127L-38 110L-26 93L-8 81L15 74L40 72L65 75L89 79L112 85L134 94L150 108L158 126L158 146L153 163L149 177z'/></svg>") center / cover no-repeat; }
+.start { display: grid; gap: 10px; }
+.start .sport { margin: 0; padding: 0; border: 0; }
+.start button { display: flex; align-items: center; justify-content: center; gap: 9px; border-radius: 24px; font-weight: 600; }
+.start .sport button { display: grid; gap: 2px; border-radius: 12px; font-weight: 500; }
+.start .primary { height: 50px; background: var(--accent); color: #fff; font-size: 16px; }
+.start .others { display: flex; gap: 8px; }
+.start .others button { flex: 1; height: 44px; gap: 7px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; }
+.start .others button:hover { background: var(--soft); }
+.start .others [aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.start p { font-size: 13px; color: var(--muted); }
+.start p:empty { display: none; }
+.hint b { display: block; font-size: 16px; font-weight: 600; }
+.hint { color: var(--muted); }
+.hint b { color: var(--text); }
+.narrow .short { padding: 14px 16px; }
+
 /* Au-dessus de la mention des sources, qui doit rester lisible. */
 .wide .legend { bottom: calc(var(--bottom) + 40px); }
 .wide .snow-date { bottom: calc(var(--bottom) + 76px); }
@@ -281,7 +305,7 @@ tbody th { font-weight: 600; }
 .narrow .sport { margin-top: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .narrow .analysis { margin: 0 -16px; padding-inline: 16px; }
 .narrow .toolbar { position: absolute; left: 50%; bottom: calc(var(--sheet) + 8px); z-index: 3; max-width: calc(100% - 16px); translate: -50% 0; transition: bottom 0.2s ease-out; }
-.narrow:not([data-tab='profile']) :is(.head, .sport) { display: none; }
+.narrow:not([data-tab='profile']) .sheet:not(.short) :is(.head, .sport) { display: none; }
 .narrow .legend { top: 64px; bottom: auto; gap: 8px; font-size: 12px; }
 .narrow .snow-date { top: 98px; bottom: auto; }
 .narrow .notices { top: 102px; }

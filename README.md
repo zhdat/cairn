@@ -87,6 +87,8 @@ de ville comptent comme des chemins ; un point intermédiaire aide à passer par
 La trace se modifie à tout moment, même pendant l'analyse : glisser un point, ou tirer sur la ligne pour en créer un.
 « Prolonger » ajoute des points au bout de la trace ; cliquer alors sur un point existant s'y relie (boucle). Les points
 superposés bougent ensemble. Au doigt, toucher d'abord le point, puis le glisser.
+« Calques » > « Masquer les points de la trace » ne laisse que la ligne, alors protégée des modifications sur la carte ;
+les points reviennent le temps de « Prolonger ».
 
 ## Méthodes de réduction du risque
 

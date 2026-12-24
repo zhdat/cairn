@@ -47,6 +47,8 @@ type Props = {
   legs: Leg[]
   /** Un clic sur la carte prolonge la trace. Déplacer un point reste possible dans tous les cas. */
   drawing: boolean
+  /** Points masqués : seule la ligne reste, et elle ne se modifie plus. */
+  bare: boolean
   selected: number | null
   base: Base
   /** Jour de l'image satellite ; null = pas encore connu. */
@@ -462,6 +464,8 @@ export function MapView(props: Props) {
           { layers },
         )
         .at(0)?.properties
+    /** Tronçon sous le pointeur. Points masqués, tirer sur la ligne en créerait un qu'on ne verrait pas. */
+    const hitLine = (pt: { x: number; y: number }, margin: number) => (latest.current.bare ? undefined : hit(pt, LINES, margin))
     /** En 3D, on peut toucher le ciel : la position rendue par la carte ne correspond alors à rien. */
     const sky = (pt: { x: number; y: number }, at: maplibregl.LngLat) => {
       if (!map.getTerrain()) return false
@@ -489,7 +493,7 @@ export function MapView(props: Props) {
       const v = hit(e.point, ['vertices'], margin)
       // Au doigt, hors tracé, il faut d'abord toucher le point : sinon on le déplacerait en bougeant la carte.
       if (v && (!touch || drawing || v.i === selected)) drag = { i: v.i, pull: false, ...start }
-      const l = !v && !touch && (drawing || !hit(e.point, MARKS, margin)) && hit(e.point, LINES, margin)
+      const l = !v && !touch && (drawing || !hit(e.point, MARKS, margin)) && hitLine(e.point, margin)
       if (l) drag = { i: l.leg + 1, pull: true, ...start }
       if (drag) e.preventDefault()
     }
@@ -519,7 +523,7 @@ export function MapView(props: Props) {
       } else if (!('touches' in e.originalEvent)) {
         const { drawing } = latest.current
         const v = hit(e.point, ['vertices'], 6)
-        const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, MARKS, 6) ? 'pointer' : hit(e.point, LINES, 6) ? 'grab' : drawing ? 'crosshair' : ''
+        const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, MARKS, 6) ? 'pointer' : hitLine(e.point, 6) ? 'grab' : drawing ? 'crosshair' : ''
         map.getCanvas().style.cursor = over
       }
     }
@@ -575,7 +579,7 @@ export function MapView(props: Props) {
         new maplibregl.Popup({ closeButton: false, maxWidth: '300px', focusAfterOpen: false }).setLngLat([cam.lon, cam.lat]).setDOMContent(camCard(cam)).addTo(map)
         return
       }
-      const l = hit(e.point, LINES, margin)
+      const l = hitLine(e.point, margin)
       if (l) return p.onInsert(l.leg + 1, at)
       p.onSelect(null)
       if (p.known) p.onLook(at, ((2 * margin * 360) / (512 * 2 ** map.getZoom())) * Math.cos((at[1] * Math.PI) / 180))
@@ -647,7 +651,7 @@ export function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, base, snowDay, slopes, relief, cursor, target, risk, over, spots, spot, known, past, seen, choice, danger, rings, walks, webcams } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, target, risk, over, spots, spot, known, past, seen, choice, danger, rings, walks, webcams } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -674,6 +678,7 @@ export function MapView(props: Props) {
       }),
     [dense],
   )
+  useEffect(() => whenReady((m) => m.setLayoutProperty('vertices', 'visibility', bare ? 'none' : 'visible')), [bare])
   useEffect(() => {
     if (!drawing) mapRef.current!.getCanvas().style.cursor = ''
   }, [drawing])

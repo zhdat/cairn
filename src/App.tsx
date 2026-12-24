@@ -92,6 +92,9 @@ export function App() {
   const [follow, setFollow] = useState(initial.follow)
   const [drawing, setDrawing] = useState(false)
   const [selected, setSelected] = useState<number | null>(null)
+  const [hidePoints, setHidePoints] = useState(false)
+  // Pour prolonger la trace, il faut voir ses points : ils reviennent le temps du tracé.
+  const bare = hidePoints && !drawing
   const [base, setBase] = useState<Base>('plan')
   const [slopes, setSlopes] = useState(SPORTS[initial.sport].snow ? 0.5 : 0)
   const [view, setView] = useState<{ center: LonLat; zoom: number } | null>(null)
@@ -695,6 +698,7 @@ export function App() {
         points={shown}
         legs={legs}
         drawing={drawing}
+        bare={bare}
         selected={selected}
         base={base}
         snowDay={snowDay}
@@ -853,6 +857,17 @@ export function App() {
               </More>
             </div>
           )}
+          <Overlay
+            label="Masquer les points de la trace"
+            on={bare}
+            onChange={(on) => {
+              setHidePoints(on)
+              setSelected(null)
+              if (on) setDrawing(false)
+            }}
+          >
+            <p>La trace ne se modifie plus sur la carte. Les points reviennent quand tu la prolonges.</p>
+          </Overlay>
           <Overlay
             label="Risque selon le bulletin"
             on={danger}

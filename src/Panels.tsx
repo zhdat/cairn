@@ -361,6 +361,8 @@ export function Vigilance(props: {
   onRetry(): void
   onRetryWeather(): void
   onRetryAvalanche(): void
+  /** Premier point du passage montré sur la carte. */
+  picked: number | null
   onPick(p: Passage, a: Analysis): void
 }) {
   const { analysis: a, exposures: e, stale } = props
@@ -405,7 +407,7 @@ export function Vigilance(props: {
           {a.passages.length > 0 ? (
             <ol>
               {a.passages.map((p, i) => (
-                <PassageItem key={p.from} passage={p} analysis={a} rating={a.ratings?.[i]} method={METHODS[props.settings.method][0]} uncovered={props.uncovered} onPick={() => props.onPick(p, a)} />
+                <PassageItem key={p.from} passage={p} analysis={a} rating={a.ratings?.[i]} method={METHODS[props.settings.method][0]} uncovered={props.uncovered} current={!stale && props.picked === p.from} onPick={() => props.onPick(p, a)} />
               ))}
             </ol>
           ) : (
@@ -421,18 +423,19 @@ export function Vigilance(props: {
   )
 }
 
-function PassageItem({ passage: p, analysis: a, rating: r, method, uncovered, onPick }: {
+function PassageItem({ passage: p, analysis: a, rating: r, method, uncovered, current, onPick }: {
   passage: Passage
   analysis: Analysis
   rating: Rating | undefined
   method: string
   uncovered: boolean
+  current: boolean
   onPick(): void
 }) {
   const verdict = a.verdicts && worst(a.verdicts.slice(p.from, p.to + 1))
   return (
     <li>
-      <button onClick={onPick} title="Voir sur la carte et ajuster la trace">
+      <button onClick={onPick} aria-current={current || undefined} title="Voir sur la carte et ajuster la trace">
         <span className={`degree c${p.kind === 'steep' ? slopeClass(p.slope) : 'above'}`}>
           {p.kind === 'steep' ? `${Math.round(p.slope)}°` : '▲'}
         </span>

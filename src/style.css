@@ -221,6 +221,7 @@ dd { font: 600 23px/1.2 'IBM Plex Sans Condensed', sans-serif; white-space: nowr
 .vigilance ol { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 2px 12px; margin: 0 -8px; }
 .vigilance li button { display: flex; gap: 12px; width: 100%; height: 100%; padding: 9px 8px; border-radius: 10px; text-align: left; }
 .vigilance li button:hover { background: var(--soft); }
+.vigilance li [aria-current] { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--sky); }
 .vigilance li small { display: block; font-size: 13px; color: var(--muted); }
 .degree { display: grid; flex: none; place-items: center; width: 46px; height: 40px; border-radius: 9px; font: 600 18px/1 'IBM Plex Sans Condensed', sans-serif; color: #14263a; }
 .c1 { background: var(--c1); } .c2 { background: var(--c2); } .c3 { background: var(--c3); color: #fff; } .c4 { background: var(--c4); } .cabove { background: var(--cabove); }

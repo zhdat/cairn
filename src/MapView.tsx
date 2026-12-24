@@ -51,7 +51,7 @@ type Props = {
   relief: boolean
   cursor: LonLat | null
   /** Cadrage demandé ; un nouvel objet déclenche le déplacement. */
-  target: { points: LonLat[] } | null
+  target: { points: LonLat[]; /** Serrer au plus près, pour un passage. */ close?: boolean } | null
   /** Largeur et hauteur (px) masquées par les panneaux. */
   inset: { left: number; bottom: number }
   /** Boutons ajoutés à ceux de la carte. */
@@ -59,6 +59,8 @@ type Props = {
   risk: Risk[]
   /** Portions hors des limites de la méthode de réduction. */
   over: LonLat[][]
+  /** Passage à faire ressortir ; vide = aucun. */
+  spot: LonLat[]
   /** Itinéraires connus et avalanches passées. */
   known: boolean
   past: boolean
@@ -220,6 +222,7 @@ export function MapView(props: Props) {
             attribution: ATTRIBUTION,
           },
           // Sans simplification, le halo, les couleurs et la trace restent superposés à tous les zooms.
+          spot: { type: 'geojson', data: riskData([]), tolerance: 0 },
           over: { type: 'geojson', data: riskData([]), tolerance: 0 },
           seen: {
             type: 'geojson',
@@ -255,6 +258,20 @@ export function MapView(props: Props) {
           { id: 'slopes', type: 'raster', source: 'slopes' },
           { id: 'past', type: 'raster', source: 'past', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.45 } },
           { id: 'known', type: 'raster', source: 'known', layout: { visibility: 'none' } },
+          {
+            id: 'spot-casing',
+            type: 'line',
+            source: 'spot',
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: { 'line-color': '#fff', 'line-width': 38 },
+          },
+          {
+            id: 'spot',
+            type: 'line',
+            source: 'spot',
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: { 'line-color': '#00b0f0', 'line-width': 30 },
+          },
           {
             id: 'over',
             type: 'line',
@@ -532,7 +549,7 @@ export function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, base, snowDay, slopes, relief, cursor, target, risk, over, known, past, seen, choice } = props
+  const { points, legs, selected, drawing, base, snowDay, slopes, relief, cursor, target, risk, over, spot, known, past, seen, choice } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -662,6 +679,13 @@ export function MapView(props: Props) {
       ),
     [over],
   )
+  useEffect(
+    () =>
+      whenReady((m) =>
+        (m.getSource('spot') as maplibregl.GeoJSONSource).setData(riskData(spot.length > 1 ? [{ level: 0, line: spot }] : [])),
+      ),
+    [spot],
+  )
   useEffect(() => whenReady((m) => (m.getSource('seen') as maplibregl.GeoJSONSource).setData(seenData(seen))), [seen])
   // Itinéraires connus à l'endroit touché
   useEffect(() => {
@@ -698,7 +722,16 @@ export function MapView(props: Props) {
     const { clientWidth, clientHeight } = map.getContainer()
     const left = Math.min(latest.current.inset.left, clientWidth * 0.55)
     const hidden = Math.min(latest.current.inset.bottom, clientHeight * 0.55)
-    map.fitBounds(bounds, { padding: { top: 80, left: left + 50, right: 70, bottom: hidden + 40 }, maxZoom: 14, bearing: map.getBearing(), duration: 600 })
+    // Sur téléphone, les sources dépliées cacheraient le passage : elles se replient, comme quand on déplace la carte.
+    if (target.close && clientWidth < 900) map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')
+    // Inclinée, la carte déborde du cadre calculé à plat.
+    const spare = map.getPitch() > 0 ? 45 : 0
+    map.fitBounds(bounds, {
+      padding: { top: 80 + spare, left: left + 50 + spare, right: 70 + spare, bottom: hidden + 40 + (clientHeight > 700 ? 2.5 : 1) * spare },
+      maxZoom: target.close ? 15.7 : 14,
+      bearing: map.getBearing(),
+      duration: target.close ? 900 : 600,
+    })
   }, [target])
 
   return (

@@ -106,7 +106,8 @@ export function App() {
   const [slopeLoading, setSlopeLoading] = useState(true)
   const [slopeError, setSlopeError] = useState(false)
   const [hover, setHover] = useState<number | null>(null)
-  const [target, setTarget] = useState<{ points: LonLat[] } | null>(null)
+  const [target, setTarget] = useState<{ points: LonLat[]; close?: boolean } | null>(null)
+  const [picked, setPicked] = useState<{ line: unknown; from: number; to: number } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const file = useRef<HTMLInputElement>(null)
   // Ordinateur : panneau latéral et profil sur la carte. Téléphone : volet, le profil y est un onglet.
@@ -170,7 +171,7 @@ export function App() {
         if (e.shiftKey) redo()
         else undo()
       } else if (e.key === 'Delete' || e.key === 'Backspace') removeSelected()
-      else if (e.key === 'Escape') (setSelected(null), setDrawing(false))
+      else if (e.key === 'Escape') (setSelected(null), setDrawing(false), setPicked(null))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -335,6 +336,15 @@ export function App() {
     // Un point isolé reste visible : la ligne est prolongée jusqu'au suivant.
     return runs.map((r) => (r.length > 1 ? r : [r[0], r[0]]))
   }, [verdicts, line, sport])
+
+  // Passage choisi dans la liste : oublié dès que la trace change ou qu'on quitte l'onglet.
+  const focus = picked?.line === line && tab === 'hazard' && snowy ? picked : null
+  const spot = useMemo<LonLat[]>(() => {
+    if (!focus) return []
+    // Un passage d'un seul point déborde sur ses voisins, sinon il n'y aurait pas de ligne à montrer.
+    const pad = focus.from === focus.to ? 1 : 0
+    return line.slice(Math.max(0, focus.from - pad), focus.to + 1 + pad).map((q) => [q.lon, q.lat])
+  }, [focus, line])
 
   // Itinéraires connus : seule la dernière demande compte.
   const lookup = useRef(0)
@@ -638,10 +648,12 @@ export function App() {
             onRetry={retryExposures}
             onRetryWeather={retryForecast}
             onRetryAvalanche={retryAvalanche}
+            picked={focus?.from ?? null}
             onPick={(p, a) => {
               if (snap === 'full') setSnap('half')
               setDrawing(false)
-              setTarget({ points: a.samples.slice(p.from, p.to + 1).map((q): LonLat => [q.lon, q.lat]) })
+              setPicked({ line: a.line, from: p.from, to: p.to })
+              setTarget({ points: a.samples.slice(p.from, p.to + 1).map((q): LonLat => [q.lon, q.lat]), close: true })
             }}
           />
         )}
@@ -679,6 +691,7 @@ export function App() {
         }
         risk={risk}
         over={over}
+        spot={spot}
         known={known}
         past={past}
         seen={reported}
@@ -696,7 +709,7 @@ export function App() {
         onMove={(i, p) => commit((all) => move(all, i, p))}
         onLink={(i) => commit((all) => add(all, all.points[i], modeFor(sport, follow)))}
         onRemove={(i) => commit((all) => remove(all, i))}
-        onSelect={setSelected}
+        onSelect={(i) => (setSelected(i), setPicked(null))}
         onSlopeError={() => setSlopeError(true)}
         onSlopeLoading={setSlopeLoading}
       />

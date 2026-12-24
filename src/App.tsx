@@ -20,12 +20,13 @@ import { km, metres, Profile } from './Profile'
 import {
   add, convert, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
 } from './route'
-import { Sheet, snapHeight, useMedia, type Snap } from './Sheet'
+import { PEEK, PEEK_RISK, Sheet, snapHeight, useMedia, type Snap } from './Sheet'
 import { HINT, Start, START, START_KNOWN } from './Start'
 import { best, passes, type Pass } from './snow'
 import { SNOW_ZOOMS } from './snowTile'
 import { duration, hours, modeFor, SPORTS, type Sport } from './sport'
-import { SECTORS, sector } from './terrain'
+import { summarize } from './summary'
+import { SECTORS, sector, TooLong } from './terrain'
 import { windLoading } from './weather'
 
 const STORE = 'cairn.track'
@@ -254,12 +255,14 @@ export function App() {
     const start = startIndex(forecast.value, outing)
     return start < 0 ? null : windLoading(forecast.value, start)
   }, [forecast, outing])
-  const [exposures, retryExposures] = useExposures(line, tab === 'hazard' && !routing)
+  // Le résumé du risque s'affiche dans tous les onglets.
+  const snowy = SPORTS[sport].snow
+  const [exposures, retryExposures] = useExposures(line, snowy && !routing)
   const found = useMemo(
     () => (exposures.state === 'ok' ? passages(samples, exposures.value, loading?.sectors ?? []) : []),
     [samples, exposures, loading],
   )
-  const [avalanche, retryAvalanche] = useAvalanche(line, tab === 'hazard')
+  const [avalanche, retryAvalanche] = useAvalanche(line, snowy)
   const start = startTime(outing)
   // Un bulletin qui ne couvre pas la sortie n'est appliqué nulle part.
   const bulletins = useMemo(() => {
@@ -426,7 +429,8 @@ export function App() {
 
   const cursor = useMemo(() => (at ? ([at.lon, at.lat] as LonLat) : null), [at])
   const tools = drawing || enough || history.past.length > 0 || history.future.length > 0
-  const sheet = enough ? snapHeight(snap === 'full' ? 'half' : snap) : drawing ? HINT : known && SPORTS[sport].snow ? START_KNOWN : START
+  const peek = snowy ? PEEK_RISK : PEEK
+  const sheet = enough ? snapHeight(snap === 'full' ? 'half' : snap, peek) : drawing ? HINT : known && SPORTS[sport].snow ? START_KNOWN : START
   const inset = { left: wide && open ? width + 12 : 0, bottom: wide ? (strip && enough ? STRIP + 12 : 0) : sheet + (tools ? 60 : 0) }
   const shownWeather = useSticky(forecast)
   const shownAvalanche = useSticky(avalanche)
@@ -489,6 +493,37 @@ export function App() {
         </button>
       )}
     </div>
+  )
+
+  const summary = summarize(
+    samples,
+    exposures.state === 'ok'
+      ? { exposures: exposures.value, verdicts }
+      : exposures.state === 'error'
+        ? exposures.error instanceof TooLong ? 'too-long' : 'error'
+        : 'loading',
+    settings.method,
+  )
+  // Sur ordinateur, l'onglet Vigilance donne déjà le détail juste en dessous.
+  const riskLine = snowy && !(wide && tab === 'hazard') && (
+    <button
+      className={`risk-line ${summary.tone}`}
+      onClick={() => {
+        setTab('hazard')
+        if (snap === 'peek') setSnap('half')
+      }}
+    >
+      {levels.map((l) => (
+        <b key={l} className={`level l${l}`} aria-label={`Risque ${l} sur 5${settings.level === null ? '' : ', choisi à la main'}.`}>
+          {l}
+        </b>
+      ))}
+      <span>
+        {summary.text}
+        {settings.level !== null && ' (niveau forcé)'}
+      </span>
+      <ChevronRight size={18} />
+    </button>
   )
 
   const figure = (label: string, v: string, title?: string) => (
@@ -564,6 +599,7 @@ export function App() {
           ? figure('Durée', time === null ? '–' : `≈ ${hours(time)}`, `Estimation sans pause : ${SPORTS[sport].pace}`)
           : figure('Point haut', value(stats.max))}
       </dl>
+      {riskLine}
       <div className="tabs" role="tablist" aria-label="Analyse de la trace">
         {tabs.map(([id, label]) => (
           <button
@@ -902,7 +938,7 @@ export function App() {
           {panel}
         </section>
       ) : !wide ? (
-        <Sheet snap={snap} onSnap={setSnap}>
+        <Sheet snap={snap} peek={peek} onSnap={setSnap}>
           {panel}
         </Sheet>
       ) : open ? (

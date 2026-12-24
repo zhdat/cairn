@@ -1,0 +1,27 @@
+import type { Sample } from './geo'
+import { lengthWhere } from './hazard'
+import type { Method, Verdict } from './method'
+import { km } from './Profile'
+import type { Exposure } from './terrain'
+
+export type Summary = { tone: 'over' | 'unknown' | 'neutral'; text: string }
+export type Relief = 'loading' | 'error' | 'too-long' | { exposures: Exposure[]; verdicts: Verdict[] | null }
+
+/** Le verdict en une ligne : le plus grave d'abord, et jamais « sûr » ni « OK ». */
+export function summarize(samples: Sample[], relief: Relief, method: Method): Summary {
+  if (relief === 'loading') return { tone: 'neutral', text: 'Analyse du risque…' }
+  if (relief === 'error') return { tone: 'unknown', text: 'Risque non évalué : relief indisponible' }
+  if (relief === 'too-long') return { tone: 'unknown', text: 'Risque non évalué : trace trop longue' }
+  const { exposures, verdicts } = relief
+  if (!verdicts) return { tone: 'neutral', text: 'En attente du bulletin…' }
+
+  const name = method.toUpperCase()
+  const long = (...v: Verdict[]) => lengthWhere(samples, exposures, (_, i) => v.includes(verdicts[i]))
+  const some = (...v: Verdict[]) => verdicts.some((x) => v.includes(x))
+  const partial = some('unknown') ? ', analyse incomplète' : ''
+  if (some('stop')) return { tone: 'over', text: `${name} : renoncer${partial}` }
+  if (some('slope', 'above')) return { tone: 'over', text: `${km(long('slope', 'above'))} km hors ${name}${partial}` }
+  if (verdicts.every((v) => v === 'unknown')) return { tone: 'unknown', text: 'Risque non évalué' }
+  if (partial) return { tone: 'unknown', text: `Risque non évalué sur ${km(long('unknown'))} km` }
+  return { tone: 'neutral', text: `Aucun point hors ${name}, sans garantie` }
+}

@@ -38,6 +38,7 @@ La trace en cours est enregistrée dans le navigateur (`localStorage`), sans syn
 - `src/weather.ts` : météo Open-Meteo et versants sous le vent
 - `src/bra.ts` : lecture du bulletin, massif de chaque point, niveau par passage
 - `src/method.ts` : méthodes de réduction MRD, MRE et MRP, verdict en chaque point
+- `src/summary.ts` : verdict en une ligne, visible dans tous les onglets
 - `src/known.ts` : itinéraires d'hiver connus (Fondation Petzl, flux IGN), assemblage des morceaux
 - `src/massifs.json` : contours officiels 2026 (data.gouv.fr, « Archive des bulletins avalanches », Licence Ouverte 2.0)
 - `server/bra.ts` : relais vers l'API Météo-France, cache de 10 min (branché par `server/vite.ts` en développement)

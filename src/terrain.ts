@@ -12,6 +12,8 @@ const REACH = 700
 /** Angle minimal entre la zone de départ et la trace : en dessous, on suppose que l'avalanche s'arrête avant. */
 const RUNOUT = Math.tan((25 * Math.PI) / 180)
 export const STEEP = 30
+/** Seuils de raideur des méthodes de réduction. */
+const CLASSES = [STEEP, 35, 40]
 const RAYS = 64
 
 export const SECTORS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO']
@@ -67,8 +69,12 @@ export type Exposure = {
   /** Pente la plus raide à moins de 15 m environ ; null si le relief est inconnu. */
   slope: number | null
   aspect: number
+  /** Pente la plus raide à moins de 15 m environ, pour chaque secteur (0 = aucune). */
+  own: number[]
   /** Orientations (masque de secteurs) des pentes raides qui dominent ce point ; 0 = aucune trouvée. */
   above: number
+  /** Raideur atteinte par ces pentes dans chaque secteur : 0, 30, 35 ou 40. */
+  over: number[]
   /** Altitude maximale de ces pentes ; null si aucune. */
   top: number | null
   /** Le relief manque dans une partie des alentours. */
@@ -83,18 +89,23 @@ export function exposureAt(g: Grid, p: LonLat): Exposure {
   let slope = -1
   let aspect = 0
   let partial = false
+  const own = new Array<number>(8).fill(0)
   for (let dc = -2; dc <= 2; dc++)
     for (let dr = -2; dr <= 2; dr++) {
       if (dc * dc + dr * dr > 5) continue
       const s = slopeAt(g, c0 + dc, r0 + dr, cell)
       if (Number.isNaN(s.slope)) partial = true
-      else if (s.slope > slope) ({ slope, aspect } = s)
+      else {
+        own[sector(s.aspect)] = Math.max(own[sector(s.aspect)], s.slope)
+        if (s.slope > slope) ({ slope, aspect } = s)
+      }
     }
 
   // Rayons autour du point. Une pente raide compte si elle est tournée vers le point et si le
   // terrain reste sous la ligne d'énergie qui part d'elle (une crête intermédiaire la masque).
   let above = 0
-  let hits = 0
+  const over = new Array<number>(8).fill(0)
+  const hits = CLASSES.map(() => 0)
   let top = -Infinity
   const steps = Math.floor(REACH / cell)
   for (let k = 0; k < RAYS; k++) {
@@ -117,15 +128,20 @@ export function exposureAt(g: Grid, p: LonLat): Exposure {
       const s = slopeAt(g, c, r, cell)
       const off = Math.abs(((s.aspect - back + 540) % 360) - 180)
       if (s.slope >= STEEP && off <= 45) {
-        hits++
+        CLASSES.forEach((c, k) => s.slope >= c && hits[k]++)
         top = Math.max(top, z)
         above |= 1 << sector(s.aspect)
+        over[sector(s.aspect)] = Math.max(over[sector(s.aspect)], s.slope)
       }
     }
   }
   // Quelques cellules isolées sont du bruit (talus, rocher).
-  const real = hits >= 6
-  return { slope: slope < 0 ? null : slope, aspect, above: real ? above : 0, top: real ? top : null, partial }
+  const real = hits[0] >= 6
+  const steepest = (slope: number) => CLASSES.findLast((c, k) => slope >= c && hits[k] >= 6) ?? 0
+  return {
+    slope: slope < 0 ? null : slope, aspect, own, partial,
+    above: real ? above : 0, over: over.map(steepest), top: real ? top : null,
+  }
 }
 
 // Le LiDAR HD colle nettement mieux à la carte des pentes de l'IGN que l'ancien relief,

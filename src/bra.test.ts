@@ -47,7 +47,7 @@ describe('bulletin', () => {
 describe('passage', () => {
   const p = { from: 0, to: 1, aspects: [0] } as Passage
   const samples = [1500, 1600].map((ele, i) => ({ lon: 0, lat: 0, d: i * 20, ele }))
-  const exposure = { slope: 35, aspect: 0, above: 0, top: null as number | null, partial: false }
+  const exposure = { slope: 35, aspect: 0, own: [], above: 0, over: [], top: null as number | null, partial: false }
   const b: Bulletin = {
     ...withRisk('RISQUE1="1" LOC1="&lt;1800" ALTITUDE="1800" RISQUE2="3" LOC2="&gt;1800"'),
     rose: [0, 1],
@@ -75,7 +75,7 @@ describe('relais Météo-France', () => {
   afterEach(() => vi.unstubAllGlobals())
   const jwt = (exp: number) => `a.${btoa(JSON.stringify({ exp }))}.b`
   const good = jwt(Date.now() / 1000 + 3600)
-  const reason = (r: { body: string }) => JSON.parse(r.body).reason
+  const reason = (r: { body: string | Buffer }) => JSON.parse(String(r.body)).reason
   it('distingue les pannes', async () => {
     const f = vi.fn()
     vi.stubGlobal('fetch', f)
@@ -98,6 +98,18 @@ describe('relais Météo-France', () => {
     expect(both.map((r) => r.body)).toEqual([real, real])
     await serve('11', good)
     expect(f).toHaveBeenCalledTimes(1)
+  })
+  it('relaie le PDF, séparément du XML', async () => {
+    const f = vi.fn(async (url: string) => new Response(url.endsWith('format=pdf') ? '%PDF-1.7 …' : real))
+    vi.stubGlobal('fetch', f)
+    expect(await serve('14.pdf', good)).toMatchObject({ status: 200, type: 'application/pdf' })
+    expect((await serve('14', good)).body).toBe(real)
+    expect(f.mock.calls.map(([url]) => url.split('?')[1])).toEqual(['id-massif=14&format=pdf', 'id-massif=14&format=xml'])
+    expect((await serve('14.exe', good)).status).toBe(400)
+  })
+  it('ne fait pas passer une page d’erreur pour un PDF', async () => {
+    vi.stubGlobal('fetch', async () => new Response('<html/>'))
+    expect((await serve('15.pdf', good)).status).toBe(502)
   })
   it('réessaie une fois après une panne passagère', async () => {
     const f = vi.fn(async () => new Response(real)).mockResolvedValueOnce(new Response('', { status: 502 }))

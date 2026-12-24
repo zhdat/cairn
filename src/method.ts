@@ -1,0 +1,76 @@
+import { riskBetween, type Bulletin } from './bra'
+import type { Sample } from './geo'
+import type { Exposure } from './terrain'
+
+/**
+ * Méthodes de réduction du risque de Werner Munter. Seuils MRD et MRE : ceux affichés par YETI (Camptocamp).
+ * Facteurs et règles de la MRP : G. Tsao, « Avalanches : gérer le risque », Le Crampon n° 345, GUMS, 2009.
+ */
+export type Method = 'mrd' | 'mre' | 'mrp'
+export type Group = 'none' | 'big' | 'small' | 'spaced'
+export type Settings = {
+  method: Method
+  /** Niveau choisi à la main ; null = celui du bulletin. */
+  level: number | null
+  group: Group
+  /** Neige mouillée : l'orientation ne réduit plus le risque. */
+  wet: boolean
+  /** Quantité critique de neige fraîche atteinte : au moins niveau 3, et la rose du bulletin ne suffit plus. */
+  fresh: boolean
+}
+export const DEFAULTS: Settings = { method: 'mrd', level: null, group: 'none', wet: false, fresh: false }
+/**
+ * `slope` : la pente traversée dépasse la limite ; `above` : une pente dominante la dépasse ;
+ * `stop` : la méthode demande de renoncer à ce niveau ; `unknown` : niveau ou relief inconnu.
+ */
+export type Verdict = 'ok' | 'unknown' | 'above' | 'slope' | 'stop'
+const ORDER: Verdict[] = ['ok', 'unknown', 'above', 'slope', 'stop']
+export const worst = (v: Verdict[]) => v.reduce((a, b) => (ORDER.indexOf(b) > ORDER.indexOf(a) ? b : a), 'ok')
+
+/** Pente (degrés) à ne pas atteindre, par niveau de risque. À partir de 3, les pentes dominantes comptent. */
+export const LIMITS = { mrd: [0, 40, 35, 30, 30, 30], mre: [0, Infinity, 40, 35, 30, 30] }
+/** Niveau à partir duquel la méthode demande de renoncer. */
+export const STOP = { mrd: 4, mre: 5, mrp: 5 }
+const DOMINANT = 3
+const GROUP = { none: 1, big: 2, small: 2, spaced: 3 }
+
+/** Une pente de cette raideur et de cette orientation (secteur) sort-elle des limites ? */
+export function exceeds(slope: number, sector: number, level: number, rose: number[], s: Settings): boolean {
+  if (slope < 30) return false
+  // Sans orientation précisée, toutes sont considérées comme signalées.
+  const flagged = !rose.length || rose.includes(sector)
+  if (s.method === 'mrd') return slope >= LIMITS.mrd[level]
+  if (s.method === 'mre') return slope >= LIMITS.mre[flagged ? level : Math.max(1, level - 1)]
+
+  if (level >= 4) return true
+  const steepness = slope < 35 ? 4 : slope < 40 ? 2 : 1
+  const north = sector === 7 || sector <= 1
+  const aspect = s.wet ? 1 : !flagged && !s.fresh ? 4 : north ? 1 : sector === 2 ? 2 : 3
+  if (level === 3) {
+    // Un facteur de chaque classe est exigé ; sans facteur d'orientation, moins de 35° et distances de délestage.
+    if (steepness === 1 || s.group === 'none') return true
+    if (aspect === 1 && (steepness < 4 || s.group === 'small')) return true
+  }
+  return 2 ** level / (steepness * aspect * GROUP[s.group]) > 1
+}
+
+export function judge(z: number | null, e: Exposure, b: Bulletin | undefined, s: Settings): Verdict {
+  const between = (high: number | null) => {
+    const level = s.level ?? (b ? riskBetween(b, z, high) : null)
+    return level !== null && s.method === 'mrp' && s.fresh ? Math.max(3, level) : level
+  }
+  const here = between(z)
+  if (here === null) return 'unknown'
+  if (here >= STOP[s.method]) return 'stop'
+  if (e.slope === null) return 'unknown'
+  const rose = b?.rose ?? []
+  if (e.own.some((slope, i) => exceeds(slope, i, here, rose, s))) return 'slope'
+  // Une avalanche venue d'au-dessus part plus haut que la trace, où le niveau peut être plus élevé.
+  const over = e.above ? between(z === null ? null : Math.max(z, e.top ?? z))! : 0
+  if (over >= DOMINANT && e.over.some((slope, i) => exceeds(slope, i, over, rose, s))) return 'above'
+  return e.partial ? 'unknown' : 'ok'
+}
+
+export const judgeAll = (
+  samples: Sample[], exposures: Exposure[], massifs: (number | null)[] | null, bulletins: Map<number, Bulletin>, s: Settings,
+): Verdict[] => samples.map((p, i) => judge(p.ele, exposures[i], bulletins.get(massifs?.[i] ?? -1), s))

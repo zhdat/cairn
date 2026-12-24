@@ -88,10 +88,10 @@ function main(count: number[]): number[] {
 }
 
 /** Longueur cumulée (m) des points qui vérifient `test`. */
-export function lengthWhere(samples: Sample[], exposures: Exposure[], test: (e: Exposure) => boolean): number {
+export function lengthWhere(samples: Sample[], exposures: Exposure[], test: (e: Exposure, i: number) => boolean): number {
   let total = 0
   exposures.forEach((e, i) => {
-    if (!test(e)) return
+    if (!test(e, i)) return
     const prev = samples[Math.max(0, i - 1)].d
     const next = samples[Math.min(samples.length - 1, i + 1)].d
     total += (next - prev) / 2

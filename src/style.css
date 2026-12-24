@@ -79,10 +79,13 @@ button:disabled { opacity: 0.35; cursor: default; }
 .layers > div { position: absolute; top: 0; right: 38px; width: 230px; padding: 12px; border-radius: 12px; }
 .layers label { display: flex; align-items: center; gap: 10px; margin: 12px 0 8px; }
 .layers input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.layers input[type='checkbox'] { flex: none; width: 17px; height: 17px; }
+.layers .witness { color: #c026c0; }
+.layers .photo { color: #d97706; }
 .layers p { font-size: 13px; color: var(--muted); }
 .switch { display: flex; padding: 3px; border-radius: 10px; background: var(--soft); }
 .switch button { flex: 1; height: 32px; border-radius: 8px; }
-.switch [aria-pressed='true'] { background: var(--surface); box-shadow: 0 1px 3px rgb(16 36 56 / 0.2); font-weight: 600; }
+.switch [aria-pressed='true'], .switch [aria-checked='true'] { background: var(--surface); box-shadow: 0 1px 3px rgb(16 36 56 / 0.2); font-weight: 600; }
 
 .legend { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 10px); z-index: 2; display: flex; gap: 10px; padding: 5px 11px; border-radius: 9px; font-size: 13px; }
 .legend i { display: inline-block; width: 14px; height: 10px; margin-right: 5px; border-radius: 3px; }
@@ -153,6 +156,19 @@ dd { font: 600 23px/1.2 'IBM Plex Sans Condensed', sans-serif; white-space: nowr
 .rose .on { fill: var(--text); }
 .rose text { font-size: 9px; font-weight: 600; text-anchor: middle; fill: var(--muted); }
 
+.pdf { justify-self: start; text-decoration: underline; text-underline-offset: 2px; font-weight: 500; }
+
+.method { display: grid; gap: 10px; }
+.method .switch { background: var(--surface); }
+.method .switch [aria-checked='true'] { background: var(--accent); color: #fff; }
+.method .switch button { font-size: 13px; font-weight: 400; }
+.method label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.method label.check { justify-content: start; }
+.method select { min-width: 0; max-width: 240px; }
+.method input { flex: none; width: 17px; height: 17px; accent-color: var(--accent); }
+.verdict { display: grid; gap: 8px; }
+.verdict .over { padding: 8px 12px; border-radius: 10px; background: #c4002f; color: #fff; }
+
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tiles strong { display: block; font: 600 22px/1.2 'IBM Plex Sans Condensed', sans-serif; }
 .tiles span { font-size: 13px; color: var(--muted); }
@@ -166,6 +182,7 @@ dd { font: 600 23px/1.2 'IBM Plex Sans Condensed', sans-serif; white-space: nowr
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .tags em { padding: 1px 7px; border-radius: 6px; background: var(--soft); font-size: 12.5px; font-style: normal; font-weight: 500; }
 .vigilance li button:hover em { background: var(--surface); }
+.tags em.over, .vigilance li button:hover em.over { background: #c4002f; color: #fff; }
 .tags .unknown { background: var(--alert-soft); }
 
 table { width: 100%; margin: 10px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -195,6 +212,11 @@ tbody th { font-weight: 600; }
 .maplibregl-popup-content { padding: 4px; border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); font: inherit; }
 .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--surface); }
 .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--surface); }
+.legend .halo { background: #c4002f; opacity: 0.6; }
+.routes-menu { display: grid; max-height: 260px; overflow-y: auto; font: 14px 'IBM Plex Sans', sans-serif; color: var(--text); }
+.routes-menu p { padding: 6px 10px; color: var(--muted); }
+.routes-menu button { padding: 8px 10px; border-radius: 7px; text-align: left; }
+.routes-menu button:hover { background: var(--soft); }
 .point-menu { display: flex; }
 .point-menu button { height: 36px; padding: 0 12px; border-radius: 7px; font: 500 14px 'IBM Plex Sans', sans-serif; color: var(--text); white-space: nowrap; }
 .point-menu button:hover { background: var(--soft); }

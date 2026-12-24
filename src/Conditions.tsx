@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchBulletin, locate, type Answer } from './bra'
 import { analyse, type Exposure } from './terrain'
 import { weather, type Place, type Weather } from './weather'
@@ -52,9 +52,13 @@ export function useAvalanche(line: { lon: number; lat: number }[], active: boole
   const key = where.state === 'ok' ? JSON.stringify([massifs, round, Math.floor(Date.now() / 1800_000)]) : null
   const [answers] = useAsync(key, on && key !== null, (signal) => Promise.all(massifs.map((m) => fetchBulletin(m, signal))))
   const retry = () => (where.state === 'error' ? retryWhere() : setRound(round + 1))
-  if (where.state !== 'ok') return [where, retry]
-  if (answers.state !== 'ok') return [answers, retry]
-  return [{ state: 'ok', value: { each: where.value.each, answers: answers.value } }, retry]
+  // Même objet tant que rien ne change : les calculs qui en dépendent ne doivent pas repartir à chaque rendu.
+  const state = where.state === 'ok' ? answers.state : where.state
+  const value = useMemo<Async<Avalanche>>(() => {
+    if (where.state !== 'ok') return where
+    return answers.state === 'ok' ? { state: 'ok', value: { each: where.value.each, answers: answers.value } } : answers
+  }, [where.state === 'ok' && where.value, answers.state === 'ok' && answers.value, state])
+  return [value, retry]
 }
 
 export type Outing = { day: number; hour: number }

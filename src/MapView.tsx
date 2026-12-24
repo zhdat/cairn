@@ -4,6 +4,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef } from 'react'
 import type { LonLat } from './geo'
 import { tiles } from './ign'
+import { KNOWN } from './known'
 import type { Leg } from './route'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -11,6 +12,7 @@ maplibregl.setWorkerUrl(workerUrl)
 export type Base = 'plan' | 'photo'
 /** Portion à surveiller : `level` 0 = sous une pente raide, 1 à 4 = classe de pente IGN. */
 export type Risk = { level: number; line: LonLat[] }
+export type Choice = { at: LonLat; names: string[] }
 type Props = {
   /** Points modifiables, tels qu'affichés. */
   points: LonLat[]
@@ -26,6 +28,16 @@ type Props = {
   /** Largeur et hauteur (px) masquées par les panneaux. */
   inset: { left: number; bottom: number }
   risk: Risk[]
+  /** Portions hors des limites de la méthode de réduction. */
+  over: LonLat[][]
+  /** Itinéraires connus et avalanches passées. */
+  known: boolean
+  past: boolean
+  /** Itinéraires trouvés à l'endroit touché. */
+  choice: Choice | null
+  onLook(at: LonLat, radius: number): void
+  onChoose(name: string, at: LonLat): void
+  onLayerError(): void
   onAdd(p: LonLat): void
   onInsert(index: number, p: LonLat): void
   onMove(index: number, p: LonLat): void
@@ -38,6 +50,9 @@ type Props = {
 
 const ATTRIBUTION = '© <a href="https://geoservices.ign.fr">IGN</a> Géoplateforme'
 const VIEW = 'cairn.view'
+const CLPA =
+  'https://mapsref.brgm.fr/wxs/georisques/risques?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&CRS=EPSG:3857' +
+  '&LAYERS=CLPA_limite_enquete,CLPA_interpretation,CLPA_temoignage&FORMAT=image/png&TRANSPARENT=true&WIDTH=512&HEIGHT=512&BBOX={bbox-epsg-3857}'
 const LINES = ['line', 'line-unsure']
 
 const trackData = (points: LonLat[], legs: Leg[], selected: number | null): GeoJSON.FeatureCollection => ({
@@ -105,6 +120,18 @@ export function MapView(props: Props) {
           plan: raster('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 19),
           photo: raster('ORTHOIMAGERY.ORTHOPHOTOS', 19, 'image/jpeg'),
           slopes: raster('GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN', 16),
+          known: {
+            ...raster(KNOWN, 16),
+            minzoom: 6,
+            attribution: 'Itinéraires d’hiver © <a href="https://www.petzl.com/fondation/s/?language=fr">Fondation Petzl</a>, IGN',
+          },
+          past: {
+            type: 'raster',
+            tiles: [CLPA],
+            tileSize: 512,
+            attribution: 'CLPA © <a href="https://www.avalanches.fr">INRAE</a>, <a href="https://www.georisques.gouv.fr">Géorisques</a>',
+          },
+          over: { type: 'geojson', data: riskData([]) },
           track: { type: 'geojson', data: trackData([], [], null), attribution: 'Itinéraires © OpenStreetMap' },
           risk: { type: 'geojson', data: riskData([]) },
           cursor: { type: 'geojson', data: trackData([], [], null) },
@@ -113,6 +140,15 @@ export function MapView(props: Props) {
           { id: 'plan', type: 'raster', source: 'plan' },
           { id: 'photo', type: 'raster', source: 'photo', layout: { visibility: 'none' } },
           { id: 'slopes', type: 'raster', source: 'slopes' },
+          { id: 'past', type: 'raster', source: 'past', minzoom: 10, layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.75 } },
+          { id: 'known', type: 'raster', source: 'known', layout: { visibility: 'none' } },
+          {
+            id: 'over',
+            type: 'line',
+            source: 'over',
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: { 'line-color': '#c4002f', 'line-width': 18, 'line-opacity': 0.6 },
+          },
           {
             id: 'casing',
             type: 'line',
@@ -286,8 +322,9 @@ export function MapView(props: Props) {
       }
       if (v) return p.onSelect(v.i === p.selected ? null : v.i)
       const l = hit(e.point, LINES, margin)
-      if (l) p.onInsert(l.leg + 1, at)
-      else p.onSelect(null)
+      if (l) return p.onInsert(l.leg + 1, at)
+      p.onSelect(null)
+      if (p.known) p.onLook(at, Math.abs(map.unproject([e.point.x, e.point.y - 2 * margin]).lat - at[1]))
     })
     map.doubleClickZoom.disable()
 
@@ -303,7 +340,9 @@ export function MapView(props: Props) {
     map.on('sourcedataloading', pending)
     map.on('idle', pending)
     map.on('error', (e) => {
-      if ((e as unknown as { sourceId?: string }).sourceId === 'slopes') latest.current.onSlopeError()
+      const { sourceId } = e as unknown as { sourceId?: string }
+      if (sourceId === 'slopes') latest.current.onSlopeError()
+      else if (sourceId === 'known' || sourceId === 'past') latest.current.onLayerError()
       else console.error(e.error)
     })
     return () => {
@@ -313,7 +352,7 @@ export function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, base, slopes, cursor, target, risk } = props
+  const { points, legs, selected, drawing, base, slopes, cursor, target, risk, over, known, past, choice } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -378,6 +417,41 @@ export function MapView(props: Props) {
     () => whenReady((m) => (m.getSource('risk') as maplibregl.GeoJSONSource).setData(riskData(risk))),
     [risk],
   )
+  useEffect(
+    () =>
+      whenReady((m) => {
+        m.setLayoutProperty('known', 'visibility', known ? 'visible' : 'none')
+        m.setLayoutProperty('past', 'visibility', past ? 'visible' : 'none')
+      }),
+    [known, past],
+  )
+  useEffect(
+    () =>
+      whenReady((m) =>
+        (m.getSource('over') as maplibregl.GeoJSONSource).setData(riskData(over.map((line) => ({ level: 0, line })))),
+      ),
+    [over],
+  )
+  // Itinéraires connus à l'endroit touché
+  useEffect(() => {
+    if (!choice) return
+    const box = document.createElement('div')
+    box.className = 'routes-menu'
+    const title = document.createElement('p')
+    title.textContent = choice.names.length ? 'Charger un itinéraire' : 'Aucun itinéraire connu ici'
+    box.append(title)
+    for (const name of choice.names) {
+      const b = document.createElement('button')
+      b.textContent = name
+      b.onclick = () => latest.current.onChoose(name, choice.at)
+      box.append(b)
+    }
+    const popup = new maplibregl.Popup({ closeButton: false, maxWidth: '280px', focusAfterOpen: false })
+      .setLngLat(choice.at)
+      .setDOMContent(box)
+      .addTo(mapRef.current!)
+    return () => void popup.remove()
+  }, [choice])
   useEffect(
     () =>
       whenReady((m) =>

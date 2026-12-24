@@ -3,6 +3,7 @@ import { covers, LEVELS, type Bulletin, type Rating, type Reason } from './bra'
 import { startIndex, type Async, type Avalanche, type Outing } from './Conditions'
 import type { Sample } from './geo'
 import { lengthWhere, slopeClass, type Passage } from './hazard'
+import { LIMITS, STOP, worst, type Group, type Method, type Settings, type Verdict } from './method'
 import { km, metres } from './Profile'
 import { SECTORS, sector, STEEP, TooLong, type Exposure } from './terrain'
 import { sky, TRANSPORT, type Loading, type Place, type Weather } from './weather'
@@ -13,6 +14,8 @@ export type Analysis = {
   exposures: Exposure[]
   passages: Passage[]
   ratings: Rating[] | null
+  /** Verdict de la méthode de réduction en chaque point ; null tant que le bulletin charge. */
+  verdicts: Verdict[] | null
 }
 export type Totals = { steep: number; above: number }
 export const totals = (a: Analysis): Totals => ({
@@ -96,7 +99,7 @@ const Level = ({ level, later }: { level: number; later: number | null }) => (
   </span>
 )
 
-function BulletinCard({ name, bulletin: b, start }: { name: string; bulletin: Bulletin; start: string }) {
+function BulletinCard({ id, name, bulletin: b, start }: { id: number; name: string; bulletin: Bulletin; start: string }) {
   const cover = covers(b, start)
   const max = b.risks && Math.max(...b.risks.flatMap((r) => [r.level, r.later ?? 0]))
   const bands = b.risks && b.altitude !== null ? [b.risks[1], b.risks[0]] : b.risks
@@ -130,6 +133,9 @@ function BulletinCard({ name, bulletin: b, start }: { name: string; bulletin: Bu
           {cover === 'too-late' && b.next.day === start.slice(0, 10) && b.next.level && ` Tendance : risque maximal ${b.next.level}/5.`}
         </p>
       )}
+      <a className="pdf" href={`/api/bra/${id}.pdf`} target="_blank" rel="noreferrer">
+        Bulletin complet (PDF)
+      </a>
       <details>
         <summary>Lire le bulletin</summary>
         <p className="text">{b.summary}</p>
@@ -170,7 +176,7 @@ function Bulletins({ avalanche: a, start, retry }: { avalanche: Async<Avalanche>
       )}
       {answers.map((x) =>
         'bulletin' in x ? (
-          <BulletinCard key={x.id} name={x.name} bulletin={x.bulletin} start={start} />
+          <BulletinCard key={x.id} id={x.id} name={x.name} bulletin={x.bulletin} start={start} />
         ) : (
           <p key={x.id} className="problem">
             <b>{x.name} : pas de bulletin avalanche</b> ({REASONS[x.reason]}).{' '}
@@ -221,6 +227,120 @@ function Change({ now, before }: { now: number; before: number | undefined }) {
   )
 }
 
+const METHODS: Record<Method, [string, string]> = {
+  mrd: ['MRD', 'Débutant'],
+  mre: ['MRE', 'Élémentaire'],
+  mrp: ['MRP', 'Expert'],
+}
+const GROUPS: Record<Group, string> = {
+  none: 'Seul ou non précisé',
+  small: '2 à 4 personnes, sans distances',
+  spaced: '2 à 4 personnes, avec distances',
+  big: '5 personnes ou plus, avec distances',
+}
+
+/** Règle appliquée à un niveau donné, en une phrase. */
+function rule(m: Method, level: number): string {
+  if (level >= STOP[m]) return `Risque ${level} : la ${METHODS[m][0]} demande de renoncer.`
+  if (m === 'mrp') return level === 4 ? 'Risque 4 : moins de 30°, pentes dominantes comprises.' : ''
+  const limit = LIMITS[m][level]
+  const where = m === 'mre' ? ' dans les orientations signalées' : ''
+  return limit === Infinity
+    ? `Risque ${level} : pas de limite de pente, prudence quand même.`
+    : `Risque ${level} : moins de ${limit}°${where}${level >= 3 ? ', pentes dominantes comprises' : ''}.`
+}
+
+function Reduction({ settings: s, onChange, analysis: a, levels }: {
+  settings: Settings
+  onChange(s: Settings): void
+  analysis: Analysis
+  /** Niveaux en vigueur sur la trace, du plus bas au plus haut. */
+  levels: number[]
+}) {
+  const name = METHODS[s.method][0]
+  const long = (...v: Verdict[]) => (a.verdicts ? lengthWhere(a.samples, a.exposures, (_, i) => v.includes(a.verdicts![i])) : 0)
+  const [slope, above, stop, unknown] = [long('slope'), long('above'), long('stop'), long('unknown')]
+  const has = (v: Verdict) => a.verdicts?.includes(v)
+  return (
+    <section className="card method">
+      <h3>Méthode de réduction du risque</h3>
+      <div className="switch" role="radiogroup" aria-label="Méthode de réduction du risque">
+        {(Object.keys(METHODS) as Method[]).map((m) => (
+          <button key={m} role="radio" aria-checked={s.method === m} onClick={() => onChange({ ...s, method: m })}>
+            <b>{METHODS[m][0]}</b> {METHODS[m][1]}
+          </button>
+        ))}
+      </div>
+      <label>
+        Niveau de risque
+        <select value={s.level ?? ''} onChange={(e) => onChange({ ...s, level: Number(e.target.value) || null })}>
+          <option value="">Celui du bulletin</option>
+          {[1, 2, 3, 4, 5].map((n) => (
+            <option key={n} value={n}>
+              Forcer {n}, {LEVELS[n]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {s.method === 'mrp' && (
+        <>
+          <label>
+            Groupe
+            <select value={s.group} onChange={(e) => onChange({ ...s, group: e.target.value as Group })}>
+              {(Object.keys(GROUPS) as Group[]).map((g) => (
+                <option key={g} value={g}>
+                  {GROUPS[g]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={s.wet} onChange={(e) => onChange({ ...s, wet: e.target.checked })} />
+            Neige mouillée
+          </label>
+          <label className="check" title="Environ 10 à 20 cm en 3 jours par vent fort ou grand froid, 20 à 30 cm en conditions moyennes, 30 à 60 cm par temps doux et calme">
+            <input type="checkbox" checked={s.fresh} onChange={(e) => onChange({ ...s, fresh: e.target.checked })} />
+            Beaucoup de neige fraîche (3 derniers jours)
+          </label>
+          <p className="caveat">
+            Distances : 10 m au moins à la montée, davantage à la descente. Le passage fréquent de skieurs n'est pas pris en compte.
+          </p>
+        </>
+      )}
+      {levels.map((l) => rule(s.method, l)).filter(Boolean).map((r) => <p key={r}>{r}</p>)}
+      <div className="verdict" role="status">
+        {!a.verdicts ? (
+          <p className="wait">En attente du bulletin…</p>
+        ) : (
+          <>
+            {has('stop') && (
+              <p className="over">
+                <b>Renoncer.</b> {km(stop)} km sont à un niveau de risque où la {name} ne permet pas de sortir.
+              </p>
+            )}
+            {(has('slope') || has('above')) && (
+              <p className="over">
+                <b>{km(slope + above)} km hors des limites de la {name}</b>
+                {has('slope') && ` · ${km(slope)} km dans une pente trop raide`}
+                {has('above') && ` · ${km(above)} km sous une pente dominante`}
+              </p>
+            )}
+            {has('unknown') && (
+              <p className="problem">
+                Non évalué sur {km(unknown)} km : niveau de risque ou relief inconnu.
+                {s.level === null && ' Tu peux choisir un niveau à la main.'}
+              </p>
+            )}
+            {a.verdicts.every((v) => v === 'ok') && (
+              <p>Aucun point hors des limites de la {name}, ce qui ne veut pas dire que l'itinéraire est sûr.</p>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
 const VERBS = { steep: 'Pente traversée', above: 'Pente raide au-dessus' }
 
 export function Vigilance(props: {
@@ -235,6 +355,9 @@ export function Vigilance(props: {
   avalanche: Async<Avalanche>
   uncovered: boolean
   start: string
+  settings: Settings
+  onSettings(s: Settings): void
+  levels: number[]
   onRetry(): void
   onRetryWeather(): void
   onRetryAvalanche(): void
@@ -261,6 +384,7 @@ export function Vigilance(props: {
       ) : (
         <div className={stale ? 'stale' : ''} aria-busy={stale}>
           {stale && <p className="wait">Trace modifiée, nouvelle analyse en cours…</p>}
+          <Reduction settings={props.settings} onChange={props.onSettings} analysis={a} levels={props.levels} />
           <div className="tiles">
             <div className="card">
               <strong>{km(sum.steep)} km</strong>
@@ -281,7 +405,7 @@ export function Vigilance(props: {
           {a.passages.length > 0 ? (
             <ol>
               {a.passages.map((p, i) => (
-                <PassageItem key={p.from} passage={p} analysis={a} rating={a.ratings?.[i]} uncovered={props.uncovered} onPick={() => props.onPick(p, a)} />
+                <PassageItem key={p.from} passage={p} analysis={a} rating={a.ratings?.[i]} method={METHODS[props.settings.method][0]} uncovered={props.uncovered} onPick={() => props.onPick(p, a)} />
               ))}
             </ol>
           ) : (
@@ -297,13 +421,15 @@ export function Vigilance(props: {
   )
 }
 
-function PassageItem({ passage: p, analysis: a, rating: r, uncovered, onPick }: {
+function PassageItem({ passage: p, analysis: a, rating: r, method, uncovered, onPick }: {
   passage: Passage
   analysis: Analysis
   rating: Rating | undefined
+  method: string
   uncovered: boolean
   onPick(): void
 }) {
+  const verdict = a.verdicts && worst(a.verdicts.slice(p.from, p.to + 1))
   return (
     <li>
       <button onClick={onPick} title="Voir sur la carte et ajuster la trace">
@@ -319,6 +445,9 @@ function PassageItem({ passage: p, analysis: a, rating: r, uncovered, onPick }: 
             {p.low !== null && ` · ${metres(p.low)}–${metres(p.high!)} m`}
           </small>
           <span className="tags">
+            {verdict === 'stop' && <em className="over">{method} : renoncer</em>}
+            {verdict === 'slope' && <em className="over">Hors {method} : pente trop raide</em>}
+            {verdict === 'above' && <em className="over">Hors {method} : pente dominante</em>}
             {p.kind === 'steep' && p.above && <em>Dominé par une pente raide</em>}
             {(p.wind || p.windAbove) && <em>Sous le vent</em>}
             {r && r.level !== null && (

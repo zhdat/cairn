@@ -5,12 +5,14 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { startIndex, startTime, useAvalanche, useExposures, useSticky, useWeather, type Outing } from './Conditions'
 import { OutingPicker, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
-import { covers, rate } from './bra'
+import { covers, rate, riskBetween } from './bra'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
 import { passages, slopeClass } from './hazard'
 import { elevations, searchPlaces, type Place } from './ign'
-import { MapView, type Base, type Risk } from './MapView'
+import { loadRoute, routesNear } from './known'
+import { MapView, type Base, type Choice, type Risk } from './MapView'
+import { DEFAULTS, judgeAll, type Settings } from './method'
 import { km, metres, Profile } from './Profile'
 import {
   add, convert, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
@@ -29,6 +31,7 @@ const SLOPES = [
 ]
 const ICONS: Record<Sport, LucideIcon> = { ski: MountainSnow, hike: Mountain, trail: TreePine, run: Footprints, bike: Bike }
 const WIDTH = 'cairn.panel'
+const METHOD = 'cairn.method'
 
 /** Hauteur (px) du bandeau de profil sur ordinateur. */
 const STRIP = 172
@@ -57,6 +60,17 @@ function saved(): { name: string; plan: Plan; sport: Sport; follow: boolean } {
     // Aucune trace enregistrée.
   }
   return { name: '', plan: EMPTY, sport: 'ski', follow: false }
+}
+
+function savedMethod(): Settings {
+  try {
+    const { method, group } = JSON.parse(localStorage.getItem(METHOD) ?? '')
+    // Le niveau forcé et l'état de la neige ne valent que pour une sortie : ils ne sont pas repris.
+    if (['mrd', 'mre', 'mrp'].includes(method)) return { ...DEFAULTS, method, group: group ?? DEFAULTS.group }
+  } catch {
+    // Premier usage.
+  }
+  return DEFAULTS
 }
 
 export function App() {
@@ -91,6 +105,11 @@ export function App() {
   const [width, setWidth] = useState(() => Number(localStorage.getItem(WIDTH)) || 400)
   useEffect(() => localStorage.setItem(WIDTH, String(width)), [width])
   const [outing, setOuting] = useState(nextOuting)
+  const [settings, setSettings] = useState(savedMethod)
+  useEffect(() => localStorage.setItem(METHOD, JSON.stringify(settings)), [settings])
+  const [known, setKnown] = useState(false)
+  const [past, setPast] = useState(false)
+  const [choice, setChoice] = useState<Choice | null>(null)
 
   useEffect(() => {
     try {
@@ -197,19 +216,34 @@ export function App() {
   )
   const [avalanche, retryAvalanche] = useAvalanche(line, tab === 'hazard')
   const start = startTime(outing)
+  // Un bulletin qui ne couvre pas la sortie n'est appliqué nulle part.
+  const bulletins = useMemo(() => {
+    const answers = avalanche.state === 'ok' ? avalanche.value.answers : []
+    return new Map(answers.flatMap((a) => ('bulletin' in a && covers(a.bulletin, start) === 'yes' ? [[a.id, a.bulletin]] : [])))
+  }, [avalanche, start])
   const ratings = useMemo(() => {
     if (avalanche.state !== 'ok' || exposures.state !== 'ok') return null
-    const { each, answers } = avalanche.value
-    // Un bulletin qui ne couvre pas la sortie n'est appliqué à aucun passage.
-    const valid = new Map(
-      answers.flatMap((a) => ('bulletin' in a && covers(a.bulletin, start) === 'yes' ? [[a.id, a.bulletin]] : [])),
-    )
-    return found.map((p) => rate(p, samples, exposures.value, each, valid))
-  }, [avalanche, exposures, found, samples, start])
+    return found.map((p) => rate(p, samples, exposures.value, avalanche.value.each, bulletins))
+  }, [avalanche, exposures, found, samples, bulletins])
+  const verdicts = useMemo(() => {
+    // Les altitudes décident de la tranche du bulletin : on les attend. En cas d'échec, le niveau le plus haut s'applique.
+    if (exposures.state !== 'ok' || !settled) return null
+    if (settings.level === null && avalanche.state !== 'ok' && avalanche.state !== 'error') return null
+    return judgeAll(samples, exposures.value, avalanche.state === 'ok' ? avalanche.value.each : null, bulletins, settings)
+  }, [avalanche, exposures, samples, settled, bulletins, settings])
+  const levels = useMemo(() => {
+    if (settings.level !== null) return [settings.level]
+    if (avalanche.state !== 'ok') return []
+    const all = samples.map((p, i) => {
+      const b = bulletins.get(avalanche.value.each[i] ?? -1)
+      return b ? riskBetween(b, p.ele, p.ele) : null
+    })
+    return [...new Set(all)].filter((l) => l !== null).sort()
+  }, [avalanche, bulletins, samples, settings.level])
   // La dernière analyse reste lisible, marquée comme périmée, pendant qu'on ajuste la trace.
   const fresh = useMemo<Analysis | null>(
-    () => (exposures.state === 'ok' ? { line, samples, exposures: exposures.value, passages: found, ratings } : null),
-    [exposures, line, samples, found, ratings],
+    () => (exposures.state === 'ok' ? { line, samples, exposures: exposures.value, passages: found, ratings, verdicts } : null),
+    [exposures, line, samples, found, ratings, verdicts],
   )
   const [kept, setKept] = useState<{ now: Analysis; before: Totals | null } | null>(null)
   useEffect(() => {
@@ -235,6 +269,58 @@ export function App() {
     }
     return out.filter((r) => r.line.length > 1)
   }, [exposures, found, line, sport])
+
+  const over = useMemo(() => {
+    if (!verdicts || !SPORTS[sport].snow) return []
+    const runs: LonLat[][] = []
+    let run: LonLat[] | null = null
+    verdicts.forEach((v, i) => {
+      if (v !== 'slope' && v !== 'above' && v !== 'stop') run = null
+      else {
+        const at: LonLat = [line[i].lon, line[i].lat]
+        if (run) run.push(at)
+        else runs.push((run = [at]))
+      }
+    })
+    // Un point isolé reste visible : la ligne est prolongée jusqu'au suivant.
+    return runs.map((r) => (r.length > 1 ? r : [r[0], r[0]]))
+  }, [verdicts, line, sport])
+
+  // Itinéraires connus : seule la dernière demande compte.
+  const lookup = useRef(0)
+  const look = async (at: LonLat, radius: number) => {
+    const n = ++lookup.current
+    setChoice(null)
+    try {
+      const names = await routesNear(at, radius)
+      if (n === lookup.current) setChoice({ at, names })
+    } catch (e) {
+      console.error(e)
+      if (n === lookup.current) setNotice("Les itinéraires connus n'ont pas pu être chargés. Réessaie.")
+    }
+  }
+  const choose = async (title: string, at: LonLat) => {
+    const n = ++lookup.current
+    setChoice(null)
+    setNotice(`Chargement de « ${title} »…`)
+    try {
+      const { points: found, tricky } = await loadRoute(title, at)
+      if (n !== lookup.current) return
+      const light = simplify(found)
+      commit(() => straight(light))
+      setName(title)
+      setKept(null)
+      setTarget({ points: light })
+      setNotice(
+        `« ${title} » chargé : montée seule, par la variante la plus courte.` +
+          (tricky ? ' Elle comporte un passage délicat (glissade dangereuse, crevasses, séracs…).' : '') +
+          (enough ? ' Ta trace précédente se retrouve avec Annuler.' : ''),
+      )
+    } catch (e) {
+      console.error(e)
+      if (n === lookup.current) setNotice(`« ${title} » n'a pas pu être chargé.`)
+    }
+  }
 
   const importFile = async (f: File) => {
     try {
@@ -430,6 +516,9 @@ export function App() {
             avalanche={shownAvalanche}
             uncovered={uncovered}
             start={start}
+            settings={settings}
+            onSettings={setSettings}
+            levels={levels}
             onRetry={retryExposures}
             onRetryWeather={retryForecast}
             onRetryAvalanche={retryAvalanche}
@@ -461,6 +550,13 @@ export function App() {
         target={target}
         inset={inset}
         risk={risk}
+        over={over}
+        known={known}
+        past={past}
+        choice={choice}
+        onLook={look}
+        onChoose={choose}
+        onLayerError={() => setNotice('Itinéraires connus ou avalanches passées : une partie de la carte ne se charge pas.')}
         onAdd={(p) => commit((all) => add(all, p, modeFor(sport, follow)))}
         onInsert={(i, p) => (commit((all) => insert(all, i, p)), setSelected(drawing ? null : i))}
         onMove={(i, p) => commit((all) => move(all, i, p))}
@@ -543,6 +639,30 @@ export function App() {
               />
             </label>
             <p>Sans couleur : moins de 30° ou pas de donnée. La carte des pentes ne dit rien de l'état de la neige.</p>
+            <label>
+              <input
+                type="checkbox"
+                checked={known}
+                onChange={(e) => {
+                  setKnown(e.target.checked)
+                  setChoice(null)
+                  // Sinon, toucher un itinéraire poserait un point.
+                  if (e.target.checked) setDrawing(false)
+                }}
+              />
+              Itinéraires d'hiver connus
+            </label>
+            {known && <p>Hors mode Tracer, touche un itinéraire pour le charger.</p>}
+            <label>
+              <input type="checkbox" checked={past} onChange={(e) => setPast(e.target.checked)} />
+              Avalanches passées (CLPA)
+            </label>
+            {past && (
+              <p>
+                Emprises connues, visibles en zoomant : <b className="witness">témoignages</b> et{' '}
+                <b className="photo">analyse de photos et du terrain</b>. Tout n'est pas recensé : une zone vide n'est pas une zone sûre.
+              </p>
+            )}
           </div>
         )}
       </section>
@@ -555,6 +675,12 @@ export function App() {
               {label}
             </span>
           ))}
+          {over.length > 0 && (
+            <span>
+              <i className="halo" />
+              Hors {settings.method.toUpperCase()}
+            </span>
+          )}
           <span role="status">
             {slopeLoading ? 'Chargement…' : slopeError ? (
               <button className="link" onClick={() => location.reload()}>

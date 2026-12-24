@@ -10,7 +10,8 @@ npm test
 npm run build
 ```
 
-Carte IGN, pentes, tracé libre, profil, import/export GPX, vigilance neige, bulletin avalanche et météo.
+Carte IGN, pentes, tracé libre, profil, import/export GPX, vigilance neige, bulletin avalanche (et son PDF),
+méthodes de réduction du risque, itinéraires d'hiver connus, avalanches passées et météo.
 
 Le bulletin avalanche demande une clé Météo-France (portail-api.meteofrance.fr, API « DonneesPubliquesBRA »), dans `.env` :
 `METEOFRANCE_API_KEY=...`. Choisir une durée longue à la génération. La clé reste côté serveur (`server/bra.ts`) :
@@ -30,6 +31,8 @@ La trace en cours est enregistrée dans le navigateur (`localStorage`), sans syn
 - `src/hazard.ts` : regroupement en passages à surveiller
 - `src/weather.ts` : météo Open-Meteo et versants sous le vent
 - `src/bra.ts` : lecture du bulletin, massif de chaque point, niveau par passage
+- `src/method.ts` : méthodes de réduction MRD, MRE et MRP, verdict en chaque point
+- `src/known.ts` : itinéraires d'hiver connus (Fondation Petzl, flux IGN), assemblage des morceaux
 - `src/massifs.json` : contours officiels 2026 (data.gouv.fr, « Archive des bulletins avalanches », Licence Ouverte 2.0)
 - `server/bra.ts` : relais vers l'API Météo-France, cache de 10 min (branché par `server/vite.ts` en développement)
 - `server/main.ts` : serveur de production, fichiers et relais
@@ -58,6 +61,30 @@ de ville comptent comme des chemins ; un point intermédiaire aide à passer par
 La trace se modifie à tout moment, même pendant l'analyse : glisser un point, ou tirer sur la ligne pour en créer un.
 « Tracer » ne sert qu'à prolonger la trace ; cliquer alors sur un point existant s'y relie (boucle). Les points
 superposés bougent ensemble. Au doigt, toucher d'abord le point, puis le glisser.
+
+## Méthodes de réduction du risque
+
+Chaque point de la trace est jugé avec le niveau du bulletin à son altitude (ou un niveau forcé à la main) :
+
+| Risque | MRD (débutant) | MRE (élémentaire) |
+| --- | --- | --- |
+| 1 | moins de 40° | pas de limite |
+| 2 | moins de 35° | moins de 40° |
+| 3 | moins de 30°, pentes dominantes comprises | moins de 35°, pentes dominantes comprises |
+| 4 | renoncer | moins de 30°, pentes dominantes comprises |
+| 5 | renoncer | renoncer |
+
+Les seuils sont ceux affichés par YETI (Camptocamp). En MRE, une orientation absente de la rose du bulletin compte pour
+un degré de moins. La MRP (expert) divise le potentiel de danger (2, 4, 8, 16) par les facteurs de pente, d'orientation
+et de groupe, avec un résultat à garder sous 1 ; règles reprises de G. Tsao, Le Crampon n° 345, GUMS, 2009.
+Au risque 3, elle exige un facteur de chaque classe : sans groupe précisé, toute pente de 30° ou plus est hors limites.
+Une pente dominante est jugée au niveau de risque le plus élevé entre la trace et son sommet.
+
+## Itinéraires connus et avalanches passées
+
+Bouton « Calques ». Les itinéraires viennent de la couche IGN `TRACES.RANDO.HIVERNALE` (Fondation Petzl), livrés en
+morceaux avec leurs variantes : on charge le chemin le plus court entre l'extrémité la plus basse et la plus haute.
+Les avalanches passées sont les couches CLPA (INRAE) du service WMS de Géorisques : emprises connues, pas d'accidents récents.
 
 ## Critères de vigilance
 

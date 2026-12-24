@@ -23,6 +23,28 @@ export type Passage = {
 /** Classe de pente de la carte IGN : 0 = moins de 30°, puis 30, 35, 40, 45 et plus. */
 export const slopeClass = (s: number | null) => (s === null || s < STEEP ? 0 : s < 35 ? 1 : s < 40 ? 2 : s < 45 ? 3 : 4)
 
+/**
+ * Classes de pente à dessiner : une portion de moins de `min` mètres rejoint sa voisine la plus raide, et prend la classe
+ * la plus élevée des deux. La trace reste lisible, sans jamais paraître moins raide qu'elle ne l'est.
+ */
+export function smoothClasses(classes: number[], d: number[], min = 80): number[] {
+  const runs: { from: number; to: number; level: number }[] = []
+  classes.forEach((level, i) => {
+    const last = runs.at(-1)
+    if (last?.level === level) last.to = i
+    else runs.push({ from: i, to: i, level })
+  })
+  const size = (r: { from: number; to: number }) => d[Math.min(r.to + 1, d.length - 1)] - d[r.from]
+  while (runs.length > 1) {
+    const i = runs.reduce((a, r, k) => (size(r) < size(runs[a]) ? k : a), 0)
+    if (size(runs[i]) >= min) break
+    const j = i === 0 ? 1 : i === runs.length - 1 || runs[i - 1].level >= runs[i + 1].level ? i - 1 : i + 1
+    const [a, b] = [runs[Math.min(i, j)], runs[Math.max(i, j)]]
+    runs.splice(Math.min(i, j), 2, { from: a.from, to: b.to, level: Math.max(a.level, b.level) })
+  }
+  return runs.flatMap((r) => Array<number>(r.to - r.from + 1).fill(r.level))
+}
+
 const kindOf = (e: Exposure): Kind => ((e.slope ?? 0) >= STEEP ? 'steep' : e.above ? 'above' : 'none')
 const RANK = { none: 0, above: 1, steep: 2 }
 

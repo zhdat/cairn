@@ -2,7 +2,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
+import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
+import { zones } from './clpa.ts'
 
 const DIST = join(import.meta.dirname, '../dist')
 const TYPES: Record<string, string> = {
@@ -22,14 +24,23 @@ const files = new Map(
 )
 files.set('/', files.get('/index.html')!)
 
+// Le flux ne garde que 20 avalanches : il faut le relever même quand personne ne visite le site.
+const DATA = process.env.DATA_DIR ?? 'data'
+const avalanches = history(join(DATA, 'avalanches.json'))
+void avalanches()
+setInterval(() => void avalanches(), 61 * 60_000).unref()
+
+const clpa = zones(join(DATA, 'clpa'))
+
 const server = createServer(async (req, res) => {
   const path = (req.url ?? '/').split('?')[0]
-  const send = (status: number, type: string, body: string | Buffer, cache = 'no-store') =>
+  const send = (status: number, type: string, body: string | Buffer, cache = 'no-store', encoding?: string) =>
     res
       .writeHead(status, {
         'Content-Type': type,
         'Content-Length': Buffer.byteLength(body),
         'Cache-Control': cache,
+        ...(encoding && { 'Content-Encoding': encoding }),
         'X-Content-Type-Options': 'nosniff',
         'X-Frame-Options': 'DENY',
         'X-Robots-Tag': 'noindex',
@@ -40,6 +51,14 @@ const server = createServer(async (req, res) => {
   if (path.startsWith('/api/bra/')) {
     const r = await bulletin(path.slice('/api/bra/'.length), process.env.METEOFRANCE_API_KEY)
     return send(r.status, r.type, r.body)
+  }
+  if (path === '/api/avalanches') {
+    const r = await avalanches()
+    return send(r.status, r.type, r.body)
+  }
+  if (path.startsWith('/api/clpa/')) {
+    const r = await clpa(path.slice('/api/clpa/'.length))
+    return send(r.status, r.type, r.body, r.status === 200 ? 'public, max-age=86400' : 'no-store', r.encoding)
   }
   const file = files.get(path)
   if (!file) return send(404, 'text/plain; charset=utf-8', 'Page introuvable')

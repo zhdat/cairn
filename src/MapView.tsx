@@ -2,16 +2,23 @@ import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef } from 'react'
+import { age, cause, CAUSES, type Avalanche } from './avalanches'
+import { CLPA, drawTile } from './clpa'
 import type { LonLat } from './geo'
 import { tiles } from './ign'
 import { KNOWN } from './known'
 import type { Leg } from './route'
 
 maplibregl.setWorkerUrl(workerUrl)
+maplibregl.addProtocol('clpa', async ({ url }) => {
+  const [z, x, y] = url.slice('clpa://'.length).split('/').map(Number)
+  return { data: await drawTile(z, x, y) }
+})
 
 export type Base = 'plan' | 'photo'
 /** Portion à surveiller : `level` 0 = sous une pente raide, 1 à 4 = classe de pente IGN. */
 export type Risk = { level: number; line: LonLat[] }
+export type PastState = 'loading' | 'ok' | 'error'
 export type Choice = { at: LonLat; names: string[] }
 type Props = {
   /** Points modifiables, tels qu'affichés. */
@@ -33,11 +40,14 @@ type Props = {
   /** Itinéraires connus et avalanches passées. */
   known: boolean
   past: boolean
+  /** Avalanches signalées à afficher. */
+  seen: Avalanche[]
   /** Itinéraires trouvés à l'endroit touché. */
   choice: Choice | null
   onLook(at: LonLat, radius: number): void
   onChoose(name: string, at: LonLat): void
   onLayerError(): void
+  onPastState(s: PastState): void
   onAdd(p: LonLat): void
   onInsert(index: number, p: LonLat): void
   onMove(index: number, p: LonLat): void
@@ -50,9 +60,6 @@ type Props = {
 
 const ATTRIBUTION = '© <a href="https://geoservices.ign.fr">IGN</a> Géoplateforme'
 const VIEW = 'cairn.view'
-const CLPA =
-  'https://mapsref.brgm.fr/wxs/georisques/risques?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&CRS=EPSG:3857' +
-  '&LAYERS=CLPA_limite_enquete,CLPA_interpretation,CLPA_temoignage&FORMAT=image/png&TRANSPARENT=true&WIDTH=512&HEIGHT=512&BBOX={bbox-epsg-3857}'
 const LINES = ['line', 'line-unsure']
 
 const trackData = (points: LonLat[], legs: Leg[], selected: number | null): GeoJSON.FeatureCollection => ({
@@ -82,6 +89,43 @@ const riskData = (risk: Risk[]): GeoJSON.FeatureCollection => ({
     geometry: { type: 'LineString', coordinates: r.line },
   })),
 })
+
+const seenData = (seen: Avalanche[]): GeoJSON.FeatureCollection => {
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })
+  return {
+    type: 'FeatureCollection',
+    features: seen.map((a) => ({
+      type: 'Feature',
+      properties: { id: a.id, age: age(a.date, today) },
+      geometry: { type: 'Point', coordinates: [a.lon, a.lat] },
+    })),
+  }
+}
+
+function describe(a: Avalanche): HTMLElement {
+  const box = document.createElement('div')
+  box.className = 'seen-card'
+  const line = (tag: string, text: string) => {
+    const e = document.createElement(tag)
+    e.textContent = text
+    if (text) box.append(e)
+    return e
+  }
+  const day = new Date(`${a.date}T12:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+  line('b', `Avalanche du ${day}`)
+  const why = cause(a.text)
+  line('span', CAUSES[why] + (why === 'unknown' ? '' : ', d’après le récit')).className = `cause ${why}`
+  line('p', a.place)
+  const aspect = a.aspect.replaceAll('W', 'O')
+  const height = a.start === null ? '' : `départ à ${a.start} m${a.stop === null ? '' : `, arrêt à ${a.stop} m`}`
+  line('p', [aspect && `Versant ${aspect}`, height].filter(Boolean).join(' · '))
+  line('p', a.text).className = 'text'
+  const link = line('a', 'Voir sur data-avalanche.org') as HTMLAnchorElement
+  link.href = `https://www.data-avalanche.org/avalanche/${encodeURIComponent(a.id)}`
+  link.target = '_blank'
+  link.rel = 'noreferrer'
+  return box
+}
 
 function savedView(): { center: LonLat; zoom: number } {
   try {
@@ -129,25 +173,34 @@ export function MapView(props: Props) {
             type: 'raster',
             tiles: [CLPA],
             tileSize: 512,
+            minzoom: 7,
+            maxzoom: 15,
             attribution: 'CLPA © <a href="https://www.avalanches.fr">INRAE</a>, <a href="https://www.georisques.gouv.fr">Géorisques</a>',
           },
-          over: { type: 'geojson', data: riskData([]) },
-          track: { type: 'geojson', data: trackData([], [], null), attribution: 'Itinéraires © OpenStreetMap' },
-          risk: { type: 'geojson', data: riskData([]) },
+          // Sans simplification, le halo, les couleurs et la trace restent superposés à tous les zooms.
+          over: { type: 'geojson', data: riskData([]), tolerance: 0 },
+          seen: {
+            type: 'geojson',
+            data: seenData([]),
+            attribution: 'Avalanches signalées © <a href="https://www.data-avalanche.org">data-avalanche.org</a>',
+          },
+          track: { type: 'geojson', data: trackData([], [], null), tolerance: 0, attribution: 'Itinéraires © OpenStreetMap' },
+          risk: { type: 'geojson', data: riskData([]), tolerance: 0 },
           cursor: { type: 'geojson', data: trackData([], [], null) },
         },
         layers: [
           { id: 'plan', type: 'raster', source: 'plan' },
           { id: 'photo', type: 'raster', source: 'photo', layout: { visibility: 'none' } },
           { id: 'slopes', type: 'raster', source: 'slopes' },
-          { id: 'past', type: 'raster', source: 'past', minzoom: 10, layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.75 } },
+          { id: 'past', type: 'raster', source: 'past', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.45 } },
           { id: 'known', type: 'raster', source: 'known', layout: { visibility: 'none' } },
           {
             id: 'over',
             type: 'line',
             source: 'over',
             layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': '#c4002f', 'line-width': 18, 'line-opacity': 0.6 },
+            // Opaque : un halo transparent scintille sur les pentes colorées quand la carte bouge.
+            paint: { 'line-color': '#e0436a', 'line-width': 16 },
           },
           {
             id: 'casing',
@@ -176,15 +229,32 @@ export function MapView(props: Props) {
             id: 'risk-casing',
             type: 'line',
             source: 'risk',
+            minzoom: 11.5,
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: { 'line-color': '#191919', 'line-width': 9 },
           },
           {
             id: 'risk',
             type: 'line',
             source: 'risk',
+            // De loin, les portions ne feraient que quelques pixels : le halo suffit.
+            minzoom: 11.5,
+            layout: { 'line-join': 'round' },
             paint: {
               'line-color': ['match', ['get', 'level'], 1, '#f6e500', 2, '#f77a1b', 3, '#f01010', 4, '#c987b9', '#ffffff'],
               'line-width': 5,
+            },
+          },
+          {
+            id: 'seen',
+            type: 'circle',
+            source: 'seen',
+            layout: { 'circle-sort-key': ['-', ['get', 'age']] },
+            paint: {
+              'circle-radius': 8,
+              'circle-color': ['match', ['get', 'age'], 0, '#7c2dd8', 1, '#0891b2', '#8a97a3'],
+              'circle-stroke-color': '#fff',
+              'circle-stroke-width': 2.5,
             },
           },
           {
@@ -254,7 +324,7 @@ export function MapView(props: Props) {
       const v = hit(e.point, ['vertices'], margin)
       // Au doigt, hors tracé, il faut d'abord toucher le point : sinon on le déplacerait en bougeant la carte.
       if (v && (!touch || drawing || v.i === selected)) drag = { i: v.i, pull: false, ...start }
-      const l = !v && !touch && hit(e.point, LINES, margin)
+      const l = !v && !touch && (drawing || !hit(e.point, ['seen'], margin)) && hit(e.point, LINES, margin)
       if (l) drag = { i: l.leg + 1, pull: true, ...start }
       if (drag) e.preventDefault()
     }
@@ -283,7 +353,7 @@ export function MapView(props: Props) {
       } else if (!('touches' in e.originalEvent)) {
         const { drawing } = latest.current
         const v = hit(e.point, ['vertices'], 6)
-        const over = v ? (drawing ? 'pointer' : 'grab') : hit(e.point, LINES, 6) ? 'grab' : drawing ? 'crosshair' : ''
+        const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, ['seen'], 6) ? 'pointer' : hit(e.point, LINES, 6) ? 'grab' : drawing ? 'crosshair' : ''
         map.getCanvas().style.cursor = over
       }
     }
@@ -321,6 +391,16 @@ export function MapView(props: Props) {
         return here[0] === last[0] && here[1] === last[1] ? p.onSelect(p.points.length - 1) : p.onLink(v.i)
       }
       if (v) return p.onSelect(v.i === p.selected ? null : v.i)
+      const s = hit(e.point, ['seen'], margin)
+      const avalanche = s && p.seen.find((a) => a.id === s.id)
+      if (avalanche) {
+        p.onSelect(null)
+        new maplibregl.Popup({ closeButton: false, maxWidth: '300px', focusAfterOpen: false })
+          .setLngLat([avalanche.lon, avalanche.lat])
+          .setDOMContent(describe(avalanche))
+          .addTo(map)
+        return
+      }
       const l = hit(e.point, LINES, margin)
       if (l) return p.onInsert(l.leg + 1, at)
       p.onSelect(null)
@@ -331,6 +411,7 @@ export function MapView(props: Props) {
     map.on('moveend', () => {
       localStorage.setItem(VIEW, JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() }))
     })
+    let again: ReturnType<typeof setTimeout> | undefined
     // Une tuile de pentes en attente ressemble à un terrain peu raide : on le signale.
     const pending = () => {
       if (map.getSource('slopes')) latest.current.onSlopeLoading(!map.isSourceLoaded('slopes'))
@@ -339,20 +420,36 @@ export function MapView(props: Props) {
     map.on('sourcedata', pending)
     map.on('sourcedataloading', pending)
     map.on('idle', pending)
+    map.on('sourcedataloading', (e) => {
+      if (e.sourceId === 'past' && latest.current.past && !again) latest.current.onPastState('loading')
+    })
+    map.on('idle', () => latest.current.past && !again && latest.current.onPastState('ok'))
     map.on('error', (e) => {
       const { sourceId } = e as unknown as { sourceId?: string }
       if (sourceId === 'slopes') latest.current.onSlopeError()
-      else if (sourceId === 'known' || sourceId === 'past') latest.current.onLayerError()
+      else if (sourceId === 'known') latest.current.onLayerError()
+      else if (sourceId === 'past') {
+        // MapLibre ne redemande jamais une tuile en échec : on s'en charge, sans attendre un mouvement de la carte.
+        latest.current.onPastState('error')
+        clearTimeout(again)
+        again = setTimeout(() => {
+          again = undefined
+          if (!latest.current.past) return
+          latest.current.onPastState('loading')
+          map.refreshTiles('past')
+        }, 5000)
+      }
       else console.error(e.error)
     })
     return () => {
+      clearTimeout(again)
       window.removeEventListener('mouseup', up)
       window.removeEventListener('touchend', up)
       map.remove()
     }
   }, [])
 
-  const { points, legs, selected, drawing, base, slopes, cursor, target, risk, over, known, past, choice } = props
+  const { points, legs, selected, drawing, base, slopes, cursor, target, risk, over, known, past, seen, choice } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -432,6 +529,7 @@ export function MapView(props: Props) {
       ),
     [over],
   )
+  useEffect(() => whenReady((m) => (m.getSource('seen') as maplibregl.GeoJSONSource).setData(seenData(seen))), [seen])
   // Itinéraires connus à l'endroit touché
   useEffect(() => {
     if (!choice) return

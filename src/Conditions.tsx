@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { fetchAvalanches, type Store } from './avalanches'
 import { fetchBulletin, locate, type Answer } from './bra'
 import { analyse, type Exposure } from './terrain'
 import { weather, type Place, type Weather } from './weather'
@@ -60,6 +61,8 @@ export function useAvalanche(line: { lon: number; lat: number }[], active: boole
   }, [where.state === 'ok' && where.value, answers.state === 'ok' && answers.value, state])
   return [value, retry]
 }
+
+export const useSeen = (active: boolean) => useAsync<Store>('avalanches', active, fetchAvalanches)
 
 export type Outing = { day: number; hour: number }
 /** Départ en heure locale, AAAA-MM-JJTHH:MM. */

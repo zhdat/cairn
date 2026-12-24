@@ -2,7 +2,7 @@ const API = 'https://public-api.meteofrance.fr/public/DPBRA/v1/massif/BRA'
 const FRESH = 10 * 60_000
 /** Un échec est gardé peu de temps : le relais public ne doit pas pouvoir épuiser le quota de la clé. */
 const RETRY = 20_000
-export type Reply = { status: number; type: string; body: string | Buffer }
+export type Reply = { status: number; type: string; body: string | Buffer; encoding?: 'gzip' }
 
 const cache = new Map<string, { until: number; reply: Promise<Reply> }>()
 const problem = (status: number, reason: string): Reply => ({

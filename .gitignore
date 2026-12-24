@@ -6,3 +6,4 @@ dist
 # Configuration privée du serveur
 /deploy/inventory.ini
 /deploy/vars.yml
+/data

@@ -7,7 +7,9 @@ RUN npm run build
 
 FROM node:26-alpine
 WORKDIR /app
-ENV NODE_ENV=production PORT=3000
+ENV NODE_ENV=production PORT=3000 DATA_DIR=/data
+RUN mkdir /data && chown node:node /data
+VOLUME /data
 COPY --from=build /app/package.json ./
 COPY --from=build /app/dist ./dist
 COPY server ./server

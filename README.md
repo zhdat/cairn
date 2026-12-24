@@ -84,7 +84,20 @@ Une pente dominante est jugée au niveau de risque le plus élevé entre la trac
 
 Bouton « Calques ». Les itinéraires viennent de la couche IGN `TRACES.RANDO.HIVERNALE` (Fondation Petzl), livrés en
 morceaux avec leurs variantes : on charge le chemin le plus court entre l'extrémité la plus basse et la plus haute.
-Les avalanches passées sont les couches CLPA (INRAE) du service WMS de Géorisques : emprises connues, pas d'accidents récents.
+Les zones d'avalanche sont celles de la CLPA (INRAE), par le service WFS de Géorisques : emprises connues, sans date.
+`server/clpa.ts` les télécharge par carrés, gardés un mois dans `data/clpa` ; `src/clpa.ts` les dessine en une seule couleur.
+Le service coupe ses réponses à 500 objets sans le dire : un carré plein est redemandé en quatre.
+
+Les avalanches signalées viennent du flux public de data-avalanche.org, limité aux 20 dernières. Le serveur
+(`server/avalanches.ts`) le relève chaque heure et garde tout dans `data/avalanches.json` (volume Docker `data` en
+production) : l'historique commence donc au premier lancement. Leur FAQ demande de les contacter et de les citer pour
+utiliser leurs données ; l'export complet s'obtient auprès d'eux (data.avalanche.org@gmail.com).
+
+La cause (préventif, skieur, naturel) est lue dans le récit par `src/avalanches.ts`. Une négation ou plusieurs causes
+citées donnent « cause non précisée ». Il n'existe pas, à notre connaissance, de source ouverte des tirs préventifs (PIDA).
+
+Sur la carte, les portions de moins de 80 m environ sont réunies à leur voisine en gardant la classe la plus raide ;
+la liste des passages garde les valeurs exactes.
 
 ## Critères de vigilance
 

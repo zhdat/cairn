@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Sample } from './geo'
-import { passages, slopeClass } from './hazard'
+import { passages, slopeClass, smoothClasses } from './hazard'
 import { CELL, exposureAt, Grid, N, relief, sector, slopeAt, type Exposure } from './terrain'
 import { windLoading, type Weather } from './weather'
 
@@ -99,4 +99,14 @@ describe('vent', () => {
     expect(windLoading(make(15, 270), 80).sectors).toEqual([])
     expect(windLoading(make(50, 270), 10).missing).toBe(62)
   })
+})
+
+it('regroupe les petites portions sans jamais adoucir la pente', () => {
+  const classes = [0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1, 3, 1, 1, 1, 1, 1, 1]
+  const d = classes.map((_, i) => i * 20)
+  const out = smoothClasses(classes, d)
+  expect(out).toHaveLength(classes.length)
+  out.forEach((c, i) => expect(c).toBeGreaterThanOrEqual(classes[i]))
+  expect(out.filter((c, i) => i > 0 && c !== out[i - 1]).length).toBeLessThan(3)
+  expect(smoothClasses([2], [0])).toEqual([2])
 })

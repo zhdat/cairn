@@ -1,14 +1,28 @@
 import { loadEnv, type Connect, type Plugin } from 'vite'
+import { join } from 'node:path'
+import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
+import { zones } from './clpa.ts'
 
-/** Le relais du bulletin, pour `vite` et `vite preview`. En production : `server/main.ts`. */
+/** Les relais du bulletin et des avalanches signalées, pour `vite` et `vite preview`. En production : `server/main.ts`. */
 export function bra(): Plugin {
-  const use = (middlewares: Connect.Server, mode: string, dir: string) =>
-    void middlewares.use('/api/bra/', async (req, res) => {
+  const use = (middlewares: Connect.Server, mode: string, dir: string) => {
+    const avalanches = history(join(dir, 'data/avalanches.json'))
+    middlewares.use('/api/avalanches', async (_, res) => {
+      const r = await avalanches()
+      res.writeHead(r.status, { 'Content-Type': r.type, 'Cache-Control': 'no-store' }).end(r.body)
+    })
+    const clpa = zones(join(dir, 'data/clpa'))
+    middlewares.use('/api/clpa/', async (req, res) => {
+      const r = await clpa((req.url ?? '').replace(/^\/|\?.*$/g, ''))
+      res.writeHead(r.status, { 'Content-Type': r.type, ...(r.encoding && { 'Content-Encoding': r.encoding }) }).end(r.body)
+    })
+    middlewares.use('/api/bra/', async (req, res) => {
       const id = (req.url ?? '').replace(/^\/|\?.*$/g, '')
       const r = await bulletin(id, loadEnv(mode, dir, 'METEOFRANCE_').METEOFRANCE_API_KEY)
       res.writeHead(r.status, { 'Content-Type': r.type, 'Cache-Control': 'no-store' }).end(r.body)
     })
+  }
   return {
     name: 'bra',
     configureServer: (s) => use(s.middlewares, s.config.mode, s.config.root),

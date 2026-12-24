@@ -3,15 +3,16 @@ import {
   PencilLine, Redo2, Repeat, RotateCcwSquare, Search as SearchIcon, TreePine, Undo2, Upload, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { startIndex, startTime, useAvalanche, useExposures, useSticky, useWeather, type Outing } from './Conditions'
+import { startIndex, startTime, useAvalanche, useExposures, useSeen, useSticky, useWeather, type Outing } from './Conditions'
 import { OutingPicker, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
+import { cause, CAUSES, type Avalanche, type Cause } from './avalanches'
 import { covers, rate, riskBetween } from './bra'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
-import { passages, slopeClass } from './hazard'
+import { passages, slopeClass, smoothClasses } from './hazard'
 import { elevations, searchPlaces, type Place } from './ign'
 import { loadRoute, routesNear } from './known'
-import { MapView, type Base, type Choice, type Risk } from './MapView'
+import { MapView, type Base, type Choice, type PastState, type Risk } from './MapView'
 import { DEFAULTS, judgeAll, type Settings } from './method'
 import { km, metres, Profile } from './Profile'
 import {
@@ -32,6 +33,7 @@ const SLOPES = [
 const ICONS: Record<Sport, LucideIcon> = { ski: MountainSnow, hike: Mountain, trail: TreePine, run: Footprints, bike: Bike }
 const WIDTH = 'cairn.panel'
 const METHOD = 'cairn.method'
+const NONE: Avalanche[] = []
 
 /** Hauteur (px) du bandeau de profil sur ordinateur. */
 const STRIP = 172
@@ -40,6 +42,8 @@ const TABS = [
   ['hazard', 'Vigilance neige'],
   ['weather', 'Météo'],
 ] as const
+
+const day = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Europe/Paris' })
 
 /** Aujourd'hui avant midi, sinon demain. */
 function nextOuting(): Outing {
@@ -109,6 +113,10 @@ export function App() {
   useEffect(() => localStorage.setItem(METHOD, JSON.stringify(settings)), [settings])
   const [known, setKnown] = useState(false)
   const [past, setPast] = useState(false)
+  const [pastState, setPastState] = useState<PastState>('loading')
+  const [seen, setSeen] = useState(false)
+  const [reports, retryReports] = useSeen(seen)
+  const reported = useMemo(() => (seen && reports.state === 'ok' ? reports.value.avalanches : NONE), [seen, reports])
   const [choice, setChoice] = useState<Choice | null>(null)
 
   useEffect(() => {
@@ -255,9 +263,11 @@ export function App() {
     if (exposures.state !== 'ok' || !SPORTS[sport].snow) return []
     const out: Risk[] = []
     for (const p of found) {
+      const span = line.slice(p.from, p.to + 1)
+      const classes = smoothClasses(span.map((_, k) => slopeClass(exposures.value[p.from + k].slope)), span.map((q) => q.d))
       let run: Risk | null = null
       for (let i = p.from; i <= p.to; i++) {
-        const level = slopeClass(exposures.value[i].slope)
+        const level = classes[i - p.from]
         const at: LonLat = [line[i].lon, line[i].lat]
         if (run && run.level === level) run.line.push(at)
         else {
@@ -553,10 +563,12 @@ export function App() {
         over={over}
         known={known}
         past={past}
+        seen={reported}
         choice={choice}
         onLook={look}
         onChoose={choose}
-        onLayerError={() => setNotice('Itinéraires connus ou avalanches passées : une partie de la carte ne se charge pas.')}
+        onPastState={setPastState}
+        onLayerError={() => setNotice('Itinéraires connus : une partie de la carte ne se charge pas.')}
         onAdd={(p) => commit((all) => add(all, p, modeFor(sport, follow)))}
         onInsert={(i, p) => (commit((all) => insert(all, i, p)), setSelected(drawing ? null : i))}
         onMove={(i, p) => commit((all) => move(all, i, p))}
@@ -654,13 +666,48 @@ export function App() {
             </label>
             {known && <p>Hors mode Tracer, touche un itinéraire pour le charger.</p>}
             <label>
-              <input type="checkbox" checked={past} onChange={(e) => setPast(e.target.checked)} />
-              Avalanches passées (CLPA)
+              <input
+                type="checkbox"
+                checked={seen}
+                onChange={(e) => {
+                  setSeen(e.target.checked)
+                  if (e.target.checked) setDrawing(false)
+                }}
+              />
+              Avalanches signalées
+            </label>
+            {seen && reports.state === 'loading' && <p>Chargement…</p>}
+            {seen && reports.state === 'error' && (
+              <p>
+                data-avalanche.org ne répond pas.{' '}
+                <button className="link" onClick={retryReports}>
+                  Réessayer
+                </button>
+              </p>
+            )}
+            {seen && reports.state === 'ok' && (
+              <p>
+                {reports.value.avalanches.length} avalanches, <b className="recent">5 derniers jours</b>, <b className="season">6 derniers mois</b> ou plus
+                anciennes. Relevées sur data-avalanche.org depuis le {day(reports.value.since)}, à jour le {day(reports.value.checked)}. Beaucoup
+                d'avalanches ne sont signalées par personne.
+                <br />
+                Causes d'après les récits :{' '}
+                {(Object.keys(CAUSES) as Cause[])
+                  .map((c) => `${CAUSES[c].toLowerCase()} ${reported.filter((a) => cause(a.text) === c).length}`)
+                  .join(', ')}
+                . Les tirs préventifs sont rarement signalés ici : pour savoir s'il y en a, demande à la station.
+              </p>
+            )}
+            <label>
+              <input type="checkbox" checked={past} onChange={(e) => (setPast(e.target.checked), setPastState('loading'))} />
+              Zones d'avalanche connues
             </label>
             {past && (
               <p>
-                Emprises connues, visibles en zoomant : <b className="witness">témoignages</b> et{' '}
-                <b className="photo">analyse de photos et du terrain</b>. Tout n'est pas recensé : une zone vide n'est pas une zone sûre.
+                {pastState === 'loading' && <b>Chargement… </b>}
+                {pastState === 'error' && <b>Une partie manque, nouvel essai dans quelques secondes. </b>}
+                <span className="zone">En violet</span> : une avalanche est déjà descendue jusque-là (témoignages, photos et traces au sol, carte
+                CLPA). Une zone sans couleur n'est pas une zone sûre.
               </p>
             )}
           </div>

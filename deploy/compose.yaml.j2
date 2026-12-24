@@ -8,8 +8,14 @@ services:
     env_file: .env
     environment:
       TZ: Europe/Paris
+    # Historique des avalanches signalées : à garder d'une version à l'autre.
+    volumes:
+      - data:/data
     networks:
       - caddy
+
+volumes:
+  data:
 
 networks:
   caddy:

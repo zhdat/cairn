@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { age, cause, CAUSES, type Avalanche } from './avalanches'
 import { CLPA, drawTile } from './clpa'
 import type { LonLat } from './geo'
-import type { Risk } from './hazard'
+import type { Judged } from './hazard'
 import { PLAN, SLOPES, tiles } from './ign'
 import { KNOWN } from './known'
 import { lightenMoves } from './lightMesh'
@@ -13,7 +13,7 @@ import { RELIEF, RELIEF_ZOOM, readRelief, reliefTile, SHADE, SHADE_SIZE, SHADE_Z
 import { DANGER_ZOOMS, dangerTile } from './dangerTile'
 import type { Leg } from './route'
 import { SNOW, SNOW_ZOOMS, snowTile } from './snowTile'
-import { OVER, RISK, RISK_CASING } from './trackLayers'
+import { JUDGED, judgedData } from './trackLayers'
 import type { Webcam } from './webcams'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -70,9 +70,8 @@ type Props = {
   inset: { left: number; bottom: number }
   /** Boutons ajoutés à ceux de la carte. */
   controls: ReactNode
-  risk: Risk[]
-  /** Portions hors des limites de la méthode de réduction. */
-  over: LonLat[][]
+  /** Trace découpée par verdict de la méthode de réduction ; vide = pas encore jugée. */
+  judged: Judged[]
   /** Passages à surveiller, et l'indice de celui à faire ressortir (-1 = aucun). */
   spots: LonLat[][]
   spot: number
@@ -133,14 +132,7 @@ const trackData = (points: LonLat[], legs: Leg[], selected: number | null): GeoJ
   ],
 })
 
-const riskData = (risk: Risk[]): GeoJSON.FeatureCollection => ({
-  type: 'FeatureCollection',
-  features: risk.map((r) => ({
-    type: 'Feature',
-    properties: { level: r.level },
-    geometry: { type: 'LineString', coordinates: r.line },
-  })),
-})
+const NOTHING: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
 const seenData = (seen: Avalanche[]): GeoJSON.FeatureCollection => {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })
@@ -287,20 +279,19 @@ export const MapView = memo(function MapView(props: Props) {
             attribution: ATTRIBUTION,
           },
           // Sans simplification, le halo, les couleurs et la trace restent superposés à tous les zooms.
-          spots: { type: 'geojson', data: riskData([]), tolerance: 0 },
-          over: { type: 'geojson', data: riskData([]), tolerance: 0 },
+          spots: { type: 'geojson', data: NOTHING, tolerance: 0 },
           seen: {
             type: 'geojson',
             data: seenData([]),
             attribution: 'Avalanches signalées © <a href="https://www.data-avalanche.org">data-avalanche.org</a>',
           },
           track: { type: 'geojson', data: trackData([], [], null), tolerance: 0, attribution: 'Itinéraires © OpenStreetMap' },
-          risk: { type: 'geojson', data: riskData([]), tolerance: 0 },
-          walks: { type: 'geojson', data: riskData([]), tolerance: 0 },
-          rings: { type: 'geojson', data: riskData([]) },
+          judged: { type: 'geojson', data: NOTHING, tolerance: 0 },
+          walks: { type: 'geojson', data: NOTHING, tolerance: 0 },
+          rings: { type: 'geojson', data: NOTHING },
           webcams: {
             type: 'geojson',
-            data: riskData([]),
+            data: NOTHING,
             attribution: 'Webcams © <a href="https://www.camptocamp.org">Camptocamp</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/deed.fr">CC BY-SA</a>)',
           },
           cursor: { type: 'geojson', data: trackData([], [], null) },
@@ -346,50 +337,49 @@ export const MapView = memo(function MapView(props: Props) {
             layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: { 'line-color': '#00b0f0', 'line-width': 30, 'line-opacity': SHOWN },
           },
-          OVER,
           {
             id: 'casing',
             type: 'line',
             source: 'track',
             filter: ['has', 'leg'],
             layout: { 'line-cap': 'round' },
-            paint: { 'line-color': '#fff', 'line-width': 7 },
+            paint: { 'line-color': '#fff', 'line-width': 9 },
           },
           {
             id: 'line',
             type: 'line',
             source: 'track',
-            filter: ['==', ['get', 'sure'], true],
+            filter: ['has', 'leg'],
             layout: { 'line-cap': 'round' },
-            paint: { 'line-color': '#1757ac', 'line-width': 4 },
+            paint: { 'line-color': '#1757ac', 'line-width': 5.5 },
           },
+          JUDGED,
+          // Itinéraire non trouvé : des coupures blanches laissent voir le verdict en dessous.
           {
             id: 'line-unsure',
             type: 'line',
             source: 'track',
             filter: ['==', ['get', 'sure'], false],
-            paint: { 'line-color': '#1757ac', 'line-width': 4, 'line-dasharray': [2, 1.5] },
+            paint: { 'line-color': '#fff', 'line-width': 6, 'line-dasharray': [1, 1.6] },
           },
-          RISK_CASING,
-          RISK,
           {
             id: 'walks',
             type: 'line',
             source: 'walks',
             minzoom: 11.5,
             layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': '#fff', 'line-width': 4.5, 'line-dasharray': [0, 1.8] },
+            paint: { 'line-color': '#fff', 'line-width': 3, 'line-dasharray': [0, 2.4] },
           },
           // Un anneau de plus par degré. Le liseré blanc les détache des pentes colorées.
           ...[1, 2, 3].flatMap((grade) =>
-            [4.5, 2.2].map((width, k): maplibregl.CircleLayerSpecification => ({
+            [3.4, 1.6].map((width, k): maplibregl.CircleLayerSpecification => ({
               id: `ring-${grade}-${k}`,
               type: 'circle',
               source: 'rings',
               minzoom: 11.5,
               filter: ['>=', ['get', 'grade'], grade],
               paint: {
-                'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 2 + 2.5 * grade, 15, 5 + 5.5 * grade],
+                'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 3 + 2 * grade, 15, 5 + 3.5 * grade],
                 'circle-color': 'transparent',
                 'circle-stroke-color': k ? '#3f4a55' : '#fff',
                 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, width * 0.6, 15, width],
@@ -669,7 +659,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, target, risk, over, spots, spot, known, past, seen, choice, danger, rings, walks, webcams } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, target, judged, spots, spot, known, past, seen, choice, danger, rings, walks, webcams } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -809,8 +799,8 @@ export const MapView = memo(function MapView(props: Props) {
     [relief],
   )
   useEffect(
-    () => whenReady((m) => (m.getSource('risk') as maplibregl.GeoJSONSource).setData(riskData(risk))),
-    [risk],
+    () => whenReady((m) => (m.getSource('judged') as maplibregl.GeoJSONSource).setData(judgedData(judged))),
+    [judged],
   )
   useEffect(
     () =>
@@ -819,13 +809,6 @@ export const MapView = memo(function MapView(props: Props) {
         m.setLayoutProperty('past', 'visibility', past ? 'visible' : 'none')
       }),
     [known, past],
-  )
-  useEffect(
-    () =>
-      whenReady((m) =>
-        (m.getSource('over') as maplibregl.GeoJSONSource).setData(riskData(over.map((line) => ({ level: 0, line })))),
-      ),
-    [over],
   )
   /** Opacité actuelle de chaque passage encore visible. */
   const glow = useRef(new Map<number, number>())

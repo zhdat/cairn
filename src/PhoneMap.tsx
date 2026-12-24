@@ -2,9 +2,9 @@ import * as maplibregl from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef } from 'react'
 import type { LonLat } from './geo'
-import type { Risk } from './hazard'
+import type { Judged } from './hazard'
 import { KEPT, keptTile, MAX_ZOOM } from './offline'
-import { OVER, RISK, RISK_CASING } from './trackLayers'
+import { JUDGED, judgedData } from './trackLayers'
 import type { Fix } from './usePosition'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -23,8 +23,7 @@ function circle([lon, lat]: LonLat, radius: number): GeoJSON.Feature {
 
 type Props = {
   line: LonLat[]
-  risk: Risk[]
-  over: LonLat[][]
+  judged: Judged[]
   /** Passage choisi, à faire ressortir ; vide si aucun. */
   spot: LonLat[]
   slopes: boolean
@@ -65,7 +64,7 @@ export function PhoneMap(props: Props) {
         version: 8,
         sources: {
           plan: raster(KEPT('plan'), 5), slopes: raster(KEPT('slopes'), 11),
-          track: geojson(), spot: geojson(), over: geojson(), risk: geojson(), ends: geojson(), accuracy: geojson(), here: geojson(), cursor: geojson(),
+          track: geojson(), spot: geojson(), judged: geojson(), ends: geojson(), accuracy: geojson(), here: geojson(), cursor: geojson(),
         },
         layers: [
           { id: 'blank', type: 'background', paint: { 'background-color': '#dfe5e9' } },
@@ -79,11 +78,9 @@ export function PhoneMap(props: Props) {
             layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: { 'line-color': color as string, 'line-width': width as number },
           })),
-          OVER,
-          { id: 'casing', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 8 } },
+          { id: 'casing', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9 } },
           { id: 'line', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1757ac', 'line-width': 5 } },
-          RISK_CASING,
-          RISK,
+          JUDGED,
           {
             id: 'ends', type: 'circle', source: 'ends',
             paint: { 'circle-radius': 7, 'circle-color': ['case', ['get', 'start'], '#1757ac', '#191919'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 },
@@ -103,7 +100,7 @@ export function PhoneMap(props: Props) {
     return () => map.remove()
   }, [])
 
-  const { line, risk, over, spot, slopes, fix, following, cursor, target, bottom } = props
+  const { line, judged, spot, slopes, fix, following, cursor, target, bottom } = props
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
     if (map.getLayer('here')) {
@@ -118,8 +115,7 @@ export function PhoneMap(props: Props) {
   const set = (id: string, features: GeoJSON.Feature[]) => whenReady((m) => (m.getSource(id) as maplibregl.GeoJSONSource).setData(data(features)))
   useEffect(() => set('track', line.length ? [path(line)] : []), [line])
   useEffect(() => set('ends', line.length ? [point(line.at(-1)!, { start: false }), point(line[0], { start: true })] : []), [line])
-  useEffect(() => set('risk', risk.map((r) => path(r.line, { level: r.level }))), [risk])
-  useEffect(() => set('over', over.map((l) => path(l))), [over])
+  useEffect(() => whenReady((m) => (m.getSource('judged') as maplibregl.GeoJSONSource).setData(judgedData(judged))), [judged])
   useEffect(() => set('spot', spot.length ? [path(spot)] : []), [spot])
   useEffect(() => set('cursor', cursor ? [point(cursor)] : []), [cursor])
   useEffect(() => set('here', fix ? [point(fix.at)] : []), [fix])

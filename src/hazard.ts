@@ -1,5 +1,5 @@
 import type { LonLat, Sample } from './geo'
-import type { Verdict } from './method'
+import { worst, type Verdict } from './method'
 import { sector, STEEP, type Exposure } from './terrain'
 
 export type Kind = 'steep' | 'above' | 'none'
@@ -23,28 +23,6 @@ export type Passage = {
 
 /** Classe de pente de la carte IGN : 0 = moins de 30°, puis 30, 35, 40, 45 et plus. */
 export const slopeClass = (s: number | null) => (s === null || s < STEEP ? 0 : s < 35 ? 1 : s < 40 ? 2 : s < 45 ? 3 : 4)
-
-/**
- * Classes de pente à dessiner : une portion de moins de `min` mètres rejoint sa voisine la plus raide, et prend la classe
- * la plus élevée des deux. La trace reste lisible, sans jamais paraître moins raide qu'elle ne l'est.
- */
-export function smoothClasses(classes: number[], d: number[], min = 80): number[] {
-  const runs: { from: number; to: number; level: number }[] = []
-  classes.forEach((level, i) => {
-    const last = runs.at(-1)
-    if (last?.level === level) last.to = i
-    else runs.push({ from: i, to: i, level })
-  })
-  const size = (r: { from: number; to: number }) => d[Math.min(r.to + 1, d.length - 1)] - d[r.from]
-  while (runs.length > 1) {
-    const i = runs.reduce((a, r, k) => (size(r) < size(runs[a]) ? k : a), 0)
-    if (size(runs[i]) >= min) break
-    const j = i === 0 ? 1 : i === runs.length - 1 || runs[i - 1].level >= runs[i + 1].level ? i - 1 : i + 1
-    const [a, b] = [runs[Math.min(i, j)], runs[Math.max(i, j)]]
-    runs.splice(Math.min(i, j), 2, { from: a.from, to: b.to, level: Math.max(a.level, b.level) })
-  }
-  return runs.flatMap((r) => Array<number>(r.to - r.from + 1).fill(r.level))
-}
 
 const kindOf = (e: Exposure): Kind => ((e.slope ?? 0) >= STEEP ? 'steep' : e.above ? 'above' : 'none')
 const RANK = { none: 0, above: 1, steep: 2 }
@@ -122,43 +100,19 @@ export function lengthWhere(samples: Sample[], exposures: Exposure[], test: (e: 
   return total
 }
 
-/** Portion à surveiller : `level` 0 = sous une pente raide, 1 à 4 = classe de pente IGN. */
-export type Risk = { level: number; line: LonLat[] }
-type Point = { lon: number; lat: number; d: number }
+/** Portion de trace selon la méthode de réduction : dans ses limites, hors de ses limites, ou impossible à juger. */
+export type Judged = { state: 'ok' | 'unknown' | 'out'; line: LonLat[] }
 
-/** Portions des passages, découpées par classe de pente, telles que la carte les colore. */
-export function riskLines(line: Point[], found: Passage[], exposures: Exposure[]): Risk[] {
-  const out: Risk[] = []
-  for (const p of found) {
-    const span = line.slice(p.from, p.to + 1)
-    const classes = smoothClasses(span.map((_, k) => slopeClass(exposures[p.from + k].slope)), span.map((q) => q.d))
-    let run: Risk | null = null
-    for (let i = p.from; i <= p.to; i++) {
-      const level = classes[i - p.from]
-      const at: LonLat = [line[i].lon, line[i].lat]
-      if (run && run.level === level) run.line.push(at)
-      else {
-        run?.line.push(at)
-        run = { level, line: run ? [at] : [...(i > 0 ? [[line[i - 1].lon, line[i - 1].lat] as LonLat] : []), at] }
-        out.push(run)
-      }
-    }
+/** Toute la trace, découpée par verdict. Entre deux points, le moins favorable l'emporte : rien ne paraît meilleur qu'il n'est. */
+export function judgedLines(line: { lon: number; lat: number }[], verdicts: Verdict[]): Judged[] {
+  const out: Judged[] = []
+  for (let i = 1; i < line.length; i++) {
+    const v = worst([verdicts[i - 1], verdicts[i]])
+    const state = v === 'ok' || v === 'unknown' ? v : 'out'
+    const at: LonLat = [line[i].lon, line[i].lat]
+    const last = out.at(-1)
+    if (last?.state === state) last.line.push(at)
+    else out.push({ state, line: [[line[i - 1].lon, line[i - 1].lat], at] })
   }
-  return out.filter((r) => r.line.length > 1)
-}
-
-/** Portions hors des limites de la méthode de réduction. */
-export function overLines(line: Point[], verdicts: Verdict[]): LonLat[][] {
-  const runs: LonLat[][] = []
-  let run: LonLat[] | null = null
-  verdicts.forEach((v, i) => {
-    if (v !== 'slope' && v !== 'above' && v !== 'stop') run = null
-    else {
-      const at: LonLat = [line[i].lon, line[i].lat]
-      if (run) run.push(at)
-      else runs.push((run = [at]))
-    }
-  })
-  // Un point isolé reste visible : la ligne est prolongée jusqu'au suivant.
-  return runs.map((r) => (r.length > 1 ? r : [r[0], r[0]]))
+  return out
 }

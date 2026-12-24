@@ -7,6 +7,7 @@ import { slopeClass, type Passage } from './hazard'
 import { METHOD, savedMethod, worst } from './method'
 import { appKept, canStore } from './offline'
 import { OutingPicker, Vigilance, type Analysis } from './Panels'
+import { JudgedKey } from './JudgedKey'
 import { PhoneMap } from './PhoneMap'
 import { km, metres, Profile } from './Profile'
 import { Scanner } from './Scanner'
@@ -218,7 +219,7 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForge
   const { line } = trip
   const [settings, setSettings] = useState(savedMethod)
   useEffect(() => localStorage.setItem(METHOD, JSON.stringify(settings)), [settings])
-  const { analysis, loading, rose, levels, summary, risk, over } = useMemo(() => assess(trip, settings), [trip, settings])
+  const { analysis, loading, rose, levels, summary, judged } = useMemo(() => assess(trip, settings), [trip, settings])
   const bands = useMemo(
     () => (analysis?.passages ?? []).map((p) => ({ ...p, color: `var(--c${p.kind === 'steep' ? slopeClass(p.slope) : 'above'})` })),
     [analysis],
@@ -278,7 +279,7 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForge
   return (
     <div className="app narrow phone">
       <PhoneMap
-        line={path} risk={risk} over={over} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
+        line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
         cursor={hover === null ? null : path[hover]}
         bottom={snap === 'peek' ? peek : innerHeight * 0.5}
         onDrag={() => setFollowing(false)}
@@ -300,6 +301,11 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForge
           <LocateFixed size={22} />
         </button>
       </div>
+      {judged.length > 0 && (
+        <div className="legend" aria-label="Légende de la trace">
+          <JudgedKey judged={judged} method={settings.method} />
+        </div>
+      )}
       <a className="source" href="https://geoservices.ign.fr" target="_blank" rel="noreferrer" style={{ bottom: snap === 'peek' ? peek + 6 : 'calc(50dvh + 6px)' }}>
         © IGN
       </a>

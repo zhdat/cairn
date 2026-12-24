@@ -11,7 +11,8 @@ import { NAMED, OUT, UNDER, UNKNOWN } from './danger'
 import { bulletinAt, COLORS, DANGER, DANGER_ZOOMS } from './dangerTile'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
-import { overLines, passages, riskLines, slopeClass, type Risk } from './hazard'
+import { judgedLines, passages, slopeClass } from './hazard'
+import { JudgedKey } from './JudgedKey'
 import { elevations, searchPlaces, type Place } from './ign'
 import { loadRoute, routesNear } from './known'
 import { BaseChoice, LayersPanel, More, Overlay } from './Layers'
@@ -333,11 +334,7 @@ export function App() {
   }, [fresh])
   const uncovered =
     avalanche.state === 'ok' && avalanche.value.answers.some((a) => 'bulletin' in a && covers(a.bulletin, start) !== 'yes')
-  const risk = useMemo<Risk[]>(
-    () => (exposures.state === 'ok' && SPORTS[sport].snow ? riskLines(line, found, exposures.value) : []),
-    [exposures, found, line, sport],
-  )
-  const over = useMemo(() => (verdicts && SPORTS[sport].snow ? overLines(line, verdicts) : []), [verdicts, line, sport])
+  const judged = useMemo(() => (verdicts && snowy ? judgedLines(line, verdicts) : []), [verdicts, line, snowy])
 
   const ringed = useMemo(() => ground.rings.map((r) => ({ at: [line[r.i].lon, line[r.i].lat] as LonLat, grade: r.grade })), [ground, line])
   const walked = useMemo(() => ground.walks.map((w) => line.slice(w.from, w.to + 1).map((q): LonLat => [q.lon, q.lat])), [ground, line])
@@ -691,10 +688,11 @@ export function App() {
 
   // Repères de la trace : la carte ne les montre qu'à partir de ce zoom.
   const near = !view || view.zoom >= 11.5
-  const marks = near && (ringed.length > 0 || walked.length > 0) && (
+  const marks = (judged.length > 0 || (near && (ringed.length > 0 || walked.length > 0))) && (
     <>
-      {walked.length > 0 && <span className="mark"><i className="walk" />À pied probable</span>}
-      {ringed.length > 0 && <span className="mark"><i className="ring" />Terrain avalancheux</span>}
+      <JudgedKey judged={judged} method={settings.method} />
+      {near && walked.length > 0 && <span className="mark"><i className="walk" />À pied probable</span>}
+      {near && ringed.length > 0 && <span className="mark"><i className="ring" />Terrain avalancheux</span>}
     </>
   )
 
@@ -753,8 +751,7 @@ export function App() {
         target={target}
         inset={inset}
         controls={controls}
-        risk={risk}
-        over={over}
+        judged={judged}
         spots={spots}
         spot={spot}
         known={known}
@@ -1043,12 +1040,6 @@ export function App() {
               {label}
             </span>
           ))}
-          {over.length > 0 && (
-            <span>
-              <i className="halo" />
-              Hors {settings.method.toUpperCase()}
-            </span>
-          )}
           {marks}
           <span role="status">
             {slopeWait ? 'Chargement…' : slopeError ? (

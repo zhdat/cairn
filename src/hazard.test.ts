@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Sample } from './geo'
-import { passages, slopeClass, smoothClasses } from './hazard'
+import { judgedLines, passages, slopeClass } from './hazard'
+import type { Verdict } from './method'
 import { CELL, exposureAt, Grid, N, relief, sector, slopeAt, type Exposure } from './terrain'
 import { windLoading, type Weather } from './weather'
 
@@ -101,12 +102,12 @@ describe('vent', () => {
   })
 })
 
-it('regroupe les petites portions sans jamais adoucir la pente', () => {
-  const classes = [0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1, 3, 1, 1, 1, 1, 1, 1]
-  const d = classes.map((_, i) => i * 20)
-  const out = smoothClasses(classes, d)
-  expect(out).toHaveLength(classes.length)
-  out.forEach((c, i) => expect(c).toBeGreaterThanOrEqual(classes[i]))
-  expect(out.filter((c, i) => i > 0 && c !== out[i - 1]).length).toBeLessThan(3)
-  expect(smoothClasses([2], [0])).toEqual([2])
+it('découpe toute la trace par verdict, le moins favorable l’emportant entre deux points', () => {
+  const line = [0, 1, 2, 3, 4, 5].map((lon) => ({ lon, lat: 45 }))
+  const cut = (v: Verdict[]) => judgedLines(line, v).map((j) => [j.state, j.line[0][0], j.line.at(-1)![0]])
+  expect(cut(['ok', 'ok', 'unknown', 'ok', 'ok', 'ok'])).toEqual([['ok', 0, 1], ['unknown', 1, 3], ['ok', 3, 5]])
+  // Un seul point hors limites reste visible.
+  expect(cut(['ok', 'ok', 'ok', 'slope', 'ok', 'ok'])).toEqual([['ok', 0, 2], ['out', 2, 4], ['ok', 4, 5]])
+  expect(cut(['unknown', 'above', 'stop', 'slope', 'above', 'stop'])).toEqual([['out', 0, 5]])
+  expect(judgedLines(line.slice(0, 1), ['ok'])).toEqual([])
 })

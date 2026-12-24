@@ -1,31 +1,19 @@
 import type { LineLayerSpecification } from 'maplibre-gl'
+import type { Judged } from './hazard'
 
-/** Dessin du risque sur la trace, commun à l'ordinateur et au téléphone. */
-export const OVER: LineLayerSpecification = {
-  id: 'over',
+/** Vert et rouge ne diffèrent pas que par la teinte : le rouge est bien plus sombre. */
+export const JUDGED_COLORS: Record<Judged['state'], string> = { ok: '#23a55a', unknown: '#7d8a96', out: '#c4002f' }
+
+/** Verdict de la méthode de réduction sur la trace, commun à l'ordinateur et au téléphone. Sans verdict, la trace reste bleue. */
+export const JUDGED: LineLayerSpecification = {
+  id: 'judged',
   type: 'line',
-  source: 'over',
-  layout: { 'line-cap': 'round', 'line-join': 'round' },
-  // Opaque : un halo transparent scintille sur les pentes colorées quand la carte bouge.
-  paint: { 'line-color': '#e0436a', 'line-width': 16 },
+  source: 'judged',
+  layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['match', ['get', 'state'], 'out', 2, 'unknown', 1, 0] },
+  paint: { 'line-color': ['match', ['get', 'state'], 'ok', JUDGED_COLORS.ok, 'out', JUDGED_COLORS.out, JUDGED_COLORS.unknown], 'line-width': 5.5 },
 }
-export const RISK_CASING: LineLayerSpecification = {
-  id: 'risk-casing',
-  type: 'line',
-  source: 'risk',
-  minzoom: 11.5,
-  layout: { 'line-cap': 'round', 'line-join': 'round' },
-  paint: { 'line-color': '#191919', 'line-width': 9 },
-}
-export const RISK: LineLayerSpecification = {
-  id: 'risk',
-  type: 'line',
-  source: 'risk',
-  // De loin, les portions ne feraient que quelques pixels : le halo suffit.
-  minzoom: 11.5,
-  layout: { 'line-join': 'round' },
-  paint: {
-    'line-color': ['match', ['get', 'level'], 1, '#f6e500', 2, '#f77a1b', 3, '#f01010', 4, '#c987b9', '#ffffff'],
-    'line-width': 5,
-  },
-}
+
+export const judgedData = (judged: Judged[]): GeoJSON.FeatureCollection => ({
+  type: 'FeatureCollection',
+  features: judged.map(({ state, line }) => ({ type: 'Feature', properties: { state }, geometry: { type: 'LineString', coordinates: line } })),
+})

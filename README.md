@@ -111,6 +111,10 @@ Une pente dominante est jugée au niveau de risque le plus élevé entre la trac
 En MRE et en MRP, la rose peut être corrigée à la main. La MRD ignore l'orientation. YETI, lui, demande de saisir la rose et
 affiche deux couleurs ; nous ne savons pas quelle limite il applique hors des orientations saisies.
 
+Sur la carte, la trace est verte dans les limites de la méthode, rouge hors de ces limites, grise quand le bulletin ou le relief
+manque, bleue tant qu'elle n'est pas jugée (ou pour un sport sans neige). Entre deux points, le verdict le moins favorable
+l'emporte. Vert ne veut pas dire sûr. La raideur se lit sur le calque des pentes et dans la liste des passages.
+
 ## Carte du risque
 
 Calque « Risque selon le bulletin » : la méthode choisie est appliquée à chaque maille du relief (7 m), au niveau du bulletin pour
@@ -151,8 +155,6 @@ utiliser leurs données ; l'export complet s'obtient auprès d'eux (data.avalanc
 La cause (préventif, skieur, naturel) est lue dans le récit par `src/avalanches.ts`. Une négation ou plusieurs causes
 citées donnent « cause non précisée ». Il n'existe pas, à notre connaissance, de source ouverte des tirs préventifs (PIDA).
 
-Sur la carte, les portions de moins de 80 m environ sont réunies à leur voisine en gardant la classe la plus raide ;
-la liste des passages garde les valeurs exactes.
 
 ## Critères de vigilance
 

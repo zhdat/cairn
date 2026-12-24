@@ -1,7 +1,7 @@
 import { covers, fetchBulletin, locate, rate, riskBetween, type Answer } from './bra'
 import { knownAt } from './clpa'
 import { densify, simplify, type LonLat, type Sample } from './geo'
-import { overLines, passages, riskLines } from './hazard'
+import { judgedLines, passages } from './hazard'
 import { elevations } from './ign'
 import { judgeAll, type Settings } from './method'
 import { canStore, keepTiles } from './offline'
@@ -131,8 +131,7 @@ export function assess(trip: Trip, settings: Settings) {
   )
   return {
     analysis, loading, rose, levels, summary,
-    risk: analysis ? riskLines(line, analysis.passages, analysis.exposures) : [],
-    over: analysis ? overLines(line, analysis.verdicts!) : [],
+    judged: analysis ? judgedLines(line, analysis.verdicts!) : [],
   }
 }
 

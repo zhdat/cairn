@@ -21,6 +21,28 @@ async function ask(query: string): Promise<Part[]> {
   }))
 }
 
+export type Trace = { path: LonLat[]; tricky: boolean }
+
+/** Tracés d'un secteur, sans leurs noms : `routesNear` les donne quand on en touche un. */
+export async function tracesIn(bounds: number[]): Promise<Trace[]> {
+  const res = await fetch(`${WFS}&PROPERTYNAME=the_geom,passage_delicat&COUNT=5000&BBOX=${bounds.join()},EPSG:4326`, { signal: AbortSignal.timeout(20_000) })
+  if (!res.ok) throw new Error(`Traces IGN : HTTP ${res.status}`)
+  const json: { numberMatched: number; features: { geometry: { coordinates: LonLat[] }; properties: { passage_delicat: boolean } }[] } = await res.json()
+  if (json.numberMatched > json.features.length) throw new Error('Traces IGN : secteur incomplet')
+  return distinct(json.features.map((f) => ({ path: f.geometry.coordinates, tricky: f.properties.passage_delicat })))
+}
+
+/** Un morceau partagé par plusieurs itinéraires est livré autant de fois, parfois à l'envers. Délicat pour un seul, il le reste. */
+export function distinct(traces: Trace[]): Trace[] {
+  const all = new Map<string, Trace>()
+  for (const t of traces) {
+    const [x, y] = t.path.reduce((s, p) => [s[0] + p[0], s[1] + p[1]], [0, 0])
+    const id = `${t.path.length}|${x.toFixed(5)}|${y.toFixed(5)}`
+    if (t.tricky || !all.has(id)) all.set(id, t)
+  }
+  return [...all.values()]
+}
+
 /** Noms des itinéraires qui passent à moins de `radius` degrés de latitude. */
 export async function routesNear([lon, lat]: LonLat, radius: number): Promise<string[]> {
   const w = radius / Math.cos((lat * Math.PI) / 180)

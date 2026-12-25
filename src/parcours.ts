@@ -17,13 +17,13 @@ export const PATHS: Record<Kind, { label: string; color: string }> = {
   road: { label: 'Vélo de route', color: '#4338ca' },
 }
 
-/** Carrés d'un demi-degré visibles, du plus proche du centre au plus lointain. */
-export function cellsIn([west, south, east, north]: Bounds): string[] {
-  const [x, y] = [((west + east) / 2) * PER_DEGREE - 0.5, ((south + north) / 2) * PER_DEGREE - 0.5]
+/** Carrés visibles, d'un demi-degré par défaut, du plus proche du centre au plus lointain. */
+export function cellsIn([west, south, east, north]: Bounds, per = PER_DEGREE, most = 16): string[] {
+  const [x, y] = [((west + east) / 2) * per - 0.5, ((south + north) / 2) * per - 0.5]
   const out: [number, number][] = []
-  for (let c = Math.floor(west * PER_DEGREE); c <= Math.floor(east * PER_DEGREE); c++)
-    for (let r = Math.floor(south * PER_DEGREE); r <= Math.floor(north * PER_DEGREE); r++) out.push([c, r])
-  return out.sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y)).slice(0, 16).map((c) => c.join())
+  for (let c = Math.floor(west * per); c <= Math.floor(east * per); c++)
+    for (let r = Math.floor(south * per); r <= Math.floor(north * per); r++) out.push([c, r])
+  return out.sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y)).slice(0, most).map((c) => c.join())
 }
 
 async function get<T>(id: string): Promise<T> {

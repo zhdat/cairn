@@ -35,6 +35,7 @@ import {
 import { commandOf, type Command } from './shortcuts'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { useStable } from './useStable'
+import { useTraces } from './useTraces'
 import { SendDialog } from './SendDialog'
 import { PEEK, PEEK_RISK, Sheet, snapHeight, useMedia, type Snap } from './Sheet'
 import { HINT, Start, START, START_KNOWN } from './Start'
@@ -169,6 +170,7 @@ export function App() {
   const [trails, setTrails] = useState(false)
   const [rides, setRides] = useState(false)
   const paths = useParcours(trails, rides, view)
+  const traces = useTraces(known, view)
   const [searched, setSearched] = useState<Place | null>(null)
   const [past, setPast] = useState(false)
   const [pastState, setPastState] = useState<PastState>('loading')
@@ -963,6 +965,7 @@ export function App() {
         spots={spots}
         spot={spot}
         known={known}
+        traces={traces}
         past={past}
         seen={reported}
         nights={trek?.nights ?? NO_NIGHTS}

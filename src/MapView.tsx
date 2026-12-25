@@ -18,6 +18,7 @@ import { DANGER_ZOOMS, dangerTile } from './dangerTile'
 import type { Leg } from './route'
 import { SNOW, SNOW_ZOOMS, snowTile } from './snowTile'
 import { JUDGED, judgedData } from './trackLayers'
+import { TRACES_ZOOM, type Traces } from './useTraces'
 import type { Webcam } from './webcams'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -86,6 +87,8 @@ type Props = {
   spot: number
   /** Itinéraires connus et avalanches passées. */
   known: boolean
+  /** Les mêmes itinéraires en lignes, vus de près. */
+  traces: Traces
   past: boolean
   /** Avalanches signalées à afficher. */
   seen: Avalanche[]
@@ -126,6 +129,7 @@ const SHOWN: maplibregl.ExpressionSpecification = ['coalesce', ['feature-state',
 const FADE = 280
 const PHOTO = 'ORTHOIMAGERY.ORTHOPHOTOS'
 const VIEW = 'cairn.view'
+const PETZL = 'Itinéraires d’hiver © <a href="https://www.petzl.com/fondation/s/?language=fr">Fondation Petzl</a>, IGN'
 /** Sans fondu : sur des calques transparents, il fait clignoter les tuiles une à une. */
 const STEADY = { 'raster-fade-duration': 0 }
 const LINES = ['line', 'line-unsure']
@@ -279,8 +283,9 @@ export const MapView = memo(function MapView(props: Props) {
           known: {
             ...raster(KNOWN, 16),
             minzoom: 6,
-            attribution: 'Itinéraires d’hiver © <a href="https://www.petzl.com/fondation/s/?language=fr">Fondation Petzl</a>, IGN',
+            attribution: PETZL,
           },
+          traces: { type: 'geojson', data: NOTHING, attribution: PETZL },
           past: {
             type: 'raster',
             tiles: [CLPA],
@@ -342,6 +347,16 @@ export const MapView = memo(function MapView(props: Props) {
           { id: 'slopes', type: 'raster', source: 'slopes', paint: STEADY },
           { id: 'past', type: 'raster', source: 'past', layout: { visibility: 'none' }, paint: { ...STEADY, 'raster-opacity': 0.45 } },
           { id: 'known', type: 'raster', source: 'known', layout: { visibility: 'none' }, paint: STEADY },
+          // Comme sur l'image de l'IGN : même bleu, passages délicats en pointillés.
+          ...[false, true].map((tricky): maplibregl.LineLayerSpecification => ({
+            id: tricky ? 'traces-tricky' : 'traces',
+            type: 'line',
+            source: 'traces',
+            minzoom: TRACES_ZOOM,
+            filter: ['==', ['get', 'tricky'], tricky],
+            layout: { visibility: 'none', 'line-cap': tricky ? 'butt' : 'round', 'line-join': 'round' },
+            paint: { 'line-color': '#003dc4', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.5, 16, 4], ...(tricky && { 'line-dasharray': [1.4, 1.1] }) },
+          })),
           ...(['parcours-casing', 'parcours'] as const).map((id): maplibregl.LineLayerSpecification => ({
             id,
             type: 'line',
@@ -694,7 +709,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, line, target, judged, spots, spot, known, past, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, line, target, judged, spots, spot, known, traces, past, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -896,11 +911,31 @@ export const MapView = memo(function MapView(props: Props) {
   useEffect(
     () =>
       whenReady((m) => {
-        m.setLayoutProperty('known', 'visibility', known ? 'visible' : 'none')
+        for (const id of ['known', 'traces', 'traces-tricky']) m.setLayoutProperty(id, 'visibility', known ? 'visible' : 'none')
         m.setLayoutProperty('past', 'visibility', past ? 'visible' : 'none')
       }),
     [known, past],
   )
+  useEffect(
+    () =>
+      whenReady((m) =>
+        (m.getSource('traces') as maplibregl.GeoJSONSource).setData({
+          type: 'FeatureCollection',
+          features: traces.lines.map(({ path, tricky }) => ({ type: 'Feature', properties: { tricky }, geometry: { type: 'LineString', coordinates: path } })),
+        }),
+      ),
+    [traces.lines],
+  )
+  // Tant qu'il manque des lignes, l'image reste dessous : un itinéraire ne disparaît jamais.
+  useEffect(() => {
+    const map = mapRef.current!
+    const swap = () => map.setLayerZoomRange('known', 0, traces.ready ? TRACES_ZOOM : 24)
+    if (!traces.ready) return whenReady(swap)
+    // Au repos, donc une fois les lignes dessinées : sinon, tout s'effacerait un instant.
+    map.once('idle', swap)
+    map.triggerRepaint()
+    return () => void map.off('idle', swap)
+  }, [traces.ready])
   /** Opacité actuelle de chaque passage encore visible. */
   const glow = useRef(new Map<number, number>())
   useEffect(

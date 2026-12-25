@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, Bike, Check, ChevronLeft, ChevronRight, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
+  ArrowLeftRight, Bike, Check, ChevronLeft, ChevronRight, CircleQuestionMark, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
   PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, Undo2, Upload, WandSparkles, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -29,6 +29,8 @@ import { km, metres, Profile } from './Profile'
 import {
   add, convert, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
 } from './route'
+import { commandOf, type Command } from './shortcuts'
+import { ShortcutsDialog } from './ShortcutsDialog'
 import { useStable } from './useStable'
 import { SendDialog } from './SendDialog'
 import { PEEK, PEEK_RISK, Sheet, snapHeight, useMedia, type Snap } from './Sheet'
@@ -40,6 +42,7 @@ import { pointRisks } from './odds'
 import { summarize } from './summary'
 import { avalancheSeason, daysTo, inDays, LAST_FORECAST } from './season'
 import { SECTORS, sector, TooLong } from './terrain'
+import { Tour, toured, type TourId } from './Tour'
 import { onFoot, rings, typical } from './typical'
 import { windLoading } from './weather'
 import type { Webcam } from './webcams'
@@ -218,12 +221,15 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Une fenêtre ouverte (tutoriel, QR code, raccourcis) garde ses touches.
+      if (document.querySelector('dialog[open]')) return
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
         else undo()
-      } else if (e.key === 'Delete' || e.key === 'Backspace') removeSelected()
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') (e.preventDefault(), redo())
+      else if (e.key === 'Delete' || e.key === 'Backspace') removeSelected()
       else if (e.key === 'Escape') (setSelected(null), setDrawing(false), setPicked(null), setStep(null))
     }
     window.addEventListener('keydown', onKey)
@@ -511,6 +517,54 @@ export function App() {
       }
     if (SPORTS[next].snow !== SPORTS[sport].snow) setSlopes(SPORTS[next].snow ? 0.5 : 0)
   }
+  const [keys, setKeys] = useState(false)
+  const [tour, setTour] = useState<TourId | null>(null)
+  const guideMe = useStable((id: TourId = enough ? 'trace' : 'start') => {
+    setLayers(false)
+    setOpen(true)
+    if (id === 'trace' && !wide) {
+      // Sur téléphone, le nom et l'export ne se voient que dans cet onglet, volet ouvert.
+      setTab('profile')
+      setSnap('half')
+    }
+    setTour(id)
+  })
+  // La première fois, puis à la première trace. Une trace déjà là sans tutoriel vu : quelqu'un qui connaît le site.
+  useEffect(() => {
+    if (tour || drawing || creating || sending || layers || keys) return
+    if (!enough) {
+      if (!toured('start')) guideMe('start')
+    } else if (stats.ready && !routing && toured('start') && !toured('trace')) guideMe('trace')
+  }, [tour, drawing, creating, sending, layers, keys, enough, stats.ready, routing, guideMe])
+  /** Chaque raccourci fait ce que fait son bouton, et rien quand ce bouton n'est pas là. */
+  const command = useStable((c: Command) => {
+    const run: Record<Command, () => void> = {
+      draw: () => !creating && (setDrawing(!drawing), setSelected(null)),
+      follow: () => drawing && setFollow(!follow),
+      create: () => !drawing && (setCreating(true), setOpen(true), setSnap('full')),
+      import: () => !creating && !drawing && file.current!.click(),
+      export: () => enough && settled && !routing && !creating && exportFile(),
+      search: () => document.querySelector<HTMLInputElement>('.search input')?.focus(),
+      layers: () => setLayers(!layers),
+      tilt,
+      slopes: () => (setSlopes(slopes ? 0 : 0.5), setDanger(false)),
+      base: () => setBase(base === 'plan' ? 'photo' : base === 'photo' ? 'snow' : 'plan'),
+      panel: () => wide && enough && !creating && setOpen(!open),
+      keys: () => setKeys(true),
+    }
+    run[c]()
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const c = document.querySelector('dialog[open]') ? null : commandOf(e)
+      if (!c) return
+      // Sinon la lettre s'écrirait dans le champ de recherche qui vient de s'ouvrir.
+      e.preventDefault()
+      command(c)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [command])
   const message = failed ? 'Profil indisponible.' : settled ? 'Aucune altitude connue sur cette trace.' : 'Calcul du profil…'
 
   /** Itinéraires proposés pour ce sport, affichés ou non ; null s'il n'y en a pas. */
@@ -803,15 +857,18 @@ export function App() {
   const controls = useMemo(
     () => (
       <>
-        <button aria-pressed={tilted} onClick={tilt} aria-label="Vue 3D" title="Vue 3D">
+        <button aria-pressed={tilted} onClick={tilt} aria-label="Vue 3D" title="Vue 3D (V)">
           3D
         </button>
-        <button aria-expanded={layers} onClick={() => setLayers(!layers)} aria-label="Calques" title="Calques">
+        <button aria-expanded={layers} onClick={() => setLayers(!layers)} aria-label="Calques" title="Calques (C)">
           <Layers size={21} />
+        </button>
+        <button onClick={() => guideMe()} aria-label="Aide" title="Aide : revoir le tutoriel">
+          <CircleQuestionMark size={21} />
         </button>
       </>
     ),
-    [tilted, layers, tilt],
+    [tilted, layers, tilt, guideMe],
   )
   // Des fonctions qui ne changent jamais : la carte n'est redessinée que si ce qu'elle montre change.
   const onMap = {
@@ -928,6 +985,8 @@ export function App() {
         )}
       </div>
 
+      {tour && <Tour id={tour} onClose={() => setTour(null)} />}
+      {keys && <ShortcutsDialog onClose={() => setKeys(false)} />}
       {sending && (
         <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)), guide: trek?.guide }} onClose={() => setSending(false)} />
       )}
@@ -1147,6 +1206,7 @@ export function App() {
             {webcams.state === 'ok' && <p>Touche une caméra pour ouvrir l'image chez son exploitant. Liste tenue par les membres de Camptocamp, incomplète.</p>}
           </Overlay>
           <GlassSwitch />
+          {wide && <button className="link show-keys" onClick={() => setKeys(true)}>Raccourcis clavier</button>}
         </LayersPanel>
       )}
 
@@ -1290,6 +1350,9 @@ function Search({ onPick }: { onPick(p: Place): void }) {
         type="search"
         value={q}
         onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') (setQ(''), e.currentTarget.blur())
+        }}
         placeholder="Sommet, col, village…"
         aria-label="Rechercher un lieu"
       />

@@ -19,6 +19,7 @@ import { Scanner } from './Scanner'
 import { Sheet, type Snap } from './Sheet'
 import { daysTo, tooFar } from './season'
 import { SPORTS, type Sport } from './sport'
+import { Tour, toured } from './Tour'
 import { SECTORS, sector, TooLong } from './terrain'
 import { assess, forget, inSeason, load, outdated, prepare, type Trip } from './trip'
 import { codeIn, receiveTrace, type Trace } from './transfer'
@@ -313,6 +314,8 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onCreat
   }, [fix])
 
   const [snap, setSnap] = useState<Snap>('peek')
+  // Qui s'est déjà situé sur une trace connaît l'application.
+  const [tour, setTour] = useState(() => !locate && !toured('field'))
   const [slopes, setSlopes] = useState(false)
   const [hover, setHover] = useState<number | null>(null)
   const [picked, setPicked] = useState<number | null>(null)
@@ -486,8 +489,10 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onCreat
             </button>
           </div>
           <GlassSwitch />
+          <button className="link" onClick={() => (setSnap('peek'), setTour(true))}>Revoir le tutoriel</button>
         </div>
       </Sheet>
+      {tour && <Tour id="field" onClose={() => setTour(false)} />}
     </div>
   )
 }

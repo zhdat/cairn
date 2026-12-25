@@ -67,6 +67,9 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/MapView.tsx` : carte et édition de la trace
 - `src/Layers.tsx` : volet des calques (`src/thumbs` : vignettes, tirées de la carte)
 - `src/Start.tsx` : écran de départ, sans trace
+- `src/Tour.tsx`, `src/tourPlace.ts` : tutoriel (première visite, première trace, première sortie sur téléphone), rouvert par le bouton « Aide » ; ses
+  textes sont à relire quand l'interface change
+- `src/shortcuts.ts`, `src/ShortcutsDialog.tsx` : raccourcis clavier, et leur liste (touche « ? »)
 - `src/Menu.tsx` : menu « … » de la trace
 - `src/Profile.tsx` : profil altimétrique
 - `src/Panels.tsx` : vigilance neige et météo

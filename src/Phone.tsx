@@ -1,5 +1,6 @@
 import { Bike, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, TreePine, TriangleAlert, Upload, WandSparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createCursor } from './cursor'
 import { nextOuting, startTime } from './Conditions'
 import { brief, Create, MoreButton, Origin, Sights, type More } from './Create'
 import type { Proposal } from './generate'
@@ -317,7 +318,7 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onCreat
   // Qui s'est déjà situé sur une trace connaît l'application.
   const [tour, setTour] = useState(() => !locate && !toured('field'))
   const [slopes, setSlopes] = useState(false)
-  const [hover, setHover] = useState<number | null>(null)
+  const [cursor] = useState(createCursor)
   const [picked, setPicked] = useState<number | null>(null)
   const [target, setTarget] = useState<{ points: LonLat[] } | null>(() => ({ points: path }))
   const card = useRef<HTMLDivElement>(null)
@@ -358,13 +359,12 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onCreat
   /** Départ lointain : ni bulletin ni météo de demain. Un niveau choisi à la main reste possible. */
   const later = season && tooFar(trip.start) && settings.level === null
   const old = season && !later ? outdated(trip, now()) : null
-  const shown = hover ?? on?.i ?? null
 
   return (
     <div className="app narrow phone">
       <PhoneMap
         asides={asides} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
-        cursor={hover === null ? null : path[hover]}
+        cursor={cursor} points={line}
         bottom={snap === 'peek' ? peek : innerHeight * 0.5}
         onDrag={() => setFollowing(false)}
       />
@@ -430,8 +430,8 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onCreat
           <h2>{trip.name}</h2>
           <Profile
             samples={line}
-            hover={shown}
-            onHover={setHover}
+            cursor={cursor}
+            rest={on?.i}
             message="Altitudes indisponibles."
             bands={bands}
             focus={part}

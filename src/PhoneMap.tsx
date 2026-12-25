@@ -1,6 +1,7 @@
 import * as maplibregl from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef } from 'react'
+import { useCursorMark, type Cursor } from './cursor'
 import type { LonLat } from './geo'
 import type { Judged } from './hazard'
 import { KEPT, keptTile, MAX_ZOOM } from './offline'
@@ -33,7 +34,9 @@ type Props = {
   /** La carte reste centrée sur la position. */
   following: boolean
   /** Point montré en parcourant le profil. */
-  cursor: LonLat | null
+  cursor: Cursor
+  /** Points du profil, dans le même ordre. */
+  points: { lon: number; lat: number }[]
   /** Cadrage demandé ; un nouvel objet déclenche le déplacement. */
   target: { points: LonLat[] } | null
   /** Hauteur (px) masquée par le volet. */
@@ -66,7 +69,7 @@ export function PhoneMap(props: Props) {
         version: 8,
         sources: {
           plan: raster(KEPT('plan'), 5), slopes: raster(KEPT('slopes'), 11),
-          track: geojson(), spot: geojson(), judged: geojson(), ends: geojson(), accuracy: geojson(), here: geojson(), cursor: geojson(),
+          track: geojson(), spot: geojson(), judged: geojson(), ends: geojson(), accuracy: geojson(), here: geojson(),
         },
         layers: [
           { id: 'blank', type: 'background', paint: { 'background-color': '#dfe5e9' } },
@@ -87,7 +90,6 @@ export function PhoneMap(props: Props) {
             id: 'ends', type: 'circle', source: 'ends',
             paint: { 'circle-radius': 7, 'circle-color': ['case', ['==', ['get', 'start'], true], '#1757ac', ['==', ['get', 'park'], true], '#00a3e0', ['==', ['get', 'park'], false], '#1f8a4c', '#191919'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 },
           },
-          { id: 'cursor', type: 'circle', source: 'cursor', paint: { 'circle-radius': 8, 'circle-color': '#191919', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
           { id: 'accuracy', type: 'fill', source: 'accuracy', paint: { 'fill-color': '#00b0f0', 'fill-opacity': 0.18 } },
           { id: 'here-casing', type: 'circle', source: 'here', paint: { 'circle-radius': 14, 'circle-color': '#fff' } },
           { id: 'here', type: 'circle', source: 'here', paint: { 'circle-radius': 10, 'circle-color': '#00a3e0', 'circle-stroke-color': '#06324a', 'circle-stroke-width': 2 } },
@@ -102,7 +104,7 @@ export function PhoneMap(props: Props) {
     return () => map.remove()
   }, [])
 
-  const { asides, line, judged, spot, slopes, fix, following, cursor, target, bottom } = props
+  const { asides, line, judged, spot, slopes, fix, following, cursor, points, target, bottom } = props
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
     if (map.getLayer('here')) {
@@ -119,7 +121,7 @@ export function PhoneMap(props: Props) {
   useEffect(() => set('ends', line.length ? [point(line.at(-1)!, { start: false }), point(line[0], { start: true }), ...asides.map(({ at, park }) => point(at, { park }))] : []), [line, asides])
   useEffect(() => whenReady((m) => (m.getSource('judged') as maplibregl.GeoJSONSource).setData(judgedData(judged))), [judged])
   useEffect(() => set('spot', spot.length ? [path(spot)] : []), [spot])
-  useEffect(() => set('cursor', cursor ? [point(cursor)] : []), [cursor])
+  useCursorMark(mapRef, cursor, points)
   useEffect(() => set('here', fix ? [point(fix.at)] : []), [fix])
   useEffect(() => set('accuracy', fix && fix.accuracy > 15 ? [circle(fix.at, fix.accuracy)] : []), [fix])
   useEffect(() => whenReady((m) => void m.setLayoutProperty('slopes', 'visibility', slopes ? 'visible' : 'none')), [slopes])

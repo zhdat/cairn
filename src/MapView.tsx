@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { age, cause, CAUSES, type Avalanche } from './avalanches'
 import { CLPA, drawTile } from './clpa'
 import { Compass } from './compass'
+import { useCursorMark, type Cursor } from './cursor'
 import type { Night } from './generate'
 import type { LonLat } from './geo'
 import type { Judged } from './hazard'
@@ -69,7 +70,9 @@ type Props = {
   webcams: Webcam[]
   /** Vue en relief, orientable. */
   relief: boolean
-  cursor: LonLat | null
+  cursor: Cursor
+  /** Points du profil, dans le même ordre. */
+  line: { lon: number; lat: number }[]
   /** Cadrage demandé ; un nouvel objet déclenche le déplacement. */
   target: { points: LonLat[]; /** Serrer au plus près, pour un passage. */ close?: boolean } | null
   /** Largeur et hauteur (px) masquées par les panneaux. */
@@ -311,7 +314,6 @@ export const MapView = memo(function MapView(props: Props) {
             attribution: 'Webcams © <a href="https://www.camptocamp.org">Camptocamp</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/deed.fr">CC BY-SA</a>)',
           },
           parcours: { type: 'geojson', data: NOTHING, attribution: 'Parcours © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, parcs et départements (<a href="https://geotrek.fr">Geotrek</a>)' },
-          cursor: { type: 'geojson', data: trackData([], [], null) },
         },
         layers: [
           // Visible là où l'image satellite manque : une photo d'été y ferait croire à l'absence de neige.
@@ -436,18 +438,6 @@ export const MapView = memo(function MapView(props: Props) {
               'circle-color': ['match', ['get', 'role'], 'selected', '#191919', 'mid', '#fff', '#1757ac'],
               'circle-stroke-color': ['match', ['get', 'role'], 'mid', '#1757ac', '#fff'],
               'circle-stroke-width': 2,
-            },
-          },
-          {
-            id: 'cursor',
-            type: 'circle',
-            source: 'cursor',
-            filter: ['has', 'role'],
-            paint: {
-              'circle-radius': 8,
-              'circle-color': '#191919',
-              'circle-stroke-color': '#fff',
-              'circle-stroke-width': 3,
             },
           },
         ],
@@ -704,11 +694,11 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, target, judged, spots, spot, known, past, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, line, target, judged, spots, spot, known, past, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
-    if (map.getLayer('cursor')) {
+    if (map.getLayer('vertices')) {
       fn(map)
       return
     }
@@ -972,13 +962,7 @@ export const MapView = memo(function MapView(props: Props) {
       .addTo(mapRef.current!)
     return () => void popup.remove()
   }, [choice])
-  useEffect(
-    () =>
-      whenReady((m) =>
-        (m.getSource('cursor') as maplibregl.GeoJSONSource).setData(trackData(cursor ? [cursor] : [], [], null)),
-      ),
-    [cursor],
-  )
+  useCursorMark(mapRef, cursor, line)
   useEffect(() => {
     if (!target?.points.length) return
     const bounds = new maplibregl.LngLatBounds()

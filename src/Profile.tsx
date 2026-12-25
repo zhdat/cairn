@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { useCursor, type Cursor } from './cursor'
 import { gradients, type Sample } from './geo'
 
 const CLASSES = ['< 10 %', '10–20 %', '20–30 %', '> 30 %']
@@ -28,7 +29,7 @@ type Chart = {
 }
 type Band = { from: number; to: number; color: string }
 
-/** Partie fixe du profil : la redessiner à chaque mouvement du pointeur le ferait traîner. */
+/** Partie fixe du profil. */
 const Drawing = memo(function Drawing({ chart, samples, bands, w, h }: { chart: Chart; samples: Sample[]; bands: Band[]; w: number; h: number }) {
   return (
     <>
@@ -71,9 +72,33 @@ const Drawing = memo(function Drawing({ chart, samples, bands, w, h }: { chart: 
   )
 })
 
-type Props = { samples: Sample[]; hover: number | null; onHover(i: number | null): void; message: string; note(i: number): string; bands: Band[]; /** Portion choisie dans le carnet. */ focus?: { from: number; to: number } | null }
+type Mark = { chart: Chart; samples: Sample[]; grads: (number | null)[]; cursor: Cursor; rest: number | null; note(i: number): string; w: number }
 
-export function Profile({ samples, hover, onHover, message, note, bands, focus }: Props) {
+/** Point parcouru. Seule cette partie suit le pointeur, par des déplacements qui ne redessinent pas la courbe. */
+function Follow({ chart, samples, grads, cursor, rest, note, w }: Mark) {
+  const i = useCursor(cursor) ?? rest
+  const s = i === null ? undefined : samples[i]
+  if (i === null || !s) return null
+  const g = grads[i]
+  const x = chart.x(s.d)
+  return (
+    <>
+      <i className="cross" style={{ top: M.top, bottom: M.bottom, transform: `translateX(${x - 0.5}px)` }} />
+      {s.ele !== null && <i className="dot" style={{ transform: `translate(${x}px, ${chart.y(s.ele)}px)` }} />}
+      <div className="tip" style={{ transform: `translateX(${Math.min(Math.max(x, 130), w - 130)}px) translateX(-50%)` }}>
+        <b>{s.ele === null ? 'Altitude inconnue' : `${metres(s.ele)} m`}</b>
+        <span>
+          {km(s.d)} km{g !== null && ` · ${g > 0 ? '+' : ''}${Math.round(g)} %`}
+          {note(i)}
+        </span>
+      </div>
+    </>
+  )
+}
+
+type Props = { samples: Sample[]; cursor: Cursor; /** Point montré quand rien n'est parcouru. */ rest?: number | null; message: string; note(i: number): string; bands: Band[]; /** Portion choisie dans le carnet. */ focus?: { from: number; to: number } | null }
+
+export function Profile({ samples, cursor, rest = null, message, note, bands, focus }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const [{ w, h }, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -130,10 +155,8 @@ export function Profile({ samples, hover, onHover, message, note, bands, focus }
       if (samples[m].d < d) a = m
       else b = m
     }
-    onHover(d - samples[a].d < samples[b].d - d ? a : b)
+    cursor.set(d - samples[a].d < samples[b].d - d ? a : b)
   }
-  const s = hover === null ? undefined : samples[hover]
-  const g = hover === null ? null : grads[hover]
 
   return (
     <figure className="profile">
@@ -154,14 +177,14 @@ export function Profile({ samples, hover, onHover, message, note, bands, focus }
         aria-label="Profil altimétrique. Flèches gauche et droite pour parcourir la trace."
         onPointerDown={(e) => point(e.clientX)}
         onPointerMove={(e) => point(e.clientX)}
-        onPointerLeave={() => onHover(null)}
-        onBlur={() => onHover(null)}
+        onPointerLeave={() => cursor.set(null)}
+        onBlur={() => cursor.set(null)}
         onKeyDown={(e) => {
           const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
           if (!step) return
           e.preventDefault()
           const jump = step * Math.max(1, Math.round(samples.length / 100))
-          onHover(Math.min(samples.length - 1, Math.max(0, (hover ?? 0) + jump)))
+          cursor.set(Math.min(samples.length - 1, Math.max(0, (cursor.get() ?? rest ?? 0) + jump)))
         }}
       >
         {chart ? (
@@ -170,28 +193,11 @@ export function Profile({ samples, hover, onHover, message, note, bands, focus }
               <rect className="focus" x={chart.x(samples[focus.from].d)} y={M.top} width={Math.max(3, chart.x(samples[focus.to].d) - chart.x(samples[focus.from].d))} height={h - M.top - M.bottom} />
             )}
             <Drawing chart={chart} samples={samples} bands={bands} w={w} h={h} />
-            {s && (
-              <g>
-                <line className="cross" x1={chart.x(s.d)} x2={chart.x(s.d)} y1={M.top} y2={h - M.bottom} />
-                {s.ele !== null && <circle cx={chart.x(s.d)} cy={chart.y(s.ele)} r={5} />}
-              </g>
-            )}
           </svg>
         ) : (
           <p className="empty">{message}</p>
         )}
-        {chart && s && (
-          <div
-            className="tip"
-            style={{ left: Math.min(Math.max(chart.x(s.d), 130), w - 130) }}
-          >
-            <b>{s.ele === null ? 'Altitude inconnue' : `${metres(s.ele)} m`}</b>
-            <span>
-              {km(s.d)} km{g !== null && ` · ${g > 0 ? '+' : ''}${Math.round(g)} %`}
-              {note(hover!)}
-            </span>
-          </div>
-        )}
+        {chart && <Follow chart={chart} samples={samples} grads={grads} cursor={cursor} rest={rest} note={note} w={w} />}
       </div>
     </figure>
   )

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnownZones, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
 import { MethodControls, OutingPicker, SafeDistance, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
 import { cause, CAUSES, type Avalanche, type Cause } from './avalanches'
+import { createCursor } from './cursor'
 import { covers, LEVELS, rate, riskBetween, type Answer } from './bra'
 import { Create, Proposals, Stages, type More as Search } from './Create'
 import { FAR, NAMED, OUT, UNDER, UNKNOWN, WOODED } from './danger'
@@ -140,7 +141,7 @@ export function App() {
     return () => clearTimeout(t)
   }, [slopeLoading])
   const [slopeError, setSlopeError] = useState(false)
-  const [hover, setHover] = useState<number | null>(null)
+  const [cursor] = useState(createCursor)
   const [target, setTarget] = useState<{ points: LonLat[]; close?: boolean } | null>(null)
   const [picked, setPicked] = useState<{ line: unknown; from: number; to: number } | null>(null)
   /** Repère du carnet montré sur la carte et le profil. */
@@ -204,21 +205,21 @@ export function App() {
   const commit = useCallback((change: (p: Plan) => Plan) => {
     setHistory((h) => ({ past: [...h.past.slice(-99), h.plan], plan: change(h.plan), future: [] }))
     setSelected(null)
-    setHover(null)
+    cursor.set(null)
   }, [])
   const undo = useCallback(() => {
     setHistory((h) =>
       h.past.length ? { past: h.past.slice(0, -1), plan: h.past.at(-1)!, future: [h.plan, ...h.future] } : h,
     )
     setSelected(null)
-    setHover(null)
+    cursor.set(null)
   }, [])
   const redo = useCallback(() => {
     setHistory((h) =>
       h.future.length ? { past: [...h.past, h.plan], plan: h.future[0], future: h.future.slice(1) } : h,
     )
     setSelected(null)
-    setHover(null)
+    cursor.set(null)
   }, [])
   const removeSelected = useCallback(() => {
     if (selected !== null) commit((p) => remove(p, selected))
@@ -442,11 +443,11 @@ export function App() {
         forced={settings.level !== null}
         wet={[...bulletins.values()].some((b) => b.problems?.some((p) => p === 4 || p === 5))}
         onChange={change}
-        onHover={setHover}
+        onHover={cursor.set}
         onShow={(i) => {
           setSnap((s) => (s === 'full' ? 'half' : s))
           setDrawing(false)
-          setHover(i)
+          cursor.set(i)
           setTarget({ points: line.slice(Math.max(0, i - 8), i + 9).map((q) => [q.lon, q.lat]), close: true })
         }}
       />
@@ -548,7 +549,6 @@ export function App() {
   }
 
   const value = (v: number | null) => (stats.ready && v !== null ? `${metres(v)} m` : '–')
-  const at = hover === null ? undefined : samples[hover]
   const enough = points.length > 1
   const lost = legs.filter((l) => l.state === 'none').length
   const time = stats.ready ? duration(sport, stats.distance, stats.up, stats.down) : null
@@ -614,7 +614,6 @@ export function App() {
   /** Itinéraires proposés pour ce sport, affichés ou non ; null s'il n'y en a pas. */
   const listed = sport === 'trail' ? trails : sport === 'bike' ? rides : SPORTS[sport].snow ? known : null
 
-  const cursor = useMemo(() => (at ? ([at.lon, at.lat] as LonLat) : null), [at])
   const tools = drawing || enough || history.past.length > 0 || history.future.length > 0
   const peek = SPORTS[sport].snow ? PEEK_RISK : PEEK
   const sheet = enough || creating ? snapHeight(snap === 'full' ? 'half' : snap, peek) : drawing ? HINT : listed ? START_KNOWN : START
@@ -630,8 +629,7 @@ export function App() {
   const profile = (
     <Profile
       samples={samples}
-      hover={hover}
-      onHover={setHover}
+      cursor={cursor}
       message={message}
       bands={bands}
       focus={stepAt === null ? null : parts?.[stepAt]}
@@ -957,6 +955,7 @@ export function App() {
         webcams={cams && webcams.state === 'ok' ? webcams.value : NO_CAMS}
         relief={tilted}
         cursor={cursor}
+        line={line}
         target={target}
         inset={inset}
         controls={controls}

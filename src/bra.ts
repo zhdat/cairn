@@ -106,15 +106,18 @@ export function covers(b: Bulletin, start: string): 'yes' | 'too-late' | 'too-ea
   return start >= b.issued || start.slice(0, 10) === b.until.slice(0, 10) ? 'yes' : 'too-early'
 }
 
-/** Risque le plus élevé, évolution comprise, entre deux altitudes. Dans le doute, le plus élevé du massif. */
-export function riskBetween(b: Bulletin, low: number | null, high: number | null): number | null {
+/** Risque le plus élevé entre deux altitudes, avant puis après l'évolution annoncée. Dans le doute, le plus élevé du massif. */
+export function levelsBetween(b: Bulletin, low: number | null, high: number | null): { now: number; later: number } | null {
   if (!b.risks) return null
   const kept = b.risks.filter((_, i) => {
     if (b.altitude === null || low === null || high === null) return true
     return i === 0 ? low < b.altitude : high >= b.altitude
   })
-  return Math.max(...kept.flatMap((r) => [r.level, r.later ?? 0]))
+  const now = Math.max(...kept.map((r) => r.level))
+  return { now, later: Math.max(now, ...kept.map((r) => r.later ?? 0)) }
 }
+/** Risque le plus élevé, évolution comprise. */
+export const riskBetween = (b: Bulletin, low: number | null, high: number | null): number | null => levelsBetween(b, low, high)?.later ?? null
 
 export type Rating = {
   level: number | null

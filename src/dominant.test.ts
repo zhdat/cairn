@@ -9,14 +9,20 @@ const hill = (wide: number, high: number) => (e: number, n: number) =>
   2000 + n * tan(20) + Math.min(high, Math.max(0, n - 700)) * (tan(37) - tan(20)) * Math.min(1, Math.max(0, 1 - (Math.abs(e - 1000) - wide / 2) / 200))
 const at = (level: number, method: Settings['method'] = 'mrd'): Settings => ({ ...DEFAULTS, method, level })
 
-function trace(z: ReturnType<typeof hill>, n: number, s: Settings) {
+function ground(z: ReturnType<typeof hill>) {
   const g = new Grid()
   // À l'équateur, une maille projetée mesure 10 m réels.
   for (const tx of [-1, 0, 1])
     for (const ty of [-1, 0, 1])
       g.set(tx, ty, new Float32Array(N * N).map((_, i) => z((tx * N + (i % N)) * CELL, (ty * N + N - 1 - Math.floor(i / N)) * CELL)))
-  return judge(2000, exposureAt(g, lonLat(1005, n + 5)), undefined, s)
+  return g
 }
+const trace = (z: ReturnType<typeof hill>, n: number, s: Settings) => judge(2000, exposureAt(ground(z), lonLat(1005, n + 5)), undefined, s)
+it('mesure la raideur des pentes qui dominent, grandes ou proches puis toutes', () => {
+  const seen = (z: ReturnType<typeof hill>, n: number) => exposureAt(ground(z), lonLat(1005, n + 5)).whole!.map(Math.round)
+  expect(seen(hill(500, 100), 580)).toEqual([37, 37])
+  expect(seen(hill(100, 60), 580)).toEqual([0, 37])
+})
 function map(z: ReturnType<typeof hill>, n: number, s: Settings) {
   const codes = dangerMap({
     z: new Float32Array(N * N).map((_, i) => z((i % N) * CELL, Math.floor(i / N) * CELL)), width: N, margin: 0, cell: CELL,

@@ -542,6 +542,8 @@ export const Vigilance = memo(function Vigilance(props: {
   /** Premier point du passage montré sur la carte. */
   picked: number | null
   onPick(p: Passage, a: Analysis): void
+  /** Graphique des points clés. */
+  keys?: ReactNode
 }) {
   const { analysis: a, exposures: e, stale } = props
   if (props.empty) return <p className="empty">Trace un itinéraire : les passages à surveiller s'afficheront ici.</p>
@@ -566,6 +568,7 @@ export const Vigilance = memo(function Vigilance(props: {
           {stale && <p className="wait">Trace modifiée, nouvelle analyse en cours…</p>}
           <Reduction settings={props.settings} onChange={props.onSettings} analysis={a} levels={props.levels} rose={props.rose} />
           <RiskIndex samples={a.samples} risks={a.risks} />
+          {props.keys}
           <Ground analysis={a} />
           <div className="tiles">
             <div className="card">

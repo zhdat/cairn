@@ -89,6 +89,8 @@ export type Exposure = {
   over: number[]
   /** Idem pour les autres : petites et à distance. Absent des sorties d'une ancienne version, où `over` les compte toutes. */
   far?: number[]
+  /** Raideur (degrés) des pentes qui dominent : proches ou grandes, puis toutes ; 0 = aucune. Absent des sorties d'une ancienne version. */
+  whole?: [number, number]
   /** Raideur dépassée par 15 % du terrain à moins de 40 m, et orientations (nombre de mailles de plus de 25° par secteur). */
   around?: { slope: number; faces: number[] } | null
   /** Altitude maximale de ces pentes ; null si aucune. */
@@ -257,10 +259,12 @@ export function exposureAt(g: Grid, p: LonLat, woods?: Grid): Exposure {
   const strong = steepest(seen.filter((s) => close.has(s.patch)))
   // Tout ce qui est vu, moins ce qui compte déjà : trop peu de mailles d'une grande face restent signalées, sans disparaître.
   const far = steepest(seen).map((slope, k) => (slope > strong[k] ? slope : 0))
+  /** La sixième maille la plus raide : au-dessus, c'est peut-être du bruit. */
+  const sixth = (kept: typeof seen) => kept.map((s) => s.slope).sort((a, b) => b - a)[5] ?? 0
   const center = slopeAt(g, c0, r0, cell)
   return {
     slope: slope < 0 ? null : slope, aspect, own, partial,
-    above: real ? above : 0, over: strong, far, top: real ? top : null, near: real ? near : null,
+    above: real ? above : 0, over: strong, far, whole: [sixth(seen.filter((s) => close.has(s.patch))), sixth(seen)], top: real ? top : null, near: real ? near : null,
     here: Number.isNaN(center.slope) ? null : center.slope,
     hollow: hollowAt(g, c0, r0, center.aspect),
     around: aroundAt(g, c0, r0, cell),

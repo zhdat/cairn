@@ -18,6 +18,8 @@ import { GuideView } from './GuideView'
 import { GlassSwitch } from './theme'
 import { judgedLines, passages, slopeClass } from './hazard'
 import { JudgedKey } from './JudgedKey'
+import { KeyChart } from './KeyChart'
+import { applies, locateKeys, placeOf, propose, type KeyPoint, type Marked } from './keyPoints'
 import { elevations, searchPlaces, type Place } from './ign'
 import { loadRoute, routesNear } from './known'
 import { BaseChoice, LayersPanel, More, Overlay } from './Layers'
@@ -60,6 +62,7 @@ const TILTED = 'cairn.3d'
 const NONE: Avalanche[] = []
 const NO_CAMS: Webcam[] = []
 const NO_NIGHTS: Night[] = []
+const NO_KEYS: LonLat[] = []
 /** Étapes d'une randonnée créée ici. `points` : la trace qu'elles décrivent. */
 type Trek = { points: string; days: Measure[]; nights: Night[]; guide?: Guide }
 const idOf = (points: LonLat[]) => points.map((p) => p.join()).join(' ')
@@ -84,14 +87,14 @@ function centreLevel(name: string, b: Extract<Answer, { bulletin: unknown }>['bu
   return `${name} : risque ${at(b.altitude)} au-dessus de ${b.altitude} m, ${at(b.altitude - 1)} en dessous.`
 }
 
-function saved(): { name: string; plan: Plan; sport: Sport; follow: boolean; trek: Trek | null; date?: string } {
+function saved(): { name: string; plan: Plan; sport: Sport; follow: boolean; trek: Trek | null; date?: string; marked?: Marked | null } {
   try {
     const t = JSON.parse(localStorage.getItem(STORE) ?? '')
     if (typeof t.name === 'string' && Array.isArray(t.points)) {
       const sport: Sport = t.sport in SPORTS ? t.sport : 'ski'
       if (Array.isArray(t.routes)) remember(t.routes)
       const plan = t.modes?.length === Math.max(0, t.points.length - 1) ? { points: t.points, modes: t.modes } : straight(t.points)
-      return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow, trek: Array.isArray(t.trek?.nights) && Array.isArray(t.trek.days) ? t.trek : null, date: t.date }
+      return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow, trek: Array.isArray(t.trek?.nights) && Array.isArray(t.trek.days) ? t.trek : null, date: t.date, marked: Array.isArray(t.marked?.keys) && Array.isArray(t.marked.anchor) ? t.marked : null }
     }
   } catch {
     // Aucune trace enregistrée.
@@ -115,6 +118,8 @@ export function App() {
   // Les étapes ne valent que pour la trace créée : elles disparaissent dès qu'on la modifie, et reviennent avec Annuler.
   const [made, setMade] = useState(initial.trek)
   const trek = useMemo(() => (made && made.points === idOf(points) ? made : null), [made, points])
+  /** Points clés corrigés à la main ; null = ceux que Cairn propose. */
+  const [marked, setMarked] = useState<Marked | null>(initial.marked ?? null)
   const [selected, setSelected] = useState<number | null>(null)
   const [hidePoints, setHidePoints] = useState(false)
   // Pour prolonger la trace, il faut voir ses points : ils reviennent le temps du tracé.
@@ -190,11 +195,11 @@ export function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORE, JSON.stringify({ name, ...plan, sport, follow, trek: made, date: startTime(outing).slice(0, 10), routes: recall(plan) }))
+      localStorage.setItem(STORE, JSON.stringify({ name, ...plan, sport, follow, trek: made, marked, date: startTime(outing).slice(0, 10), routes: recall(plan) }))
     } catch {
       setNotice("La trace n'a pas pu être enregistrée dans ce navigateur. Exporte-la en GPX pour la garder.")
     }
-  }, [name, plan, legs, sport, follow, made, outing])
+  }, [name, plan, legs, sport, follow, made, marked, outing])
 
   const commit = useCallback((change: (p: Plan) => Plan) => {
     setHistory((h) => ({ past: [...h.past.slice(-99), h.plan], plan: change(h.plan), future: [] }))
@@ -359,6 +364,20 @@ export function App() {
     () => (verdicts && exposures.state === 'ok' ? pointRisks(samples, exposures.value, avalanche.state === 'ok' ? avalanche.value.each : null, bulletins, settings) : null),
     [avalanche, exposures, samples, verdicts, bulletins, settings],
   )
+  // Comme les verdicts, on attend les altitudes et le bulletin.
+  const places = useMemo(
+    () =>
+      verdicts && exposures.state === 'ok'
+        ? samples.map((p, i) => placeOf(p.ele, exposures.value[i], bulletins.get((avalanche.state === 'ok' ? avalanche.value.each[i] : null) ?? -1), settings.level))
+        : null,
+    [avalanche, exposures, samples, verdicts, bulletins, settings.level],
+  )
+  const keyPoints = useMemo(() => {
+    if (!places || exposures.state !== 'ok') return null
+    const own = marked && applies(marked, samples)
+    const list = own ? marked.keys : propose(samples, exposures.value, places)
+    return { own: !!own, list, located: locateKeys(list, samples) }
+  }, [marked, samples, exposures, places])
   const rose = useMemo(() => [...new Set([...bulletins.values()].flatMap((b) => b.rose))].sort(), [bulletins])
   const dangerTiles = useMemo(() => (danger ? DANGER({ settings, start }) : null), [danger, settings, start])
   const levels = useMemo(() => {
@@ -408,6 +427,31 @@ export function App() {
     const { aside } = guide.marks[i]
     setTarget({ points: aside ? [...spots[i], aside] : spots[i], close: true })
   }
+
+  const keyed = useMemo(() => (tab === 'hazard' && snowy && keyPoints ? keyPoints.located.map((k): LonLat => [line[k.i].lon, line[k.i].lat]) : NO_KEYS), [tab, snowy, keyPoints, line])
+  // Gardé tel quel entre deux analyses : suivre le profil du doigt ne doit pas tout redessiner.
+  const keyChart = useMemo(() => {
+    if (!keyPoints || !places || exposures.state !== 'ok' || !line.length) return null
+    const change = (next: KeyPoint[] | null) => setMarked(next && { anchor: [line[0].lon, line[0].lat], keys: next })
+    return (
+      <KeyChart
+        samples={samples}
+        exposures={exposures.value}
+        places={places}
+        {...keyPoints}
+        forced={settings.level !== null}
+        wet={[...bulletins.values()].some((b) => b.problems?.some((p) => p === 4 || p === 5))}
+        onChange={change}
+        onHover={setHover}
+        onShow={(i) => {
+          setSnap((s) => (s === 'full' ? 'half' : s))
+          setDrawing(false)
+          setHover(i)
+          setTarget({ points: line.slice(Math.max(0, i - 8), i + 9).map((q) => [q.lon, q.lat]), close: true })
+        }}
+      />
+    )
+  }, [keyPoints, places, exposures, samples, line, bulletins, settings.level])
 
   // Itinéraires connus : seule la dernière demande compte.
   const lookup = useRef(0)
@@ -835,6 +879,7 @@ export function App() {
             onRetryAvalanche={again.avalanche}
             picked={focus?.from ?? null}
             onPick={pick}
+            keys={keyChart}
           />
         )}
         {tab === 'weather' && (
@@ -908,6 +953,7 @@ export function App() {
         danger={dangerTiles}
         rings={ringed}
         walks={walked}
+        keys={keyed}
         webcams={cams && webcams.state === 'ok' ? webcams.value : NO_CAMS}
         relief={tilted}
         cursor={cursor}

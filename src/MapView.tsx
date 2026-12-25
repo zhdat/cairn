@@ -64,6 +64,8 @@ type Props = {
   /** Points en terrain avalancheux typique, et passages à pied probables. */
   rings: { at: LonLat; grade: number }[]
   walks: LonLat[][]
+  /** Points clés, numérotés dans l'ordre. */
+  keys: LonLat[]
   webcams: Webcam[]
   /** Vue en relief, orientable. */
   relief: boolean
@@ -702,7 +704,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, target, judged, spots, spot, known, past, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, target, judged, spots, spot, known, past, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -831,6 +833,15 @@ export const MapView = memo(function MapView(props: Props) {
     })
     return () => markers.forEach((m) => m.remove())
   }, [nights])
+  useEffect(() => {
+    const markers = keys.map((at, i) => {
+      const tag = document.createElement('div')
+      tag.className = 'key-mark'
+      tag.textContent = `${i + 1}`
+      return new maplibregl.Marker({ element: tag }).setLngLat(at).addTo(mapRef.current!)
+    })
+    return () => markers.forEach((m) => m.remove())
+  }, [keys])
   useEffect(() => {
     if (!park) return
     const tag = document.createElement('div')

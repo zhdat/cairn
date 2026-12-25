@@ -175,6 +175,19 @@ orientations signalées. Rapports de risque du tableau 1, seuils de la figure 2 
 - Itinéraire : moyenne des 250 m les plus exposés, règle publiée en 2016 (Schmudlach et Köhler, ISSW). Rien ne dit qu'elle est encore en usage.
 - Les valeurs peuvent donc différer de celles de Skitourenguru. Pas compté : avalanches venues de plus haut, forêt, conséquences.
 
+## Points clés
+
+`src/keyPoints.ts`, `src/KeyChart.tsx` : graphique « pente et niveau de danger », celui des cours français sur la MRD et la MRE.
+
+- Cairn propose jusqu'à 5 points : les plus au-delà des limites, à 300 m au moins les uns des autres (ou un douzième de la trace). On peut les
+  renommer, les déplacer, en ajouter ou en retirer. La liste corrigée est enregistrée avec la trace, pas envoyée au téléphone.
+- Pente retenue : au point même au risque 1, à 15 m environ au risque 2, pentes dominantes comprises à partir du risque 3 (mêmes règles que le
+  verdict). Limite : au-delà de 15 m, une pente raide **en dessous** de la trace n'est pas vue.
+- Flèche : évolution donnée par le bulletin (`EVOLURISQUE`), seulement si le niveau monte. Il n'en donne ni l'heure ni la cause. S'il signale de
+  la neige humide sans évolution, un avertissement remplace la flèche.
+- Pas compté : l'orientation. Le verdict de la trace reste la référence. Au risque 4, le schéma des cours admet moins de 25° pour les débutants ;
+  Cairn demande de renoncer.
+
 ## Carte du risque
 
 Calque « Risque selon le bulletin » : la méthode choisie est appliquée à chaque maille du relief (7 m), au niveau du bulletin pour

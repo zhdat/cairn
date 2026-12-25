@@ -1,18 +1,19 @@
-import { MapPinned, PencilLine, Upload } from 'lucide-react'
+import { MapPinned, PencilLine, Upload, WandSparkles } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 /** Hauteurs (px) du volet sur téléphone, tant qu'il n'y a pas de trace. */
-export const START = 226
-export const START_KNOWN = 268
+export const START = 280
+export const START_KNOWN = 322
 export const HINT = 76
 
 /** Avant la trace : choisir le sport, puis d'où partir. */
-export function Start({ sports, known, hint, onDraw, onImport, onKnown }: {
+export function Start({ sports, known, hint, onCreate, onDraw, onImport, onKnown }: {
   sports: ReactNode
   /** null : pas d'itinéraires connus pour ce sport. */
   known: boolean | null
   /** Ce qu'il faut faire une fois les itinéraires affichés. */
   hint: string
+  onCreate(): void
   onDraw(): void
   onImport(): void
   onKnown(): void
@@ -20,9 +21,13 @@ export function Start({ sports, known, hint, onDraw, onImport, onKnown }: {
   return (
     <div className="start">
       {sports}
-      <button className="primary" onClick={onDraw}>
-        <PencilLine size={20} />
-        Tracer un itinéraire
+      <button className="primary" onClick={onCreate}>
+        <WandSparkles size={20} />
+        Créer un itinéraire
+      </button>
+      <button className="second" onClick={onDraw}>
+        <PencilLine size={18} />
+        Tracer à la main
       </button>
       <div className="others">
         <button onClick={onImport}>

@@ -2,7 +2,8 @@ import type { LonLat, Sample } from './geo'
 
 const esc = (s: string) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-export function toGpx(name: string, samples: Sample[]): string {
+export function toGpx(name: string, samples: Sample[], places: { name: string; at: LonLat }[] = []): string {
+  const marks = places.map((p) => `  <wpt lat="${p.at[1].toFixed(6)}" lon="${p.at[0].toFixed(6)}"><name>${esc(p.name)}</name></wpt>\n`).join('')
   const pts = samples.map(
     (s) =>
       `      <trkpt lat="${s.lat.toFixed(6)}" lon="${s.lon.toFixed(6)}">` +
@@ -11,7 +12,7 @@ export function toGpx(name: string, samples: Sample[]): string {
   )
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Cairn" xmlns="http://www.topografix.com/GPX/1/1">
-  <trk>
+${marks}  <trk>
     <name>${esc(name)}</name>
     <trkseg>
 ${pts.join('\n')}

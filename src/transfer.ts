@@ -1,10 +1,11 @@
 import type { LonLat } from './geo'
+import type { Guide } from './guide'
 
-export type Trace = { name: string; points: LonLat[] }
+export type Trace = { name: string; points: LonLat[]; guide?: Guide }
 
 /** Dépose la trace sur le serveur, pour une journée, et renvoie l'adresse à mettre dans le QR code. */
-export async function sendTrace({ name, points }: Trace, signal: AbortSignal): Promise<string> {
-  const body = JSON.stringify({ name, points: points.map((p) => p.map((v) => Number(v.toFixed(6)))) })
+export async function sendTrace({ name, points, guide }: Trace, signal: AbortSignal): Promise<string> {
+  const body = JSON.stringify({ name, points: points.map((p) => p.map((v) => Number(v.toFixed(6)))), guide })
   const res = await fetch('/api/transfer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal })
   if (!res.ok) throw new Error(res.status === 413 ? 'Trace trop longue pour être envoyée ainsi : exporte-la en GPX.' : "La trace n'a pas pu être envoyée.")
   return `${location.origin}/#sortie=${(await res.json()).id}`

@@ -1,25 +1,32 @@
-import { LocateFixed, Mountain, QrCode, RefreshCw, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { Bike, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, TreePine, TriangleAlert, Upload, WandSparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { nextOuting, startTime } from './Conditions'
+import { brief, Create, MoreButton, Origin, Sights, type More } from './Create'
+import type { Proposal } from './generate'
 import { climb, type LonLat } from './geo'
 import { parseGpx } from './gpx'
 import { slopeClass, type Passage } from './hazard'
 import { METHOD, savedMethod, worst } from './method'
 import { appKept, canStore } from './offline'
+import { portions, upcoming, widen } from './guide'
+import { GuideView } from './GuideView'
 import { OutingPicker, Vigilance, type Analysis } from './Panels'
 import { JudgedKey } from './JudgedKey'
 import { PhoneMap } from './PhoneMap'
 import { km, metres, Profile } from './Profile'
 import { Scanner } from './Scanner'
 import { Sheet, type Snap } from './Sheet'
+import { daysTo, tooFar } from './season'
+import { SPORTS, type Sport } from './sport'
 import { SECTORS, sector, TooLong } from './terrain'
-import { assess, forget, load, outdated, prepare, type Trip } from './trip'
+import { assess, forget, inSeason, load, outdated, prepare, type Trip } from './trip'
 import { codeIn, receiveTrace, type Trace } from './transfer'
 import { usePosition, type Fix, type Trouble } from './usePosition'
 import { around, follow, LOST, spotsNear, type Spot } from './where'
 
 const LOCATE = 'cairn.locate'
 const REACHED = 'cairn.reached'
+const ICONS = { ski: MountainSnow, hike: Mountain, trail: TreePine, run: Footprints, bike: Bike }
 const now = () => new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).replace(' ', 'T').slice(0, 16)
 /** Distance arrondie : le GPS ne justifie pas mieux que 10 m. */
 const far = (m: number) => (m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${km(Math.round(m / 100) * 100)} km`)
@@ -42,6 +49,10 @@ export function Phone() {
   /** Trace importée, pas encore préparée. */
   const [draft, setDraft] = useState<Trace | null>(null)
   const [scanning, setScanning] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [more, setMore] = useState<More | null>(null)
+  const [sport, setSport] = useState<Sport>('run')
+  const [found, setFound] = useState<Proposal[] | null>(null)
   const [outing, setOuting] = useState(nextOuting)
   const [step, setStep] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -135,6 +146,51 @@ export function Phone() {
   )
   const scanner = scanning && <Scanner onCode={receive} onClose={() => setScanning(false)} />
   if (!loaded) return null
+  if (creating)
+    return (
+      <main className="welcome short">
+        <Create
+          sport={sport}
+          sports={
+            <div className="sport">
+              <div role="radiogroup" aria-label="Sport">
+                {(Object.keys(SPORTS) as Sport[]).map((id) => {
+                  const Icon = ICONS[id]
+                  return (
+                    <button key={id} type="button" role="radio" aria-checked={sport === id} onClick={() => setSport(id)}>
+                      <Icon size={20} />
+                      {SPORTS[id].label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          }
+          centre={null}
+          multiday={false}
+          onClose={() => setCreating(false)}
+          onDone={(all, again) => (setCreating(false), setFound(all), setMore(() => again))}
+        />
+      </main>
+    )
+  if (found)
+    return (
+      <main className="welcome short">
+        <h1>Choisis un itinéraire</h1>
+        {found.map((p, i) => (
+          <button key={i} className="second option" onClick={() => (setOuting({ day: Math.max(0, daysTo(p.date)), hour: 8 }), setDraft({ name: p.name, points: p.track, guide: p.guide }), setFound(null))}>
+            <b>{p.name}</b>
+            <Origin p={p} />
+            <span>{brief(p)}</span>
+            <Sights p={p} />
+            {p.remarks.map((r) => <small key={r}>{r}</small>)}
+          </button>
+        ))}
+        {more && <MoreButton found={found} more={more} onFound={setFound} />}
+        <button className="link" onClick={() => (setFound(null), setCreating(true))}>Changer la demande</button>
+        <button className="link" onClick={() => setFound(null)}>Annuler</button>
+      </main>
+    )
   if (trip && !draft)
     return (
       <>
@@ -149,6 +205,7 @@ export function Phone() {
           onUpdate={() => run(trip)}
           onImport={() => file.current!.click()}
           onScan={() => setScanning(true)}
+          onCreate={() => setCreating(true)}
           onForget={() => {
             if (!confirm(`Supprimer « ${trip.name} » de ce téléphone ?`)) return
             void forget()
@@ -191,6 +248,10 @@ export function Phone() {
             <QrCode size={20} />
             Scanner le QR code
           </button>
+          <button className="second" onClick={() => setCreating(true)}>
+            <WandSparkles size={20} />
+            Créer un itinéraire
+          </button>
           <button className="second" onClick={() => file.current!.click()}>
             <Upload size={20} />
             Importer un GPX
@@ -206,7 +267,7 @@ export function Phone() {
   )
 }
 
-function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForget }: {
+function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onCreate, onForget }: {
   trip: Trip
   step: string | null
   notice: React.ReactNode
@@ -214,6 +275,7 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForge
   onUpdate(): void
   onImport(): void
   onScan(): void
+  onCreate(): void
   onForget(): void
 }) {
   const { line } = trip
@@ -260,26 +322,43 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForge
     o.observe(card.current!)
     return () => o.disconnect()
   }, [])
+  const parts = useMemo(() => (trip.guide ? portions(trip.guide.marks, line).map((p) => widen(p, line.length)) : []), [trip.guide, line])
+  const asides = useMemo(() => trip.guide?.marks.flatMap((m) => (m.aside ? [{ at: m.aside, park: m.kind === 'park' }] : [])) ?? [], [trip.guide])
+  /** Repère du carnet montré sur la carte ; il remplace le passage choisi, et inversement. */
+  const [stage, setStage] = useState<number | null>(null)
+  useEffect(() => setStage(null), [trip.guide])
+  const part = stage === null ? undefined : parts[stage]
+  const showStage = (i: number) => {
+    setFollowing(false)
+    setPicked(null)
+    setStage(i)
+    if (snap === 'full') setSnap('half')
+    const aside = trip.guide?.marks[i].aside
+    setTarget({ points: [...path.slice(parts[i].from, parts[i].to + 1), ...(aside ? [aside] : [])] })
+  }
   const show = (p: Passage) => {
     setFollowing(false)
+    setStage(null)
     setPicked(p.from)
     if (snap === 'full') setSnap('half')
     setTarget({ points: path.slice(p.from, p.to + 1) })
   }
   const halo = useMemo(() => {
-    const p = analysis?.passages.find((q) => q.from === picked)
+    const p = part ?? analysis?.passages.find((q) => q.from === picked)
     if (!p) return []
-    // Un passage d'un seul point déborde sur ses voisins, sinon il n'y aurait pas de ligne à montrer.
-    const pad = p.from === p.to ? 1 : 0
-    return path.slice(Math.max(0, p.from - pad), p.to + 1 + pad)
-  }, [analysis, picked, path])
-  const old = outdated(trip, now())
+    const { from, to } = widen(p, path.length)
+    return path.slice(from, to + 1)
+  }, [analysis, picked, path, part])
+  const season = inSeason(trip)
+  /** Départ lointain : ni bulletin ni météo de demain. Un niveau choisi à la main reste possible. */
+  const later = season && tooFar(trip.start) && settings.level === null
+  const old = season && !later ? outdated(trip, now()) : null
   const shown = hover ?? on?.i ?? null
 
   return (
     <div className="app narrow phone">
       <PhoneMap
-        line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
+        asides={asides} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
         cursor={hover === null ? null : path[hover]}
         bottom={snap === 'peek' ? peek : innerHeight * 0.5}
         onDrag={() => setFollowing(false)}
@@ -296,6 +375,7 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForge
             setLocate(true)
             setFollowing(true)
             setPicked(null)
+            setStage(null)
           }}
         >
           <LocateFixed size={22} />
@@ -336,7 +416,7 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForge
               </b>
             ))}
             <span>
-              {old ?? summary.text}
+              {later ? 'Avalanches : à vérifier la veille du départ' : (old ?? summary.text)}
               {settings.level !== null && ' (niveau forcé)'}
             </span>
           </button>
@@ -349,6 +429,7 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForge
             onHover={setHover}
             message="Altitudes indisponibles."
             bands={bands}
+            focus={part}
             note={(i) => {
               const e = analysis?.exposures[i]
               return e?.slope == null ? '' : ` · terrain ${Math.round(e.slope)}° ${SECTORS[sector(e.aspect)]}`
@@ -361,7 +442,9 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForge
               {step ? 'En cours…' : 'Mettre à jour'}
             </button>
           </div>
-          <Vigilance
+          {trip.guide && <GuideView guide={trip.guide} start={[line[0].lon, line[0].lat]} here={on ? line[on.i].d : undefined} picked={stage} onPick={showStage} />}
+          {later && <p>Le bulletin avalanche paraît la veille : mets à jour à ce moment-là. Rien ici ne dit que le parcours est sûr.</p>}
+          {season && !later && <Vigilance
             empty={false}
             exposures={analysis ? { state: 'ok', value: analysis.exposures } : { state: 'error', error: trip.tooLong ? new TooLong() : null }}
             analysis={analysis}
@@ -381,8 +464,12 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onForge
             onRetryAvalanche={onUpdate}
             picked={picked}
             onPick={show}
-          />
+          />}
           <div className="others">
+            <button onClick={onCreate}>
+              <WandSparkles size={18} />
+              Créer
+            </button>
             <button onClick={onScan}>
               <QrCode size={18} />
               Scanner
@@ -432,6 +519,7 @@ function Now({ trip, analysis: a, fix, trouble, spot, method, onShow }: {
       </p>
     )
   const here = line[spot.i]
+  const soon = trip.guide && upcoming(trip.guide.marks, here.d)
   const rest = line.slice(spot.i).flatMap((p) => (p.ele === null ? [] : [p.ele]))
   const { here: inside, next, gap } = around(line, a?.passages ?? [], spot.i, Math.min(60, Math.max(20, fix.accuracy)))
   const row = (p: Passage, when: string) => {
@@ -460,10 +548,15 @@ function Now({ trip, analysis: a, fix, trouble, spot, method, onShow }: {
         </span>
         {(apart || doubt) && <small>{[apart && `À ${far(spot.away)} de la trace`, doubt].filter(Boolean).join(', ')}</small>}
       </p>
+      {soon && (
+        <p className="soon">
+          <b>{soon.gap < 30 ? 'Ici' : `Dans ${far(soon.gap)}`}</b> {soon.mark.text}
+        </p>
+      )}
       {inside && row(inside, 'Ici')}
       {next && row(next, `Dans ${far(gap)}`)}
       {!a ? <p className="none">Relief non analysé : aucun passage ne peut être signalé.</p>
-        : !inside && !next && <p className="none">Plus de passage repéré d'ici l'arrivée. Reste attentif : l'analyse ne voit pas tout.</p>}
+        : inSeason(trip) && !inside && !next && <p className="none">Plus de passage repéré d'ici l'arrivée. Reste attentif : l'analyse ne voit pas tout.</p>}
     </>
   )
 }

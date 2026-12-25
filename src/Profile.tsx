@@ -71,9 +71,9 @@ const Drawing = memo(function Drawing({ chart, samples, bands, w, h }: { chart: 
   )
 })
 
-type Props = { samples: Sample[]; hover: number | null; onHover(i: number | null): void; message: string; note(i: number): string; bands: Band[] }
+type Props = { samples: Sample[]; hover: number | null; onHover(i: number | null): void; message: string; note(i: number): string; bands: Band[]; /** Portion choisie dans le carnet. */ focus?: { from: number; to: number } | null }
 
-export function Profile({ samples, hover, onHover, message, note, bands }: Props) {
+export function Profile({ samples, hover, onHover, message, note, bands, focus }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const [{ w, h }, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -166,6 +166,9 @@ export function Profile({ samples, hover, onHover, message, note, bands }: Props
       >
         {chart ? (
           <svg width={w} height={h}>
+            {focus && samples[focus.to] && (
+              <rect className="focus" x={chart.x(samples[focus.from].d)} y={M.top} width={Math.max(3, chart.x(samples[focus.to].d) - chart.x(samples[focus.from].d))} height={h - M.top - M.bottom} />
+            )}
             <Drawing chart={chart} samples={samples} bands={bands} w={w} h={h} />
             {s && (
               <g>

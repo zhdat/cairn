@@ -39,6 +39,30 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/geo.ts` : distances, rééchantillonnage, dénivelé, simplification
 - `src/ign.ts` : tuiles, altimétrie et recherche de lieux (Géoplateforme IGN)
 - `src/route.ts` : tracé par tronçons, droits ou calculés sur les chemins
+- `src/Create.tsx` : formulaire de création automatique, propositions et étapes
+- `src/generate.ts` : sorties à la journée (boucles et allers-retours essayés, mesurés puis classés ; à ski, itinéraires d'hiver connus)
+- `src/bivouac.ts` : randonnées de plusieurs jours, nuits et étapes
+- `src/trails.ts`, `server/chemins.ts` : chemins d'OpenStreetMap avec leur balisage (GR, PR) et calcul d'itinéraire qui les préfère aux routes
+- `server/sentiers.ts`, `server/pbf.ts` : installe les chemins de toute la France. OpenStreetMap (ODbL) est téléchargé par région chez Geofabrik,
+  découpé en carrés dans `data/chemins`, renouvelé chaque mois. En production, tout seul 5 minutes après le démarrage ; en développement,
+  `npm run sentiers` (ou `npm run sentiers corse`). Prévoir 1 Go de disque et 1,5 Go de mémoire libre pendant l'installation. Tant qu'une région
+  manque, ses carrés sont demandés à Overpass
+  `waymarked` y retrouve aussi les boucles balisées entières, proposées comme « Parcours existant » à côté des parcours inédits. Les essais
+  sont triés sur un relief grossier du secteur (`overview`), seuls les meilleurs sont mesurés précisément
+- `src/sights.ts` : ce qui rend un parcours inédit intéressant. On choisit d'abord un à trois beaux endroits (sommets, cols, cascades, lacs,
+  points de vue, lieux anciens de la BD TOPO) puis la boucle qui les relie. La note tient compte des lieux, des crêtes, de la place du point haut
+  et des crochets inutiles. Poids et seuils choisis ici, sans autre preuve que des essais
+- `src/parking.ts` : où se garer. Parkings publics d'OpenStreetMap (copie locale) et de l'IGN, places de bord de route comprises, reliés à
+  pied au départ. Un départ sans stationnement connu passe après les autres
+- `src/camp.ts` : places de tente. Autour de chaque nuit (150 m), cherche dans le LiDAR HD de l'IGN un carré de 4 × 4 m par tente, plat (8 % au plus),
+  régulier et sans végétation, à l'écart de l'eau, des chemins, des bâtiments et des cultures. Une nuit sans place est écartée ; là où le LiDAR
+  manque (Morvan), elle est signalée comme non vérifiée
+- `src/guide.ts`, `src/GuideView.tsx` : carnet de route d'un parcours créé par Cairn : chemins à suivre, balisage, lieux croisés, conseils du jour
+  (coucher du soleil, eau, passages T3, descente raide, feux, chasse, troupeaux). Un clic sur une étape montre sa portion sur la carte et le profil. Il suit la trace sur le téléphone et dans le GPX, et disparaît si
+  on modifie la trace
+- `src/season.ts` : saison d'avalanche selon la date et l'altitude
+- `src/areas.ts` : secteurs de marche, trajet en voiture, lacs, sources, refuges et parkings (BD TOPO de l'IGN)
+- `src/rules.ts` : règles du bivouac par espace protégé, avec leur source ; à relire chaque année
 - `src/sport.ts` : réglages et durée estimée par sport
 - `src/MapView.tsx` : carte et édition de la trace
 - `src/Layers.tsx` : volet des calques (`src/thumbs` : vignettes, tirées de la carte)

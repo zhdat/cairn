@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { age, cause, CAUSES, type Avalanche } from './avalanches'
 import { CLPA, drawTile } from './clpa'
+import type { Night } from './generate'
 import type { LonLat } from './geo'
 import type { Judged } from './hazard'
 import { PLAN, SLOPES, tiles, type Place } from './ign'
@@ -86,6 +87,10 @@ type Props = {
   parcours: Parcours[]
   /** Lieu trouvé par la recherche, marqué d'une épingle. */
   found: Place | null
+  /** Nuits d'une randonnée de plusieurs jours. */
+  nights: Night[]
+  /** Où laisser la voiture. */
+  park: LonLat | undefined
   /** Itinéraires trouvés à l'endroit touché. */
   choice: Choice | null
   onLook(at: LonLat, radius: number): void
@@ -695,7 +700,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, target, judged, spots, spot, known, past, seen, choice, danger, rings, walks, webcams, parcours, found } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, target, judged, spots, spot, known, past, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -814,6 +819,25 @@ export const MapView = memo(function MapView(props: Props) {
       ),
     [parcours],
   )
+  // Une étiquette par nuit. Le doigt passe au travers : elle ne gêne ni la carte ni le tracé.
+  useEffect(() => {
+    const markers = nights.map((n, i) => {
+      const tag = document.createElement('div')
+      tag.className = 'night'
+      tag.textContent = `Nuit ${i + 1}`
+      return new maplibregl.Marker({ element: tag, anchor: 'bottom', offset: [0, -10] }).setLngLat(n.camp?.at ?? n.at).addTo(mapRef.current!)
+    })
+    return () => markers.forEach((m) => m.remove())
+  }, [nights])
+  useEffect(() => {
+    if (!park) return
+    const tag = document.createElement('div')
+    tag.className = 'night park'
+    tag.textContent = 'P'
+    tag.title = 'Parking'
+    const marker = new maplibregl.Marker({ element: tag }).setLngLat(park).addTo(mapRef.current!)
+    return () => void marker.remove()
+  }, [park])
   // Lieu recherché : une épingle et son nom, jusqu'à la recherche suivante.
   useEffect(() => {
     if (!found) return

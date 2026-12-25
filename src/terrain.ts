@@ -215,6 +215,25 @@ export async function relief(tx: number, ty: number): Promise<Float32Array> {
   return z.map((v, i) => (v > -1000 ? v : older[i]))
 }
 
+/** Altitudes de tout un secteur en un téléchargement, à une trentaine de mètres près : de quoi trier des parcours, pas les mesurer. */
+export async function overview(at: LonLat, metres: number, signal: AbortSignal): Promise<(p: { lon: number; lat: number }) => number | null> {
+  const [x, y] = mercator(at)
+  const half = metres / Math.cos((at[1] * Math.PI) / 180)
+  const size = 1024
+  const cell = (2 * half) / size
+  const z = await gently(() => download(OLDER, [x - half, y - half, x + half, y + half], signal, size))
+  return ({ lon, lat }) => {
+    const [px, py] = mercator([lon, lat])
+    const [c, r] = [(px - x + half) / cell - 0.5, (y + half - py) / cell - 0.5]
+    const [c0, r0] = [Math.floor(c), Math.floor(r)]
+    if (c0 < 0 || r0 < 0 || c0 + 1 >= size || r0 + 1 >= size) return null
+    const four = [z[r0 * size + c0], z[r0 * size + c0 + 1], z[(r0 + 1) * size + c0], z[(r0 + 1) * size + c0 + 1]]
+    if (four.some((v) => !(v > -1000))) return null
+    const [u, v] = [c - c0, r - r0]
+    return (four[0] * (1 - u) + four[1] * u) * (1 - v) + (four[2] * (1 - u) + four[3] * u) * v
+  }
+}
+
 const cache = new Map<string, Promise<Float32Array>>()
 
 /** L'IGN refuse les rafales : six téléchargements à la fois, les suivants attendent. */
@@ -246,7 +265,7 @@ export function tile(tx: number, ty: number): Promise<Float32Array> {
 }
 
 /** Hauteur des arbres mesurée par le LiDAR HD. */
-const CANOPY = 'IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93'
+export const CANOPY = 'IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93'
 /** Un arbre plus bas peut être enseveli ou plier sous la neige. */
 const TREE = 5
 /**

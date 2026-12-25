@@ -1,11 +1,13 @@
 import { covers, fetchBulletin, locate, rate, riskBetween, type Answer } from './bra'
 import { knownAt } from './clpa'
 import { densify, simplify, type LonLat, type Sample } from './geo'
+import type { Guide } from './guide'
 import { judgedLines, passages } from './hazard'
 import { elevations } from './ign'
 import { judgeAll, type Settings } from './method'
 import { canStore, keepTiles } from './offline'
 import type { Analysis } from './Panels'
+import { avalancheSeason } from './season'
 import { summarize } from './summary'
 import { analyse, TooLong, type Exposure } from './terrain'
 import { onFoot, rings, typical } from './typical'
@@ -27,6 +29,8 @@ export type Trip = {
   weather: Weather | null
   /** Tuiles de carte qui manquent. */
   missing: number
+  /** Carnet de route, si le parcours a été créé par Cairn. */
+  guide?: Guide
 }
 
 /**
@@ -34,7 +38,7 @@ export type Trip = {
  * qui manque est signalé. Une mise à jour ratée garde l'ancien bulletin, avec sa date.
  */
 export async function prepare(
-  from: { name: string; points: LonLat[] } | Trip, start: string, signal: AbortSignal, onStep: (text: string) => void,
+  from: { name: string; points: LonLat[]; guide?: Guide } | Trip, start: string, signal: AbortSignal, onStep: (text: string) => void,
 ): Promise<Trip> {
   const old = 'line' in from ? from : null
   const attempt = async <T>(run: () => Promise<T>, fallback: T): Promise<T> => {
@@ -78,7 +82,7 @@ export async function prepare(
   onStep('Carte…')
   const missing = await attempt(() => keepTiles(line, signal, (done, all) => onStep(`Carte : ${Math.floor((done / all) * 100)} %`)), 1)
 
-  const trip: Trip = { name: from.name, line, start, exposures, tooLong, known, each, answers, weather: forecast, missing }
+  const trip: Trip = { name: from.name, line, start, exposures, tooLong, known, each, answers, weather: forecast, missing, guide: from.guide }
   await save(trip)
   return trip
 }
@@ -98,6 +102,10 @@ export async function load(): Promise<Trip | null> {
 }
 export const forget = async () => void (canStore() && (await caches.delete(STORE)))
 
+/** Hors saison, ni verdict ni passage à surveiller. */
+export const inSeason = ({ line, start }: Pick<Trip, 'line' | 'start'>) =>
+  avalancheSeason(start, line.reduce<number | null>((a, p) => (p.ele === null ? a : Math.max(a ?? -Infinity, p.ele)), null))
+
 /** Jugement de la trace d'après les données gardées : se refait sans réseau quand la méthode change. */
 export function assess(trip: Trip, settings: Settings) {
   const { line, exposures, known, start, each, answers } = trip
@@ -110,6 +118,12 @@ export function assess(trip: Trip, settings: Settings) {
     return settings.level ?? (b ? riskBetween(b, p.ele, p.ele) : null)
   })
   const levels = [...new Set(all)].filter((l) => l !== null).sort()
+  if (!inSeason(trip))
+    return {
+      analysis: exposures && { line, samples: line, exposures, passages: [], ratings: null, verdicts: null, rings: [], walks: [], zones: known !== null } as Analysis | null,
+      loading, rose: [], levels: [], judged: [],
+      summary: { tone: 'neutral' as const, text: 'Avalanches : hors saison à cette date et cette altitude' },
+    }
   let analysis: Analysis | null = null
   if (exposures) {
     const found = passages(line, exposures, loading?.sectors ?? [])

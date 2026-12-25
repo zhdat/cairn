@@ -1,4 +1,4 @@
-import type { LonLat } from './geo'
+import { length, type LonLat } from './geo'
 import { elevations } from './ign'
 
 /** Traces de randonnée hivernale de la Fondation Petzl, diffusées par l'IGN. */
@@ -78,6 +78,42 @@ export function join(parts: Part[], from: LonLat, to: LonLat): { points: LonLat[
   throw new Error('Trace IGN incomplète')
 }
 
+/** Du point le plus bas au plus haut, parmi les extrémités de morceaux ; null sans altitudes. */
+function rise(kept: Part[], ele: Map<string, number | null>) {
+  const nodes = kept.flatMap((p) => [p.path[0], p.path.at(-1)!]).flatMap((p) => {
+    const z = ele.get(key(p))
+    return z == null ? [] : [{ p, z }]
+  })
+  if (nodes.length < 2) return null
+  return { low: nodes.reduce((a, b) => (b.z < a.z ? b : a)), high: nodes.reduce((a, b) => (b.z > a.z ? b : a)) }
+}
+
+/**
+ * Itinéraires d'un secteur, avec leur longueur et leur dénivelé approchés, en deux requêtes. Un itinéraire coupé au bord du secteur
+ * est sous-estimé : `loadRoute` donne les vraies valeurs.
+ */
+export async function routesIn(bounds: number[], signal: AbortSignal): Promise<{ name: string; at: LonLat; metres: number; up: number }[]> {
+  const parts = await ask(`COUNT=2500&BBOX=${bounds.join()},EPSG:4326`)
+  const groups = new Map<string, Part[]>()
+  for (const p of parts) if (p.name) groups.set(p.name, [...(groups.get(p.name) ?? []), p])
+  const named = [...groups].map(([name, own]) => {
+    const at = own[0].path[own[0].path.length >> 1]
+    return { name, at, kept: connected(own, at) }
+  })
+  const nodes = [...new Map(named.flatMap((r) => r.kept.flatMap((p) => [p.path[0], p.path.at(-1)!])).map((p) => [key(p), p])).values()]
+  const z = await elevations(nodes.map(([lon, lat]) => ({ lon, lat })), signal)
+  const ele = new Map(nodes.map((p, i) => [key(p), z[i]]))
+  return named.flatMap(({ name, at, kept }) => {
+    const ends = rise(kept, ele)
+    if (!ends) return []
+    try {
+      return [{ name, at, metres: length(join(kept, ends.low.p, ends.high.p).points), up: ends.high.z - ends.low.z }]
+    } catch {
+      return []
+    }
+  })
+}
+
 /** Montée d'un itinéraire, de son extrémité la plus basse à la plus haute, par la variante la plus courte. */
 export async function loadRoute(name: string, at: LonLat): Promise<{ points: LonLat[]; tricky: boolean }> {
   const parts = await ask(`COUNT=1000&CQL_FILTER=${encodeURIComponent(`nom_de_la_trace='${name.replaceAll("'", "''")}'`)}`)
@@ -85,9 +121,7 @@ export async function loadRoute(name: string, at: LonLat): Promise<{ points: Lon
   const kept = connected(parts, at)
   const nodes = [...new Map(kept.flatMap((p) => [p.path[0], p.path.at(-1)!]).map((p) => [key(p), p])).values()]
   const ele = await elevations(nodes.map(([lon, lat]) => ({ lon, lat })), AbortSignal.timeout(20_000))
-  const known = nodes.flatMap((p, i) => (ele[i] === null ? [] : [{ p, z: ele[i] }]))
-  if (known.length < 2) throw new Error('Altitudes inconnues sur cette trace')
-  const low = known.reduce((a, b) => (b.z < a.z ? b : a))
-  const high = known.reduce((a, b) => (b.z > a.z ? b : a))
-  return join(kept, low.p, high.p)
+  const ends = rise(kept, new Map(nodes.map((p, i) => [key(p), ele[i]])))
+  if (!ends) throw new Error('Altitudes inconnues sur cette trace')
+  return join(kept, ends.low.p, ends.high.p)
 }

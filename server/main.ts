@@ -1,4 +1,5 @@
 // Serveur de production : fichiers de dist/ et relais du bulletin. Sans dépendance, lancé par `node server/main.ts`.
+import { spawn } from 'node:child_process'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
@@ -56,6 +57,19 @@ const refresh = () =>
   })
 refresh()
 setInterval(refresh, 24 * 3600_000).unref()
+
+// Chemins de France : un programme à part les installe puis les renouvelle une fois par mois, sans ralentir le site.
+let installing = false
+const install = () => {
+  if (installing) return
+  installing = true
+  spawn(process.execPath, [join(import.meta.dirname, 'sentiers.ts')], { stdio: 'inherit' })
+    .on('error', (e) => console.warn(`Sentiers : ${e.message}`))
+    .on('close', () => (installing = false))
+}
+// Pas dès le démarrage : une mise en ligne ratée ne doit rien télécharger.
+setTimeout(install, 300_000).unref()
+setInterval(install, 6 * 3600_000).unref()
 
 const transfer = transfers()
 

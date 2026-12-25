@@ -3,6 +3,7 @@ import { fetchAvalanches, type Store } from './avalanches'
 import { knownAt } from './clpa'
 import { fetchWebcams, type Webcam } from './webcams'
 import { fetchBulletin, locate, type Answer } from './bra'
+import { inDays, LAST_FORECAST } from './season'
 import { analyse, type Exposure } from './terrain'
 import { weather, type Place, type Weather } from './weather'
 
@@ -79,6 +80,7 @@ export const useKnownZones = (line: { lon: number; lat: number }[], active: bool
     return knownAt(line)
   })
 
+/** `day` : jours à partir d'aujourd'hui. */
 export type Outing = { day: number; hour: number }
 /** Aujourd'hui avant midi, sinon demain. */
 export function nextOuting(): Outing {
@@ -87,9 +89,10 @@ export function nextOuting(): Outing {
 }
 /** Départ en heure locale, AAAA-MM-JJTHH:MM. */
 export const startTime = (o: Outing) =>
-  `${new Date(Date.now() + o.day * 86400_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })}T${String(o.hour).padStart(2, '0')}:00`
+  `${inDays(o.day)}T${String(o.hour).padStart(2, '0')}:00`
 /** Indice de l'heure de départ dans les séries météo (elles commencent 3 jours avant aujourd'hui). */
 export function startIndex(w: Weather, o: Outing): number {
+  if (o.day > LAST_FORECAST) return -1
   const day = [...new Set(w.time.map((t) => t.slice(0, 10)))][o.day + 3]
   return w.time.indexOf(`${day}T${String(o.hour).padStart(2, '0')}:00`)
 }

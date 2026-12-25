@@ -26,6 +26,8 @@ type Props = {
   judged: Judged[]
   /** Passage choisi, à faire ressortir ; vide si aucun. */
   spot: LonLat[]
+  /** Places de tente et parking. */
+  asides: { at: LonLat; park: boolean }[]
   slopes: boolean
   fix: Fix | null
   /** La carte reste centrée sur la position. */
@@ -83,7 +85,7 @@ export function PhoneMap(props: Props) {
           JUDGED,
           {
             id: 'ends', type: 'circle', source: 'ends',
-            paint: { 'circle-radius': 7, 'circle-color': ['case', ['get', 'start'], '#1757ac', '#191919'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 },
+            paint: { 'circle-radius': 7, 'circle-color': ['case', ['==', ['get', 'start'], true], '#1757ac', ['==', ['get', 'park'], true], '#00a3e0', ['==', ['get', 'park'], false], '#1f8a4c', '#191919'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 },
           },
           { id: 'cursor', type: 'circle', source: 'cursor', paint: { 'circle-radius': 8, 'circle-color': '#191919', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
           { id: 'accuracy', type: 'fill', source: 'accuracy', paint: { 'fill-color': '#00b0f0', 'fill-opacity': 0.18 } },
@@ -100,7 +102,7 @@ export function PhoneMap(props: Props) {
     return () => map.remove()
   }, [])
 
-  const { line, judged, spot, slopes, fix, following, cursor, target, bottom } = props
+  const { asides, line, judged, spot, slopes, fix, following, cursor, target, bottom } = props
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
     if (map.getLayer('here')) {
@@ -114,7 +116,7 @@ export function PhoneMap(props: Props) {
   }
   const set = (id: string, features: GeoJSON.Feature[]) => whenReady((m) => (m.getSource(id) as maplibregl.GeoJSONSource).setData(data(features)))
   useEffect(() => set('track', line.length ? [path(line)] : []), [line])
-  useEffect(() => set('ends', line.length ? [point(line.at(-1)!, { start: false }), point(line[0], { start: true })] : []), [line])
+  useEffect(() => set('ends', line.length ? [point(line.at(-1)!, { start: false }), point(line[0], { start: true }), ...asides.map(({ at, park }) => point(at, { park }))] : []), [line, asides])
   useEffect(() => whenReady((m) => (m.getSource('judged') as maplibregl.GeoJSONSource).setData(judgedData(judged))), [judged])
   useEffect(() => set('spot', spot.length ? [path(spot)] : []), [spot])
   useEffect(() => set('cursor', cursor ? [point(cursor)] : []), [cursor])

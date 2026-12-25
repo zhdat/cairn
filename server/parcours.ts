@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'no
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import type { Reply } from './bra.ts'
+import { cheminsQuery, toCell, type Cell, type Element } from './chemins.ts'
+import { installedCell } from './sentiers.ts'
 
 /**
  * Parcours de trail, sentiers balisés et circuits de vélo de route : relations `route` d'OpenStreetMap, demandées à Overpass, et
@@ -203,11 +205,13 @@ export function toParcours(r: Relation): Parcours | null {
   return { id: `r${r.id}`, name, kind, km: km > 0 ? km : null, by: r.tags?.operator ?? '', lines }
 }
 
-type Line = { last: Promise<unknown>; queued: number; seconds: number }
+type Line = { last: Promise<unknown>; queued: number; seconds: number; tries?: number }
 /** Ce qu'on regarde sur la carte, une question à la fois : Overpass est un service public gratuit, souvent saturé. */
 const map: Line = { last: Promise.resolve(), queued: 0, seconds: 25 }
 /** La liste nationale, longue à calculer : à part, pour ne jamais faire attendre la carte. */
 const nation: Line = { last: Promise.resolve(), queued: 0, seconds: 90 }
+/** Les chemins d'un secteur, tant que `sentiers.ts` n'a pas fini d'installer la France. Deux essais seulement. */
+const ways: Line = { last: Promise.resolve(), queued: 0, seconds: 25, tries: 2 }
 function ask(query: string, line = map): Promise<Relation[]> {
   if (line.queued >= LINE_UP) return Promise.reject(new Error('trop de demandes en attente'))
   line.queued++
@@ -226,7 +230,7 @@ function ask(query: string, line = map): Promise<Relation[]> {
         if (!Array.isArray(elements) || /error|timed out/i.test(remark ?? '')) throw new Error(remark ?? 'réponse illisible')
         return elements
       } catch (e) {
-        if (n >= 3) throw e
+        if (n >= (line.tries ?? 4) - 1) throw e
         await new Promise((r) => setTimeout(r, 1500 * (n + 1)))
       }
     }
@@ -259,10 +263,10 @@ const reply = (body: Buffer): Reply => ({ status: 200, type: 'application/json',
 const refuse = (status: number, reason: string): Reply => ({ status, type: 'application/json', body: JSON.stringify({ reason }) })
 
 /**
- * Ce que veut dire l'adresse : `trails` (toute la France), `geotrek/0` (une source), `sentier/x,y` et `route/x,y` (un carré),
+ * Ce que veut dire l'adresse : `trails` (toute la France), `geotrek/0` (une source), `sentier/x,y` et `route/x,y` (un carré), `chemins/x,y` (tous les chemins d'un quart de degré),
  * `r123` et `g0-123` (un parcours entier).
  */
-function plan(id: string, keep: (id: string, value: Whole) => void): (() => Promise<Parcours[] | Whole>) | null {
+function plan(id: string, keep: (id: string, value: Whole) => void): (() => Promise<Parcours[] | Whole | Cell>) | null {
   const whole = (r: Relation): Whole => ({ name: nameOf(r.tags ?? {}), ...follow(pieces(r)) })
   const list = async (query: string, line = map) => {
     const found = await ask(query, line)
@@ -278,6 +282,12 @@ function plan(id: string, keep: (id: string, value: Whole) => void): (() => Prom
     return out
   }
   if (id === 'trails') return () => list('area["ISO3166-1"="FR"][admin_level=2]->.a;rel[type=route][route=running][name](area.a);out geom;', nation)
+  const paths = /^chemins\/(-?\d{1,2}),(\d{1,3})$/.exec(id)
+  if (paths) {
+    const [x, y] = [Number(paths[1]), Number(paths[2])]
+    if (x < -22 || x > 39 || y < 164 || y > 205) return async () => ({ ways: [], names: [] })
+    return async () => toCell((await ask(cheminsQuery(x, y), ways)) as unknown as Element[])
+  }
   const cell = /^(sentier|route)\/(-?\d{1,2}),(\d{1,3})$/.exec(id)
   if (cell) {
     const [x, y] = [Number(cell[2]), Number(cell[3])]
@@ -355,6 +365,9 @@ export function parcours(dir: string): (id: string) => Promise<Reply> {
   return async (id) => {
     const load = plan(id, save)
     if (!load) return refuse(400, 'id')
+    const chemins = /^chemins\/(-?\d+),(\d+)$/.exec(id)
+    const ready = chemins && installedCell(join(dir, '../chemins'), Number(chemins[1]), Number(chemins[2]))
+    if (ready) return reply(ready)
     let p = pending.get(id)
     if (!p) pending.set(id, (p = get(id, load).finally(() => pending.delete(id))))
     return p

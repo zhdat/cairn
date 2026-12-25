@@ -1,16 +1,20 @@
 import {
   ArrowLeftRight, Bike, Check, ChevronLeft, ChevronRight, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
-  PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, Undo2, Upload, type LucideIcon,
+  PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, Undo2, Upload, WandSparkles, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnownZones, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
 import { MethodControls, OutingPicker, SafeDistance, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
 import { cause, CAUSES, type Avalanche, type Cause } from './avalanches'
 import { covers, LEVELS, rate, riskBetween, type Answer } from './bra'
+import { Create, Proposals, Stages, type More as Search } from './Create'
 import { NAMED, OUT, UNDER, UNKNOWN, WOODED } from './danger'
 import { bulletinAt, COLORS, DANGER, DANGER_ZOOMS } from './dangerTile'
+import type { Measure, Night, Proposal } from './generate'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
+import { portions, widen, type Guide } from './guide'
+import { GuideView } from './GuideView'
 import { judgedLines, passages, slopeClass } from './hazard'
 import { JudgedKey } from './JudgedKey'
 import { elevations, searchPlaces, type Place } from './ign'
@@ -32,6 +36,7 @@ import { best, passes, type Pass } from './snow'
 import { SNOW_ZOOMS } from './snowTile'
 import { duration, hours, modeFor, SPORTS, type Sport } from './sport'
 import { summarize } from './summary'
+import { avalancheSeason, daysTo, inDays, LAST_FORECAST } from './season'
 import { SECTORS, sector, TooLong } from './terrain'
 import { onFoot, rings, typical } from './typical'
 import { windLoading } from './weather'
@@ -49,11 +54,17 @@ const WIDTH = 'cairn.panel'
 const TILTED = 'cairn.3d'
 const NONE: Avalanche[] = []
 const NO_CAMS: Webcam[] = []
+const NO_NIGHTS: Night[] = []
+/** Étapes d'une randonnée créée ici. `points` : la trace qu'elles décrivent. */
+type Trek = { points: string; days: Measure[]; nights: Night[]; guide?: Guide }
+const idOf = (points: LonLat[]) => points.map((p) => p.join()).join(' ')
 const rgb = (code: number) => `rgb(${COLORS[code].slice(0, 3).join(' ')})`
 
 /** Hauteur (px) du bandeau de profil sur ordinateur. */
 const STRIP = 172
 const TABS = [
+  ['stages', 'Étapes'],
+  ['guide', 'Carnet'],
   ['profile', 'Trace'],
   ['hazard', 'Vigilance neige'],
   ['weather', 'Météo'],
@@ -68,19 +79,19 @@ function centreLevel(name: string, b: Extract<Answer, { bulletin: unknown }>['bu
   return `${name} : risque ${at(b.altitude)} au-dessus de ${b.altitude} m, ${at(b.altitude - 1)} en dessous.`
 }
 
-function saved(): { name: string; plan: Plan; sport: Sport; follow: boolean } {
+function saved(): { name: string; plan: Plan; sport: Sport; follow: boolean; trek: Trek | null; date?: string } {
   try {
     const t = JSON.parse(localStorage.getItem(STORE) ?? '')
     if (typeof t.name === 'string' && Array.isArray(t.points)) {
       const sport: Sport = t.sport in SPORTS ? t.sport : 'ski'
       if (Array.isArray(t.routes)) remember(t.routes)
       const plan = t.modes?.length === Math.max(0, t.points.length - 1) ? { points: t.points, modes: t.modes } : straight(t.points)
-      return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow }
+      return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow, trek: Array.isArray(t.trek?.nights) && Array.isArray(t.trek.days) ? t.trek : null, date: t.date }
     }
   } catch {
     // Aucune trace enregistrée.
   }
-  return { name: '', plan: EMPTY, sport: 'ski', follow: false }
+  return { name: '', plan: EMPTY, sport: 'ski', follow: false, trek: null }
 }
 
 export function App() {
@@ -94,6 +105,11 @@ export function App() {
   const [sport, setSport] = useState(initial.sport)
   const [follow, setFollow] = useState(initial.follow)
   const [drawing, setDrawing] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [proposals, setProposals] = useState<{ found: Proposal[]; shown: number; more: Search } | null>(null)
+  // Les étapes ne valent que pour la trace créée : elles disparaissent dès qu'on la modifie, et reviennent avec Annuler.
+  const [made, setMade] = useState(initial.trek)
+  const trek = useMemo(() => (made && made.points === idOf(points) ? made : null), [made, points])
   const [selected, setSelected] = useState<number | null>(null)
   const [hidePoints, setHidePoints] = useState(false)
   // Pour prolonger la trace, il faut voir ses points : ils reviennent le temps du tracé.
@@ -117,13 +133,13 @@ export function App() {
   const [hover, setHover] = useState<number | null>(null)
   const [target, setTarget] = useState<{ points: LonLat[]; close?: boolean } | null>(null)
   const [picked, setPicked] = useState<{ line: unknown; from: number; to: number } | null>(null)
+  /** Repère du carnet montré sur la carte et le profil. */
+  const [step, setStep] = useState<{ guide: Guide; i: number } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const file = useRef<HTMLInputElement>(null)
   // Ordinateur : panneau latéral et profil sur la carte. Téléphone : volet, le profil y est un onglet.
   const wide = useMedia('(min-width: 900px)')
   const [chosen, setTab] = useState<(typeof TABS)[number][0]>('profile')
-  const tabs = TABS.filter(([id]) => (id !== 'profile' || !wide) && (id !== 'hazard' || SPORTS[sport].snow))
-  const tab = tabs.some(([id]) => id === chosen) ? chosen : tabs[0][0]
   const [snap, setSnap] = useState<Snap>('peek')
   const [strip, setStrip] = useState(true)
   const [layers, setLayers] = useState(false)
@@ -131,7 +147,11 @@ export function App() {
   const [open, setOpen] = useState(true)
   const [width, setWidth] = useState(() => Number(localStorage.getItem(WIDTH)) || 400)
   useEffect(() => localStorage.setItem(WIDTH, String(width)), [width])
-  const [outing, setOuting] = useState(nextOuting)
+  const [outing, setOuting] = useState(() => {
+    // Une date déjà choisie reste, tant qu'elle n'est pas passée.
+    const day = initial.date ? daysTo(initial.date) : 0
+    return day > 0 ? { day, hour: 8 } : nextOuting()
+  })
   const [settings, setSettings] = useState(savedMethod)
   useEffect(() => localStorage.setItem(METHOD, JSON.stringify(settings)), [settings])
   const [known, setKnown] = useState(false)
@@ -165,11 +185,11 @@ export function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORE, JSON.stringify({ name, ...plan, sport, follow, routes: recall(plan) }))
+      localStorage.setItem(STORE, JSON.stringify({ name, ...plan, sport, follow, trek: made, date: startTime(outing).slice(0, 10), routes: recall(plan) }))
     } catch {
       setNotice("La trace n'a pas pu être enregistrée dans ce navigateur. Exporte-la en GPX pour la garder.")
     }
-  }, [name, plan, legs, sport, follow])
+  }, [name, plan, legs, sport, follow, made, outing])
 
   const commit = useCallback((change: (p: Plan) => Plan) => {
     setHistory((h) => ({ past: [...h.past.slice(-99), h.plan], plan: change(h.plan), future: [] }))
@@ -196,13 +216,13 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
         else undo()
       } else if (e.key === 'Delete' || e.key === 'Backspace') removeSelected()
-      else if (e.key === 'Escape') (setSelected(null), setDrawing(false), setPicked(null))
+      else if (e.key === 'Escape') (setSelected(null), setDrawing(false), setPicked(null), setStep(null))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -275,20 +295,30 @@ export function App() {
     }
   }, [samples])
 
+  /** La saison et l'altitude laissent penser qu'une avalanche est possible. À ski, toujours. */
+  const risky = SPORTS[sport].snow && (sport === 'ski' || avalancheSeason(inDays(outing.day), stats.max))
+  /** Trop loin pour un bulletin : celui de demain ne dit rien d'un départ dans des semaines. Un niveau choisi à la main reste possible. */
+  const later = outing.day > LAST_FORECAST && settings.level === null
+  const tabs = TABS.filter(([id]) => (id !== 'stages' || trek?.nights.length) && (id !== 'guide' || trek?.guide) && (id !== 'profile' || !wide) && (id !== 'hazard' || risky))
+  const tab = tabs.some(([id]) => id === chosen) ? chosen : tabs[0][0]
+  useEffect(() => {
+    if (stats.ready) setSlopes(risky && !danger ? 0.5 : 0)
+  }, [risky, stats.ready])
+
   // Météo au point bas et au point haut
   const ends = useMemo(() => {
     const known = samples.flatMap((s) => (s.ele === null ? [] : [{ lon: s.lon, lat: s.lat, ele: s.ele }]))
     if (known.length < 2) return { low: null, high: null }
     return { low: known.reduce((a, b) => (b.ele < a.ele ? b : a)), high: known.reduce((a, b) => (b.ele > a.ele ? b : a)) }
   }, [samples])
-  const [forecast, retryForecast] = useWeather(ends.low, ends.high, tab !== 'profile')
+  const [forecast, retryForecast] = useWeather(ends.low, ends.high, tab !== 'profile' && tab !== 'stages' && tab !== 'guide' && outing.day <= LAST_FORECAST)
   const loading = useMemo(() => {
     if (forecast.state !== 'ok') return null
     const start = startIndex(forecast.value, outing)
     return start < 0 ? null : windLoading(forecast.value, start)
   }, [forecast, outing])
   // Le résumé du risque s'affiche dans tous les onglets.
-  const snowy = SPORTS[sport].snow
+  const snowy = risky && !later
   const [exposures, retryExposures] = useExposures(line, snowy && !routing)
   const [zones] = useKnownZones(line, snowy && !routing)
   const ground = useMemo(() => {
@@ -349,16 +379,23 @@ export function App() {
   // Tous les passages sont donnés à la carte d'avance : en choisir un ne change que ce qu'elle montre.
   // La clé évite de tout redonner quand seule la météo des passages change.
   const spans = found.map((p) => `${p.from}-${p.to}`).join()
+  const guide = tab === 'guide' ? trek?.guide : undefined
+  const parts = useMemo(() => (guide ? portions(guide.marks, samples).map((p) => widen(p, samples.length)) : null), [guide, samples])
+  const stepAt = step && step.guide === guide ? step.i : null
   const spots = useMemo<LonLat[][]>(
     () =>
-      found.map(({ from, to }) => {
-        // Un passage d'un seul point déborde sur ses voisins, sinon il n'y aurait pas de ligne à montrer.
-        const pad = from === to ? 1 : 0
-        return line.slice(Math.max(0, from - pad), to + 1 + pad).map((q) => [q.lon, q.lat])
-      }),
-    [spans, line],
+      (parts ?? found.map((p) => widen(p, line.length))).map(({ from, to }) => line.slice(from, to + 1).map((q) => [q.lon, q.lat])),
+    [spans, line, parts],
   )
-  const spot = focus ? found.findIndex((p) => p.from === focus.from) : -1
+  const spot = parts ? (stepAt ?? -1) : focus ? found.findIndex((p) => p.from === focus.from) : -1
+  const showStep = (i: number) => {
+    if (!guide || !parts?.[i]) return
+    if (snap === 'full') setSnap('half')
+    setDrawing(false)
+    setStep({ guide, i })
+    const { aside } = guide.marks[i]
+    setTarget({ points: aside ? [...spots[i], aside] : spots[i], close: true })
+  }
 
   // Itinéraires connus : seule la dernière demande compte.
   const lookup = useRef(0)
@@ -411,6 +448,20 @@ export function App() {
     )
   })
 
+  const showProposal = (found: Proposal[], shown: number, more: Search) => {
+    const p = found[shown]
+    remember(p.routes)
+    commit(() => p.plan)
+    setName(p.name)
+    setOuting((o) => ({ ...o, day: Math.max(0, daysTo(p.date)) }))
+    setMade(p.nights.length || p.guide ? { points: idOf(p.plan.points), days: p.days, nights: p.nights, guide: p.guide } : null)
+    setProposals({ found, shown, more })
+    setKept(null)
+    setTarget({ points: p.track })
+    if (p.nights.length) setTab('stages')
+    else if (p.guide?.marks.some((m) => m.kind === 'path') && wide) setTab('guide')
+  }
+
   const importFile = async (f: File) => {
     try {
       const gpx = parseGpx(await f.text())
@@ -418,6 +469,7 @@ export function App() {
       commit(() => straight(light))
       setName(gpx.name ?? f.name.replace(/\.gpx$/i, ''))
       setDrawing(false)
+      setProposals(null)
       setKept(null)
       setTarget({ points: light })
       setNotice(
@@ -431,7 +483,7 @@ export function App() {
   }
   const exportFile = () => {
     const title = name.trim() || 'Trace'
-    const url = URL.createObjectURL(new Blob([toGpx(title, samples)], { type: 'application/gpx+xml' }))
+    const url = URL.createObjectURL(new Blob([toGpx(title, samples, trek?.guide ? trek.guide.marks.map((m) => ({ name: m.text, at: m.aside ?? m.at })) : trek?.nights.map((n, i) => ({ name: `Nuit ${i + 1} : ${n.name}`, at: n.at })))], { type: 'application/gpx+xml' }))
     const a = document.createElement('a')
     a.href = url
     a.download = `${title.replace(/[\\/:*?"<>|]+/g, '-')}.gpx`
@@ -460,8 +512,8 @@ export function App() {
 
   const cursor = useMemo(() => (at ? ([at.lon, at.lat] as LonLat) : null), [at])
   const tools = drawing || enough || history.past.length > 0 || history.future.length > 0
-  const peek = snowy ? PEEK_RISK : PEEK
-  const sheet = enough ? snapHeight(snap === 'full' ? 'half' : snap, peek) : drawing ? HINT : listed ? START_KNOWN : START
+  const peek = SPORTS[sport].snow ? PEEK_RISK : PEEK
+  const sheet = enough || creating ? snapHeight(snap === 'full' ? 'half' : snap, peek) : drawing ? HINT : listed ? START_KNOWN : START
   const left = wide && open ? width + 12 : 0
   const bottom = wide ? (strip && enough ? STRIP + 12 : 0) : sheet + (tools ? 60 : 0)
   const inset = useMemo(() => ({ left, bottom }), [left, bottom])
@@ -478,6 +530,7 @@ export function App() {
       onHover={setHover}
       message={message}
       bands={bands}
+      focus={stepAt === null ? null : parts?.[stepAt]}
       note={(i) => {
         const e = exposures.state === 'ok' ? exposures.value[i] : undefined
         return e?.slope == null ? '' : ` · terrain ${Math.round(e.slope)}° ${SECTORS[sector(e.aspect)]}`
@@ -519,7 +572,8 @@ export function App() {
             },
             { label: 'Aller-retour', icon: Repeat, run: () => commit(outAndBack) },
             { label: 'Inverser le sens', icon: ArrowLeftRight, run: () => commit(reverse) },
-            { label: 'Tout effacer', icon: Eraser, run: () => (commit(() => EMPTY), setKept(null)) },
+            { label: 'Créer un autre itinéraire', icon: WandSparkles, run: () => (setCreating(true), setSnap('full')) },
+            { label: 'Tout effacer', icon: Eraser, run: () => (commit(() => EMPTY), setKept(null), setProposals(null)) },
           ]}
         />
       )}
@@ -548,7 +602,13 @@ export function App() {
     return summarize(samples, state, settings.method, ground.rings.filter((r) => r.grade >= 2).length)
   }, [samples, exposures, verdicts, settings.method, ground])
   // Sur ordinateur, l'onglet Vigilance donne déjà le détail juste en dessous.
-  const riskLine = snowy && !(wide && tab === 'hazard') && (
+  const riskLine = !snowy ? (
+    SPORTS[sport].snow && stats.ready && !(wide && tab === 'hazard') && (
+      <p className="risk-line">
+        <span>{risky ? 'Avalanches : à vérifier la veille du départ' : 'Avalanches : hors saison à cette date et cette altitude'}</span>
+      </p>
+    )
+  ) : !(wide && tab === 'hazard') && (
     <button
       className={`risk-line ${summary.tone}`}
       onClick={() => {
@@ -581,7 +641,7 @@ export function App() {
         {(Object.keys(SPORTS) as Sport[]).map((id) => {
           const Icon = ICONS[id]
           return (
-            <button key={id} role="radio" aria-checked={sport === id} onClick={() => changeSport(id)}>
+            <button key={id} type="button" role="radio" aria-checked={sport === id} onClick={() => changeSport(id)}>
               <Icon size={20} />
               {SPORTS[id].label}
             </button>
@@ -590,7 +650,16 @@ export function App() {
       </div>
     </div>
   )
-  const panel = !enough ? (
+  const panel = creating ? (
+    <Create
+      sport={sport}
+      sports={sports}
+      centre={view?.center ?? null}
+      multiday
+      onClose={() => (setCreating(false), setSnap('half'))}
+      onDone={(found, more) => (setCreating(false), setSnap('half'), showProposal(found, 0, more))}
+    />
+  ) : !enough ? (
     drawing ? (
       <p className="hint" role="status">
         <b>{points.length ? 'Pose le point suivant' : 'Touche la carte pour poser le départ'}</b>
@@ -601,6 +670,7 @@ export function App() {
         sports={sports}
         known={listed}
         hint={sport !== 'trail' && sport !== 'bike' ? 'Zoome sur un massif, puis touche un itinéraire pour le charger.' : paths[sport] === 'loading' ? 'Chargement des parcours…' : paths[sport] === 'error' ? 'Une partie manque : réessaie dans « Calques ».' : paths[sport] === 'far' ? 'Zoome pour en voir davantage, puis touche un parcours.' : 'Touche un parcours pour le charger.'}
+        onCreate={() => (setCreating(true), setSnap('full'))}
         onDraw={() => setDrawing(true)}
         onImport={() => file.current!.click()}
         onKnown={() => ((sport === 'trail' ? setTrails : sport === 'bike' ? setRides : setKnown)(!listed), setChoice(null))}
@@ -644,10 +714,17 @@ export function App() {
         {figure('Distance', enough ? `${km(stats.distance)} km` : '–')}
         {figure('Montée', value(stats.up))}
         {figure('Descente', value(stats.down))}
-        {SPORTS[sport].pace
-          ? figure('Durée', time === null ? '–' : `≈ ${hours(time)}`, `Estimation sans pause : ${SPORTS[sport].pace}`)
-          : figure('Point haut', value(stats.max))}
+        {figure('Durée', time === null ? '–' : `≈ ${hours(time)}`, `Estimation sans pause : ${SPORTS[sport].pace}`)}
       </dl>
+      {proposals && points === proposals.found[proposals.shown].plan.points && (
+        <Proposals
+          {...proposals}
+          onShow={(i) => showProposal(proposals.found, i, proposals.more)}
+          onFound={(all) => setProposals((old) => old && { ...old, found: all })}
+          onAgain={() => (setCreating(true), setSnap('full'))}
+          onClose={() => setProposals(null)}
+        />
+      )}
       {riskLine}
       <div className="tabs" role="tablist" aria-label="Analyse de la trace">
         {tabs.map(([id, label]) => (
@@ -667,9 +744,17 @@ export function App() {
         ))}
       </div>
       <div key={tab} className="analysis" id="analysis" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-        {tab !== 'profile' && <OutingPicker outing={outing} onChange={setOuting} />}
+        {tab === 'stages' && trek && <Stages days={trek.days} nights={trek.nights} onNight={(n) => setTarget({ points: n.camp ? [n.at, n.camp.at] : [n.at], close: true })} />}
+        {tab === 'guide' && trek?.guide && <GuideView guide={trek.guide} start={points[0]} picked={stepAt} onPick={showStep} />}
+        {(tab === 'hazard' || tab === 'weather') && <OutingPicker outing={outing} onChange={setOuting} />}
         {tab === 'profile' && profile}
-        {tab === 'hazard' && (
+        {tab === 'hazard' && !snowy && (
+          <p>
+            De la neige est possible à cette date sur ce parcours. Le bulletin avalanche paraît la veille : l'analyse se fera à ce moment-là. Rien ici
+            ne dit que le parcours est sûr.
+          </p>
+        )}
+        {tab === 'hazard' && snowy && (
           <Vigilance
             empty={!enough}
             exposures={exposures}
@@ -740,7 +825,7 @@ export function App() {
     onMove: useStable((i: number, p: LonLat) => commit((all) => move(all, i, p))),
     onLink: useStable((i: number) => commit((all) => add(all, all.points[i], modeFor(sport, follow)))),
     onRemove: useStable((i: number) => commit((all) => remove(all, i))),
-    onSelect: useStable((i: number | null) => (setSelected(i), setPicked(null))),
+    onSelect: useStable((i: number | null) => (setSelected(i), setPicked(null), setStep(null))),
     onSlopeError: useStable(() => setSlopeError(true)),
     onSlopeLoading: setSlopeLoading,
   }
@@ -772,6 +857,8 @@ export function App() {
         known={known}
         past={past}
         seen={reported}
+        nights={trek?.nights ?? NO_NIGHTS}
+        park={trek?.guide?.marks.find((m) => m.kind === 'park')?.aside}
         choice={choice}
         parcours={paths.shown}
         found={searched}
@@ -836,7 +923,7 @@ export function App() {
       </div>
 
       {sending && (
-        <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)) }} onClose={() => setSending(false)} />
+        <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)), guide: trek?.guide }} onClose={() => setSending(false)} />
       )}
       {layers && (
         <LayersPanel onClose={() => setLayers(false)}>
@@ -1116,7 +1203,7 @@ export function App() {
         </button>
       ))}
 
-      {!enough && (!wide || open) ? (
+      {!enough && !creating && (!wide || open) ? (
         <section className={`side short ${wide ? '' : 'sheet'}`} style={wide ? { width } : { height: sheet }}>
           {panel}
         </section>

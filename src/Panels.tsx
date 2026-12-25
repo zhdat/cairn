@@ -5,6 +5,7 @@ import type { Sample } from './geo'
 import { lengthWhere, slopeClass, type Passage } from './hazard'
 import { LIMITS, STOP, worst, type Group, type Method, type Settings, type Verdict } from './method'
 import { km, metres } from './Profile'
+import { daysTo, inDays, LAST_FORECAST, today } from './season'
 import { SECTORS, sector, STEEP, TooLong, type Exposure } from './terrain'
 import type { Ring, Walk } from './typical'
 import { sky, TRANSPORT, type Loading, type Place, type Weather } from './weather'
@@ -46,13 +47,23 @@ export function OutingPicker({ outing, onChange }: { outing: Outing; onChange(o:
   return (
     <div className="outing">
       <span>Départ</span>
-      <select value={outing.day} onChange={(e) => onChange({ ...outing, day: Number(e.target.value) })} aria-label="Jour de départ">
+      <select value={Math.min(outing.day, LAST_FORECAST + 1)} onChange={(e) => onChange({ ...outing, day: Number(e.target.value) })} aria-label="Jour de départ">
         {[0, 1, 2, 3].map((n) => (
           <option key={n} value={n}>
             {label(n)}
           </option>
         ))}
+        <option value={LAST_FORECAST + 1}>Plus tard</option>
       </select>
+      {outing.day > LAST_FORECAST && (
+        <input
+          type="date"
+          value={inDays(outing.day)}
+          min={today()}
+          onChange={(e) => e.target.value && onChange({ ...outing, day: Math.max(0, daysTo(e.target.value)) })}
+          aria-label="Date de départ"
+        />
+      )}
       <select value={outing.hour} onChange={(e) => onChange({ ...outing, hour: Number(e.target.value) })} aria-label="Heure de départ">
         {Array.from({ length: 24 }, (_, h) => (
           <option key={h} value={h}>
@@ -646,6 +657,7 @@ export const WeatherTable = memo(function WeatherTable({ weather: w, outing, low
   onRetry(): void
 }) {
   if (!low || !high) return <p className="empty">Trace un itinéraire : la météo du point bas et du point haut s'affichera ici.</p>
+  if (outing.day > LAST_FORECAST) return <p className="empty">Pas encore de prévision pour cette date : reviens {LAST_FORECAST} jours avant le départ.</p>
   if (w.state === 'error')
     return (
       <p className="problem">

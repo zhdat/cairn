@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "start": "node server/main.ts",
+    "sentiers": "node server/sentiers.ts",
     "test": "vitest run",
     "lint": "oxlint --deny-warnings"
   },

@@ -120,6 +120,7 @@ describe('Valhalla', () => {
 it('estime une durée', () => {
   expect(duration('hike', 8000, 900, 0)).toBeCloseTo(4)
   expect(duration('ski', 8000, 800, 0)).toBeCloseTo(3)
-  expect(duration('bike', 50000, 500, 500)).toBeNull()
+  expect(duration('bike', 44000, 0, 0)).toBe(2)
+  expect(duration('bike', 44000, 1100, 1100)).toBe(2.5)
   expect([hours(0.5), hours(1.99), hours(2.04)]).toEqual(['30 min', '2 h 00', '2 h 00'])
 })

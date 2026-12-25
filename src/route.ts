@@ -119,7 +119,7 @@ export function decode(s: string): LonLat[] {
 }
 
 const API = 'https://valhalla1.openstreetmap.de'
-const COSTING = {
+export const COSTING = {
   foot: { costing: 'pedestrian', costing_options: { pedestrian: { max_hiking_difficulty: 6, use_ferry: 0 } } },
   trail: {
     costing: 'pedestrian',
@@ -221,10 +221,12 @@ export const recall = (plan: Plan): [string, LonLat[]][] =>
 let lastCall = 0
 /** Usage raisonnable du serveur public : une requête par seconde au plus. */
 async function turn(signal: AbortSignal) {
-  const wait = lastCall + 1000 - Date.now()
+  // Le tour est réservé d'avance : plusieurs calculs lancés ensemble se suivent au lieu de partir d'un coup.
+  const mine = Math.max(Date.now(), lastCall + 1000)
+  lastCall = mine
+  const wait = mine - Date.now()
   if (wait > 0) await new Promise((r) => setTimeout(r, wait))
   signal.throwIfAborted()
-  lastCall = Date.now()
 }
 
 export function useRoutes(plan: Plan) {
@@ -257,4 +259,25 @@ export function useRoutes(plan: Plan) {
   }, [plan, failed])
   const built = useMemo(() => build(plan, known, failed, draft), [plan, version, failed])
   return { ...built, retry: () => setFailed(new Set()) }
+}
+
+/** Question au serveur d'itinéraires, à son tour. null : aucun chemin entre ces points. */
+export async function valhalla<T>(path: string, body: object, signal: AbortSignal): Promise<T | null> {
+  for (let attempt = 0; ; attempt++) {
+    await turn(signal)
+    const res = await fetch(`${API}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+    })
+    if (res.ok) return (await res.json()) as T
+    if (res.status === 400) {
+      const { error_code: code } = await res.json()
+      if (code === 171 || (code >= 440 && code < 450)) return null
+      throw new Error(`Itinéraire : erreur ${code}`)
+    }
+    if (attempt >= 2 || (res.status !== 429 && res.status < 500)) throw new Error(`Itinéraire : HTTP ${res.status}`)
+    await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
+  }
 }

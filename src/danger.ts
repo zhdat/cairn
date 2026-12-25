@@ -12,6 +12,8 @@ export const NAMED = 2
 export const UNDER = 3
 /** Pente raide sans niveau de risque connu, ou relief manquant. */
 export const UNKNOWN = 4
+/** Pente hors des limites, mais en forêt dense : la méthode n'en tient pas compte, un départ y est peu probable. */
+export const WOODED = 5
 
 /** Une pente isolée de moins de 6 mailles (300 m²) est du bruit : talus, rocher. */
 const SMALL = 6
@@ -30,6 +32,8 @@ export type Job = {
   massifs: Int32Array
   bulletins: [number, Bulletin][]
   settings: Settings
+  /** 1 en forêt dense, aux mêmes mailles que `z`. */
+  wood?: Uint8Array
 }
 
 /** Niveau de risque selon le massif et l'altitude, calculé une fois par tranche. */
@@ -47,7 +51,7 @@ function levels(bulletins: [number, Bulletin][], s: Settings) {
 }
 
 /** Une valeur par maille du carré sans sa marge, du sud au nord. */
-export function dangerMap({ z, width: w, margin, cell, massifs, bulletins, settings }: Job): Uint8Array {
+export function dangerMap({ z, width: w, margin, cell, massifs, bulletins, settings, wood }: Job): Uint8Array {
   const of = levels(bulletins, settings)
   const coarse = Math.ceil(w / STRIDE)
   const code = new Uint8Array(w * w)
@@ -75,6 +79,10 @@ export function dangerMap({ z, width: w, margin, cell, massifs, bulletins, setti
       }
       const facing = sector((Math.atan2(-dx, -dy) * 180) / Math.PI)
       if (!exceeds(slope, facing, level, here.rose, settings)) continue
+      if (wood?.[i]) {
+        code[i] = WOODED
+        continue
+      }
       code[i] = settings.method !== 'mrd' && here.rose.includes(facing) ? NAMED : OUT
       if (level >= DOMINANT) source[i] = 1
     }

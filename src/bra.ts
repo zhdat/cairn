@@ -21,8 +21,30 @@ export type Bulletin = {
   summary: string
   stability: string
   quality: string
+  /** Situations avalancheuses typiques, la principale d'abord (clés de PROBLEMS). Absent des sorties gardées par une ancienne version. */
+  problems?: number[]
+  /** Phrases du bulletin qui parlent de déclenchement à distance. */
+  remote?: string[]
   next: { day: string; level: number | null; text: string }
 }
+
+/** Codes SAT de Météo-France, dans l'ordre de son guide avalanche ; 6 = aucune situation prédominante. */
+export const PROBLEMS: Record<number, string> = {
+  1: 'Neige fraîche', 2: 'Neige ventée', 3: 'Couche fragile persistante', 4: 'Neige humide', 5: 'Avalanches de fond',
+}
+export const PERSISTENT = 3
+
+/**
+ * Phrases sur le déclenchement à distance : le bulletin n'a pas de champ pour cela. Elles sont citées telles quelles, même négatives
+ * (« peu probable à distance »), sans en tirer de conclusion.
+ */
+export function remoteIn(text: string): string[] {
+  const found = text.split(/(?<=[.!?])\s+|\n+/).filter((s) => /(^|[^\p{L}])à distance(?! (?:de|des|du|d['’]))(?!\p{L})/iu.test(s))
+  return [...new Set(found.map((s) => s.replace(/^[\s*=>•-]+/, '').trim()))]
+}
+/** Une phrase au moins annonce la possibilité, sans la nier. */
+export const remotePossible = (b: Bulletin) =>
+  (b.remote ?? []).some((s) => !/(^|[^\p{L}])(pas|aucun|sans|improbables?|exclus?|peu (?:probable|possible)s?)([^\p{L}]|$)/iu.test(s))
 
 const ROSE = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 export const LEVELS = ['', 'faible', 'limité', 'marqué', 'fort', 'très fort']
@@ -41,6 +63,7 @@ export function parseBulletin(xml: string): Bulletin {
   }
   const [a, b] = [pair(1), pair(2)]
   const slope = doc.querySelector('CARTOUCHERISQUE > PENTE')
+  const types = doc.querySelector('STABILITE > SitAvalTyp')
   return {
     massif: root.getAttribute('MASSIF') ?? '',
     issued: root.getAttribute('DATEBULLETIN') ?? '',
@@ -55,6 +78,8 @@ export function parseBulletin(xml: string): Bulletin {
     summary: text('CARTOUCHERISQUE > RESUME'),
     stability: text('STABILITE > TEXTE'),
     quality: text('QUALITE > TEXTE'),
+    problems: ['SAT1', 'SAT2'].map((n) => Number(types?.getAttribute(n))).filter((n) => n in PROBLEMS),
+    remote: remoteIn([text('CARTOUCHERISQUE > RESUME'), text('STABILITE > TEXTE')].join('\n')),
     next: { day: attr('DATE_RISQUE_J2').slice(0, 10), level: level('RISQUEMAXIJ2'), text: text('CommentaireRisqueJ2') },
   }
 }
@@ -97,12 +122,16 @@ export type Rating = {
   named: boolean
   /** Au moins un point sans bulletin applicable. */
   missing: boolean
+  /** Le bulletin signale une couche fragile persistante. */
+  weak: boolean
+  /** Le bulletin parle de déclenchements possibles à distance. */
+  remote: boolean
 }
 
 export function rate(
   p: Passage, samples: Sample[], exposures: Exposure[], massifs: (number | null)[], bulletins: Map<number, Bulletin>,
 ): Rating {
-  const r: Rating = { level: null, named: false, missing: false }
+  const r: Rating = { level: null, named: false, missing: false, weak: false, remote: false }
   for (let i = p.from; i <= p.to; i++) {
     const b = bulletins.get(massifs[i] ?? -1)
     const z = samples[i].ele
@@ -113,6 +142,8 @@ export function rate(
       continue
     }
     r.level = Math.max(r.level ?? 0, level)
+    r.weak ||= b.problems?.includes(PERSISTENT) ?? false
+    r.remote ||= remotePossible(b)
     if (b.rose.some((s) => p.aspects.includes(s) || (exposures[i].above >> s) & 1)) r.named = true
   }
   return r

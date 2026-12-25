@@ -7,10 +7,12 @@ export const START_KNOWN = 268
 export const HINT = 76
 
 /** Avant la trace : choisir le sport, puis d'où partir. */
-export function Start({ sports, known, onDraw, onImport, onKnown }: {
+export function Start({ sports, known, hint, onDraw, onImport, onKnown }: {
   sports: ReactNode
   /** null : pas d'itinéraires connus pour ce sport. */
   known: boolean | null
+  /** Ce qu'il faut faire une fois les itinéraires affichés. */
+  hint: string
   onDraw(): void
   onImport(): void
   onKnown(): void
@@ -34,7 +36,7 @@ export function Start({ sports, known, onDraw, onImport, onKnown }: {
           </button>
         )}
       </div>
-      <p role="status">{known ? 'Zoome sur un massif, puis touche un itinéraire pour le charger.' : ''}</p>
+      <p role="status">{known ? hint : ''}</p>
     </div>
   )
 }

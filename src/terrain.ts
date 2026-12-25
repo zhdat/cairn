@@ -92,6 +92,8 @@ export type Exposure = {
   area: number
   /** Le relief manque dans une partie des alentours. */
   partial: boolean
+  /** Forêt dense au point même ; null si la hauteur des arbres n'a pas pu être lue. Absent des sorties d'une ancienne version. */
+  wood?: boolean | null
 }
 
 /** Au-delà, une pente raide est « grande » : inutile de la mesurer plus loin. */
@@ -128,7 +130,8 @@ function hollowAt(g: Grid, c: number, r: number, aspect: number): number {
   return Number.isNaN(h) ? 0 : h
 }
 
-export function exposureAt(g: Grid, p: LonLat): Exposure {
+/** `woods` : 1 en forêt dense, 0 ailleurs, NaN si inconnu. Aucun départ n'y est compté au-dessus du point. */
+export function exposureAt(g: Grid, p: LonLat, woods?: Grid): Exposure {
   const [x, y] = mercator(p)
   const cell = CELL * Math.cos((p[1] * Math.PI) / 180)
   const c0 = Math.floor(x / CELL)
@@ -175,7 +178,7 @@ export function exposureAt(g: Grid, p: LonLat): Exposure {
       if (i < 3) continue // déjà compté comme pente traversée
       const s = slopeAt(g, c, r, cell)
       const off = Math.abs(((s.aspect - back + 540) % 360) - 180)
-      if (s.slope >= STEEP && off <= 45) {
+      if (s.slope >= STEEP && off <= 45 && woods?.at(c, r) !== 1) {
         CLASSES.forEach((c, k) => s.slope >= c && hits[k]++)
         top = Math.max(top, z)
         near = Math.min(near, i * cell)
@@ -194,6 +197,7 @@ export function exposureAt(g: Grid, p: LonLat): Exposure {
     here: Number.isNaN(center.slope) ? null : center.slope,
     hollow: hollowAt(g, c0, r0, center.aspect),
     area: slope >= STEEP ? steepArea(g, c0, r0, cell) : 0,
+    ...(woods && { wood: Number.isNaN(woods.at(c0, r0)) ? null : woods.at(c0, r0) === 1 }),
   }
 }
 
@@ -237,6 +241,55 @@ export function tile(tx: number, ty: number): Promise<Float32Array> {
     cache.set(key, t)
     t.catch(() => cache.delete(key))
     if (cache.size > 300) cache.delete(cache.keys().next().value!)
+  }
+  return t
+}
+
+/** Hauteur des arbres mesurée par le LiDAR HD. */
+const CANOPY = 'IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93'
+/** Un arbre plus bas peut être enseveli ou plier sous la neige. */
+const TREE = 5
+/**
+ * Part du sol couverte à partir de laquelle la forêt retient le manteau. Les études situent l'effet vers 50 à 60 % de couvert, sans
+ * trouée de plus de 15 à 25 m ; des départs ont été observés à 68 % : on se place au-dessus.
+ */
+export const DENSE = 0.7
+/** Aucune forêt dense plus haut dans nos massifs : inutile de télécharger. */
+const TREELINE = 2500
+
+/** 1 en forêt dense, 0 ailleurs. `heights` : 2 × 2 mesures par maille ; chaque maille est jugée avec ses voisines, sur 20 m environ. */
+export function dense(heights: Float32Array): Float32Array {
+  const count = new Uint8Array(N * N)
+  for (let r = 0; r < 2 * N; r++)
+    for (let c = 0; c < 2 * N; c++) if (heights[r * 2 * N + c] >= TREE) count[(r >> 1) * N + (c >> 1)]++
+  const out = new Float32Array(N * N)
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++) {
+      let [trees, all] = [0, 0]
+      for (let y = Math.max(0, r - 1); y <= Math.min(N - 1, r + 1); y++)
+        for (let x = Math.max(0, c - 1); x <= Math.min(N - 1, c + 1); x++) (trees += count[y * N + x], all += 4)
+      if (trees >= all * DENSE) out[r * N + c] = 1
+    }
+  return out
+}
+
+const canopies = new Map<string, Promise<Float32Array | null>>()
+/** Forêt dense d'un carré, aux mêmes mailles que `tile`. null : pas de réponse, à traiter comme un terrain sans arbre. */
+export function woodland(tx: number, ty: number): Promise<Float32Array | null> {
+  const key = `${tx},${ty}`
+  let t = canopies.get(key)
+  if (!t) {
+    t = tile(tx, ty).then((z) => {
+      if (!z.some((v) => v > -1000 && v < TREELINE)) return new Float32Array(N * N)
+      const [x, y] = [tx * SPAN, ty * SPAN]
+      return gently(() => download(CANOPY, [x, y, x + SPAN, y + SPAN], undefined, 2 * N)).then(dense)
+    }).catch((e) => {
+      console.warn('Hauteur des arbres indisponible', e)
+      canopies.delete(key)
+      return null
+    })
+    canopies.set(key, t)
+    if (canopies.size > 300) canopies.delete(canopies.keys().next().value!)
   }
   return t
 }
@@ -286,13 +339,16 @@ export async function analyse(points: { lon: number; lat: number }[], signal: Ab
   if (wanted.size > MAX_TILES) throw new TooLong()
 
   const grid = new Grid()
+  const woods = new Grid()
   const queue = [...wanted]
   await Promise.all(
     Array.from({ length: 6 }, async () => {
       for (let key = queue.pop(); key; key = queue.pop()) {
         signal.throwIfAborted()
         const [tx, ty] = key.split(',').map(Number)
-        grid.set(tx, ty, await tile(tx, ty))
+        const [z, wood] = await Promise.all([tile(tx, ty), woodland(tx, ty)])
+        grid.set(tx, ty, z)
+        if (wood) woods.set(tx, ty, wood)
       }
     }),
   )
@@ -303,7 +359,7 @@ export async function analyse(points: { lon: number; lat: number }[], signal: Ab
       await new Promise((r) => setTimeout(r))
       signal.throwIfAborted()
     }
-    out.push(exposureAt(grid, [p.lon, p.lat]))
+    out.push(exposureAt(grid, [p.lon, p.lat], woods))
   }
   return out
 }

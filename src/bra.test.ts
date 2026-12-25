@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bulletin as serve } from '../server/bra'
-import { covers, locate, parseBulletin, rate, riskBetween, type Bulletin } from './bra'
+import { covers, locate, parseBulletin, rate, remoteIn, remotePossible, riskBetween, type Bulletin } from './bra'
 import type { Passage } from './hazard'
 
 const real = readFileSync('src/fixtures/belledonne.xml', 'utf8')
@@ -14,6 +14,21 @@ describe('bulletin', () => {
     expect(b).toMatchObject({ massif: 'Belledonne', issued: '2026-04-08T17:00:00', until: '2026-04-09T18:00:00' })
     expect(b.risks).not.toBeNull()
     expect(b.summary && b.stability && b.quality && b.comment).toBeTruthy()
+  })
+  it('lit les situations avalancheuses', () => {
+    const sat = (tag: string) => parseBulletin(real.replace(/<SitAvalTyp[^>]*>/, tag)).problems
+    expect(parseBulletin(real).problems).toEqual([4, 5])
+    expect(sat('<SitAvalTyp SAT1="2" SAT2="3"/>')).toEqual([2, 3])
+    expect([sat('<SitAvalTyp SAT1="6" SAT2=""/>'), sat('')]).toEqual([[], []])
+  })
+  it('cite les phrases sur le déclenchement à distance, sans confondre avec les distances entre skieurs', () => {
+    // Formulations relevées dans les bulletins du 25 décembre 2026.
+    const text = '* Déclenchement à distance et/ou en cascade localement faciles.\nGarder des distances. Rester à distance des corniches.\n' +
+      'Cela permet des cassures plus larges, parfois à distance.'
+    expect(remoteIn(text)).toEqual(['Déclenchement à distance et/ou en cascade localement faciles.', 'Cela permet des cassures plus larges, parfois à distance.'])
+    const says = (s: string) => remotePossible({ remote: remoteIn(s) } as Bulletin)
+    expect([says(text), says('Déclenchement à distance peu probable.'), says('Pas de départ à distance attendu.'), says('')]).toEqual([true, false, false, false])
+    expect(remoteIn('Déclenchement à distance peu probable.')).toHaveLength(1)
   })
   it('refuse autre chose qu’un bulletin', () => {
     expect(() => parseBulletin('<html/>')).toThrow()
@@ -53,13 +68,20 @@ describe('passage', () => {
     rose: [0, 1],
   }
   it('compte l’altitude de la pente qui domine', () => {
-    expect(rate(p, samples, [exposure, exposure], [8, 8], new Map([[8, b]]))).toEqual({ level: 1, named: true, missing: false })
+    expect(rate(p, samples, [exposure, exposure], [8, 8], new Map([[8, b]]))).toEqual({ level: 1, named: true, missing: false, weak: false, remote: false })
     const above = { ...exposure, above: 1 << 4, top: 2000 }
     expect(rate(p, samples, [exposure, above], [8, 8], new Map([[8, b]])).level).toBe(3)
   })
+  it('reprend la couche fragile persistante et le déclenchement à distance', () => {
+    const risky = { ...b, problems: [2, 3], remote: ['Déclenchement à distance possible.'] }
+    expect(rate(p, samples, [exposure, exposure], [8, 8], new Map([[8, risky]]))).toMatchObject({ weak: true, remote: true })
+    // Sortie gardée sur le téléphone par une ancienne version.
+    const { problems: _, remote: __, ...old } = b
+    expect(rate(p, samples, [exposure, exposure], [8, 8], new Map([[8, old]]))).toMatchObject({ weak: false, remote: false })
+  })
   it('signale un bulletin absent', () => {
     expect(rate(p, samples, [exposure, exposure], [8, null], new Map([[8, b]]))).toMatchObject({ level: 1, missing: true })
-    expect(rate(p, samples, [exposure, exposure], [8, 8], new Map())).toEqual({ level: null, named: false, missing: true })
+    expect(rate(p, samples, [exposure, exposure], [8, 8], new Map())).toEqual({ level: null, named: false, missing: true, weak: false, remote: false })
   })
 })
 

@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from 'react'
-import { covers, LEVELS, type Bulletin, type Rating, type Reason } from './bra'
+import { covers, LEVELS, PERSISTENT, PROBLEMS, remotePossible, type Bulletin, type Rating, type Reason } from './bra'
 import { startIndex, type Async, type Avalanche, type Outing } from './Conditions'
 import type { Sample } from './geo'
 import { lengthWhere, slopeClass, type Passage } from './hazard'
@@ -129,6 +129,24 @@ function BulletinCard({ id, name, bulletin: b, start }: { id: number; name: stri
         <Rose sectors={b.rose} />
       </header>
       {b.altitude === null && b.risks?.length === 2 && <p>{b.comment}</p>}
+      {b.problems && b.problems.length > 0 && (
+        <p className="tags" aria-label="Situations avalancheuses">
+          {b.problems.map((n) => <em key={n} className={n === PERSISTENT ? 'weak' : ''}>{PROBLEMS[n]}</em>)}
+          {remotePossible(b) && <em className="weak">Déclenchement à distance</em>}
+        </p>
+      )}
+      {b.problems?.includes(PERSISTENT) && (
+        <p>Une couche fragile persistante peut rester instable des semaines, sans signe visible en surface.</p>
+      )}
+      {b.remote && b.remote.length > 0 && (
+        <div>
+          <p>
+            <b>Le bulletin parle de déclenchement à distance</b>
+            {remotePossible(b) && " : une plaque peut partir au-dessus de toi alors que tu es sur du plat. Reste à l'écart sous les pentes raides."}
+          </p>
+          {b.remote.map((s) => <blockquote key={s}>« {s} »</blockquote>)}
+        </div>
+      )}
       {b.warning && <p className="problem">{b.warning}</p>}
       {cover !== 'yes' && (
         <p className="problem">
@@ -420,7 +438,11 @@ export function SafeDistance() {
         crête arrête la zone plus tôt.
       </p>
       <p>
-        C'est une estimation : une très grosse avalanche va plus loin. La recherche s'arrête à 700 m, donc sous une face de plus de 300 m de
+        Pourquoi 25° : sur près de 19 000 avalanches relevées par satellite en Suisse, l'angle moyen entre le départ et l'arrêt est de 33°.
+        Environ 1 sur 10 descend plus loin que 25°. Avec 30°, ce serait 3 sur 10, pour ne gagner que 80 m sous une pente de 200 m.
+      </p>
+      <p>
+        La plupart des plaques de skieur s'arrêtent bien avant : la moitié font moins de 150 m de long. Une très grosse avalanche, elle, va plus loin. La recherche s'arrête à 700 m, donc sous une face de plus de 300 m de
         haut, la zone réelle peut dépasser celle affichée.
       </p>
     </details>
@@ -453,7 +475,14 @@ function Ground({ analysis: a }: { analysis: Analysis }) {
         <summary>Comment c'est calculé</summary>
         <p>
           <b>Anneaux gris</b> (1 à 3) : pente de 30° ou plus, plus de 35°, grande pente de 3 hectares ou plus, couloir ou combe, zone
-          d'avalanche connue (CLPA). Plus il y a de critères réunis, plus il y a d'anneaux. La forêt n'est pas prise en compte.
+          d'avalanche connue (CLPA). Plus il y a de critères réunis, plus il y a d'anneaux. Pas d'anneau en forêt dense, sauf dans une zone
+          d'avalanche connue.
+        </p>
+        <p>
+          <b>Forêt dense</b> : arbres de 5 m ou plus couvrant au moins 70 % du sol, sans trouée, d'après le LiDAR de l'IGN. Les troncs ancrent
+          le manteau : ces pentes ne comptent pas comme départ possible au-dessus de toi. Une pente traversée, elle, garde son verdict : la
+          méthode ne connaît pas la forêt. Une forêt où l'on skie bien est trop claire pour protéger, et les arbres n'arrêtent pas une avalanche
+          partie de plus haut.
         </p>
         <p>
           <b>Pointillés blancs</b> : 40° ou plus sur la trace, ou 35° sur une arête ou dans un couloir. La neige et ton niveau décident du reste.
@@ -529,6 +558,9 @@ export const Vigilance = memo(function Vigilance(props: {
           {a.exposures.some((x) => x.partial) && (
             <p className="problem">Relief en partie inconnu autour de la trace (frontière ?) : analyse incomplète.</p>
           )}
+          {a.exposures.some((x) => x.wood === null) && (
+            <p className="problem">Hauteur des arbres indisponible par endroits : la forêt n'y est pas prise en compte.</p>
+          )}
           <WindSummary weather={props.weather} loading={props.loading} retry={props.onRetryWeather} />
           <h3>{a.passages.length ? `${a.passages.length} passage${a.passages.length > 1 ? 's' : ''} à surveiller` : 'Passages'}</h3>
           {a.passages.length > 0 ? (
@@ -563,6 +595,8 @@ function PassageItem({ passage: p, analysis: a, rating: r, method, uncovered, cu
   const span = a.exposures.slice(p.from, p.to + 1)
   const near = Math.min(...span.map((e) => e.near ?? Infinity))
   const rise = Math.max(...span.map((e, i) => (e.top === null ? 0 : e.top - (a.samples[p.from + i].ele ?? e.top))))
+  const steep = p.kind === 'steep' ? span.filter((e) => (e.slope ?? 0) >= STEEP) : []
+  const wooded = steep.length > 0 && steep.filter((e) => e.wood).length >= steep.length * 0.8
   const grade = Math.max(0, ...a.rings.filter((r) => r.i >= p.from && r.i <= p.to).map((r) => r.grade))
   return (
     <li>
@@ -583,6 +617,7 @@ function PassageItem({ passage: p, analysis: a, rating: r, method, uncovered, cu
             {verdict === 'stop' && <em className="over">{method} : renoncer</em>}
             {verdict === 'slope' && <em className="over">Hors {method} : pente trop raide</em>}
             {verdict === 'above' && <em className="over">Hors {method} : pente dominante</em>}
+            {wooded && <em>Forêt dense, neige mieux ancrée</em>}
             {grade > 0 && <em>{GRADES[grade]}</em>}
             {a.walks.some((w) => w.from <= p.to && w.to >= p.from) && <em>À pied probable</em>}
             {p.kind === 'steep' && p.above && <em>Dominé par une pente raide</em>}
@@ -593,6 +628,8 @@ function PassageItem({ passage: p, analysis: a, rating: r, method, uncovered, cu
               </em>
             )}
             {r?.named && <em>Orientation signalée</em>}
+            {r?.weak && <em className="weak">Couche fragile persistante</em>}
+            {r?.remote && (p.above || p.kind === 'above') && <em className="weak">Départ à distance possible</em>}
             {r && r.level === null && <em className="unknown">{uncovered ? 'Risque inconnu à cette date' : 'Risque inconnu'}</em>}
           </span>
         </span>

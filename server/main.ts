@@ -6,6 +6,7 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
+import { GEOTREK, parcours } from './parcours.ts'
 import { transfers } from './transfer.ts'
 import { webcams } from './webcams.ts'
 
@@ -47,6 +48,15 @@ setInterval(() => void avalanches(), 61 * 60_000).unref()
 const clpa = zones(join(DATA, 'clpa'))
 const cams = webcams(join(DATA, 'webcams.json'))
 
+const paths = parcours(join(DATA, 'parcours'))
+// Les listes nationales prennent près d'une minute : prêtes d'avance, et renouvelées une fois par mois.
+const refresh = () =>
+  ['trails', ...GEOTREK.map((_, i) => `geotrek/${i}`)].forEach(async function load(id) {
+    if ((await paths(id)).status !== 200) setTimeout(() => void load(id), 600_000).unref()
+  })
+refresh()
+setInterval(refresh, 24 * 3600_000).unref()
+
 const transfer = transfers()
 
 const server = createServer(async (req, res) => {
@@ -83,6 +93,10 @@ const server = createServer(async (req, res) => {
   }
   if (path.startsWith('/api/clpa/')) {
     const r = await clpa(path.slice('/api/clpa/'.length))
+    return send(r.status, r.type, r.body, r.status === 200 ? 'public, max-age=86400' : 'no-store', r.encoding)
+  }
+  if (path.startsWith('/api/parcours/')) {
+    const r = await paths(path.slice('/api/parcours/'.length))
     return send(r.status, r.type, r.body, r.status === 200 ? 'public, max-age=86400' : 'no-store', r.encoding)
   }
   const file = files.get(path)

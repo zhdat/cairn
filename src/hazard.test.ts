@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Sample } from './geo'
 import { judgedLines, passages, slopeClass } from './hazard'
 import type { Verdict } from './method'
-import { CELL, exposureAt, Grid, N, relief, sector, slopeAt, type Exposure } from './terrain'
+import { CELL, dense, exposureAt, Grid, N, relief, sector, slopeAt, type Exposure } from './terrain'
 import { windLoading, type Weather } from './weather'
 
 const LAT = 45
@@ -24,7 +24,7 @@ function terrain(z: (e: number, n: number) => number): Grid {
   return g
 }
 const tan = (deg: number) => Math.tan((deg * Math.PI) / 180)
-const here = (g: Grid) => exposureAt(g, [0, LAT])
+const here = (g: Grid, woods?: Grid) => exposureAt(g, [0, LAT], woods)
 
 describe('relief', () => {
   it('mesure pente et orientation', () => {
@@ -50,6 +50,32 @@ describe('relief', () => {
   it('signale un relief manquant au lieu de le croire plat', () => {
     expect(here(terrain((_, n) => (n > 200 ? -99999 : 2000)))).toMatchObject({ partial: true })
     expect(here(new Grid())).toMatchObject({ slope: null, partial: true })
+  })
+})
+
+describe('forêt', () => {
+  /** Arbres de 10 m partout où `tree` le dit ; colonnes et lignes de 3,5 m. */
+  const heights = (tree: (c: number, r: number) => boolean, h = 10) =>
+    new Float32Array(4 * N * N).map((_, i) => (tree(i % (2 * N), Math.floor(i / (2 * N))) ? h : 0))
+  const at = (d: Float32Array) => d[100 * N + 100]
+  it('ne retient que les forêts hautes, couvertes et sans trouée', () => {
+    expect(at(dense(heights(() => true)))).toBe(1)
+    expect(at(dense(heights(() => true, 3)))).toBe(0)
+    expect(at(dense(heights((c, r) => (c + r) % 2 === 0)))).toBe(0)
+    // Clairière d'une vingtaine de mètres : dense autour, pas au milieu.
+    const gap = dense(heights((c, r) => Math.hypot(c - 201, r - 201) > 3))
+    expect([at(gap), gap[100 * N + 110]]).toEqual([0, 1])
+    // Hauteur inconnue : pas de forêt.
+    expect(at(dense(new Float32Array(4 * N * N).fill(-99999)))).toBe(0)
+  })
+  it('ne compte pas de départ au-dessus en forêt dense, mais garde la pente traversée', () => {
+    const face = terrain((_, n) => 2000 + Math.max(0, n - 60) * tan(38))
+    const [woods, bare] = [terrain(() => 1), terrain(() => 0)]
+    expect(here(face, woods)).toMatchObject({ above: 0, wood: true })
+    expect(here(face, bare).above).toBe(here(face).above)
+    expect(here(terrain((_, n) => 2000 - n * tan(35)), woods).slope).toBeCloseTo(35, 1)
+    // Arbres non lus : comme sans forêt, et signalé.
+    expect(here(face, new Grid())).toMatchObject({ above: here(face).above, wood: null })
   })
 })
 

@@ -1,9 +1,9 @@
 import { covers, fetchBulletin, locate, type Answer, type Bulletin } from './bra'
-import { CLEAR, NAMED, OUT, STRIDE, UNDER, UNKNOWN, type Job } from './danger'
+import { CLEAR, NAMED, OUT, STRIDE, UNDER, UNKNOWN, WOODED, type Job } from './danger'
 import type { LonLat } from './geo'
 import type { Settings } from './method'
 import { boundsOf } from './relief'
-import { CELL, lonLat, N, REACH, SPAN, tile } from './terrain'
+import { CELL, lonLat, N, REACH, SPAN, tile, woodland } from './terrain'
 
 /** Carte du risque dessinée dans le navigateur. Les réglages sont dans l'adresse : les changer redemande tout. */
 export type View = { settings: Settings; start: string }
@@ -18,6 +18,7 @@ export const COLORS: Record<number, [number, number, number, number]> = {
   [NAMED]: [142, 14, 62, 195],
   [UNDER]: [240, 120, 60, 95],
   [UNKNOWN]: [90, 100, 112, 110],
+  [WOODED]: [224, 67, 106, 70],
 }
 
 /** Les mêmes couleurs, un entier par pixel. */
@@ -44,7 +45,7 @@ function compute(job: Job): Promise<Uint8Array> {
   }
   return new Promise((done, fail) => {
     asked.set(++last, { done, fail })
-    worker!.postMessage({ id: last, job }, [job.z.buffer, job.massifs.buffer])
+    worker!.postMessage({ id: last, job }, [job.z.buffer, job.massifs.buffer, ...(job.wood ? [job.wood.buffer] : [])])
   })
 }
 
@@ -64,14 +65,17 @@ async function block(tx: number, ty: number, { settings, start }: View): Promise
   const margin = Math.ceil(REACH / cell) + 2
   const width = N + 2 * margin
   const z = new Float32Array(width * width)
+  const wood = new Uint8Array(width * width)
   const around = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => ({ dx, dy })))
   await Promise.all(
     around.map(async ({ dx, dy }) => {
-      const data = await tile(tx + dx, ty + dy)
+      const [data, trees] = await Promise.all([tile(tx + dx, ty + dy), woodland(tx + dx, ty + dy)])
       // Recopie la partie utile du carré voisin ; les lignes de l'IGN vont du nord au sud.
       for (let r = Math.max(0, margin + dy * N); r < Math.min(width, margin + (dy + 1) * N); r++)
         for (let c = Math.max(0, margin + dx * N); c < Math.min(width, margin + (dx + 1) * N); c++) {
-          const v = data[(N - 1 - (r - margin - dy * N)) * N + (c - margin - dx * N)]
+          const at = (N - 1 - (r - margin - dy * N)) * N + (c - margin - dx * N)
+          const v = data[at]
+          if (trees?.[at]) wood[r * width + c] = 1
           z[r * width + c] = v > -1000 ? v : NaN
         }
     }),
@@ -85,7 +89,7 @@ async function block(tx: number, ty: number, { settings, start }: View): Promise
   const { each, massifs } = await locate(points)
   const answers = await Promise.all(massifs.map(bulletinOf))
   const valid = answers.flatMap((a): [number, Bulletin][] => ('bulletin' in a && covers(a.bulletin, start) === 'yes' ? [[a.id, a.bulletin]] : []))
-  return compute({ z, width, margin, cell, massifs: Int32Array.from(each, (m) => m ?? -1), bulletins: valid, settings })
+  return compute({ z, width, margin, cell, massifs: Int32Array.from(each, (m) => m ?? -1), bulletins: valid, settings, wood })
 }
 
 const blocks = new Map<string, Promise<Uint8Array>>()

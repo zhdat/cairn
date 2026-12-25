@@ -9,6 +9,8 @@ import { STEEP, WIDE, type Exposure } from './terrain'
 /** 0 = rien, 1 = terrain avalancheux, 2 = typique, 3 = très typique. `known` : zone d'avalanche connue (CLPA). */
 export function typical(e: Exposure, known: boolean): 0 | 1 | 2 | 3 {
   const slope = e.slope ?? 0
+  // La forêt dense retient le manteau ; une zone d'avalanche connue prouve qu'ici elle n'a pas suffi.
+  if (slope >= STEEP && e.wood && !known) return 0
   // Un talus raide de moins d'un quart d'hectare n'est pas une pente à avalanche.
   if (slope < STEEP || e.area < 0.25) return e.above && known ? 1 : 0
   const points = (slope >= 35 ? 2 : 1) + (e.area >= WIDE ? 1 : 0) + (e.hollow >= 2 ? 1 : 0) + (known ? 1 : 0)

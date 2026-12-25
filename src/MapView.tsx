@@ -6,9 +6,10 @@ import { age, cause, CAUSES, type Avalanche } from './avalanches'
 import { CLPA, drawTile } from './clpa'
 import type { LonLat } from './geo'
 import type { Judged } from './hazard'
-import { PLAN, SLOPES, tiles } from './ign'
+import { PLAN, SLOPES, tiles, type Place } from './ign'
 import { KNOWN } from './known'
 import { lightenMoves } from './lightMesh'
+import { PATHS, type Bounds, type Kind, type Parcours } from './parcours'
 import { RELIEF, RELIEF_ZOOM, readRelief, reliefTile, SHADE, SHADE_SIZE, SHADE_ZOOM } from './relief'
 import { DANGER_ZOOMS, dangerTile } from './dangerTile'
 import type { Leg } from './route'
@@ -41,7 +42,8 @@ maplibregl.addProtocol('shade', async ({ url }, abort) => {
 
 export type Base = 'plan' | 'photo' | 'snow'
 export type PastState = 'loading' | 'ok' | 'error'
-export type Choice = { at: LonLat; names: string[] }
+/** Itinéraires au même endroit. `id` : parcours OpenStreetMap ; sans lui, trace d'hiver, désignée par son nom. */
+export type Choice = { at: LonLat; routes: { name: string; note?: string; id?: string }[] }
 type Props = {
   /** Points modifiables, tels qu'affichés. */
   points: LonLat[]
@@ -80,15 +82,21 @@ type Props = {
   past: boolean
   /** Avalanches signalées à afficher. */
   seen: Avalanche[]
+  /** Parcours de trail et de vélo à afficher. */
+  parcours: Parcours[]
+  /** Lieu trouvé par la recherche, marqué d'une épingle. */
+  found: Place | null
   /** Itinéraires trouvés à l'endroit touché. */
   choice: Choice | null
   onLook(at: LonLat, radius: number): void
-  onChoose(name: string, at: LonLat): void
+  onChoose(route: Choice['routes'][number], at: LonLat): void
+  onChoice(c: Choice): void
+  onForget(): void
   onLayerError(): void
   onReliefError(): void
   onSnowError(): void
   onDangerState(s: PastState): void
-  onView(center: LonLat, zoom: number): void
+  onView(center: LonLat, zoom: number, bounds: Bounds): void
   onReliefLoading(loading: boolean): void
   onPastState(s: PastState): void
   onAdd(p: LonLat): void
@@ -294,6 +302,7 @@ export const MapView = memo(function MapView(props: Props) {
             data: NOTHING,
             attribution: 'Webcams © <a href="https://www.camptocamp.org">Camptocamp</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/deed.fr">CC BY-SA</a>)',
           },
+          parcours: { type: 'geojson', data: NOTHING, attribution: 'Parcours © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, parcs et départements (<a href="https://geotrek.fr">Geotrek</a>)' },
           cursor: { type: 'geojson', data: trackData([], [], null) },
         },
         layers: [
@@ -323,6 +332,17 @@ export const MapView = memo(function MapView(props: Props) {
           { id: 'slopes', type: 'raster', source: 'slopes', paint: STEADY },
           { id: 'past', type: 'raster', source: 'past', layout: { visibility: 'none' }, paint: { ...STEADY, 'raster-opacity': 0.45 } },
           { id: 'known', type: 'raster', source: 'known', layout: { visibility: 'none' }, paint: STEADY },
+          ...(['parcours-casing', 'parcours'] as const).map((id): maplibregl.LineLayerSpecification => ({
+            id,
+            type: 'line',
+            source: 'parcours',
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: {
+              'line-color': id === 'parcours' ? ['get', 'color'] : '#fff',
+              'line-opacity': id === 'parcours' ? 0.9 : 0.75,
+              'line-width': ['interpolate', ['linear'], ['zoom'], 6, id === 'parcours' ? 1.5 : 3, 13, id === 'parcours' ? 3.5 : 6.5],
+            },
+          })),
           {
             id: 'spot-casing',
             type: 'line',
@@ -455,6 +475,19 @@ export const MapView = memo(function MapView(props: Props) {
           { layers },
         )
         .at(0)?.properties
+    const pathsAt = ({ x, y }: { x: number; y: number }): Choice['routes'] => {
+      if (!map.getLayer('parcours')) return []
+      const m = margin + 2
+      const all = map.queryRenderedFeatures([[x - m, y - m], [x + m, y + m]], { layers: ['parcours'] })
+      const routes = all.map(({ properties: q }) => ({
+        id: q.id as string,
+        name: q.name as string,
+        // Même nom et même longueur : le même parcours, publié par deux sources.
+        same: q.km ? `${q.name}|${Math.round(q.km)}` : q.id,
+        note: [PATHS[q.kind as Kind].label, q.km && `${String(q.km).replace('.', ',')} km`, q.by].filter(Boolean).join(' · '),
+      }))
+      return [...new Map(routes.map((r) => [r.same, r])).values()].sort((a, b) => a.name.localeCompare(b.name, 'fr')).slice(0, 30)
+    }
     /** Tronçon sous le pointeur. Points masqués, tirer sur la ligne en créerait un qu'on ne verrait pas. */
     const hitLine = (pt: { x: number; y: number }, margin: number) => (latest.current.bare ? undefined : hit(pt, LINES, margin))
     /** En 3D, on peut toucher le ciel : la position rendue par la carte ne correspond alors à rien. */
@@ -514,7 +547,7 @@ export const MapView = memo(function MapView(props: Props) {
       } else if (!('touches' in e.originalEvent) && !map.isMoving()) {
         const { drawing } = latest.current
         const v = hit(e.point, ['vertices'], 6)
-        const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, MARKS, 6) ? 'pointer' : hitLine(e.point, 6) ? 'grab' : drawing ? 'crosshair' : ''
+        const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, [...MARKS, 'parcours'], 6) ? 'pointer' : hitLine(e.point, 6) ? 'grab' : drawing ? 'crosshair' : ''
         map.getCanvas().style.cursor = over
       }
     }
@@ -589,6 +622,9 @@ export const MapView = memo(function MapView(props: Props) {
       const l = hitLine(e.point, margin)
       if (l) return p.onInsert(l.leg + 1, at)
       p.onSelect(null)
+      // Plusieurs parcours suivent souvent le même chemin : on les propose tous.
+      const near = p.parcours.length ? pathsAt(e.point) : []
+      if (near.length) return p.onChoice({ at, routes: near })
       if (p.known) p.onLook(at, ((2 * margin * 360) / (512 * 2 ** map.getZoom())) * Math.cos((at[1] * Math.PI) / 180))
     })
     map.doubleClickZoom.disable()
@@ -596,7 +632,7 @@ export const MapView = memo(function MapView(props: Props) {
     map.on('moveend', () => {
       localStorage.setItem(VIEW, JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() }))
     })
-    const view = () => latest.current.onView(map.getCenter().toArray() as LonLat, map.getZoom())
+    const view = () => latest.current.onView(map.getCenter().toArray() as LonLat, map.getZoom(), map.getBounds().toArray().flat() as Bounds)
     map.on('moveend', view)
     view()
     let again: ReturnType<typeof setTimeout> | undefined
@@ -659,7 +695,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, target, judged, spots, spot, known, past, seen, choice, danger, rings, walks, webcams } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, target, judged, spots, spot, known, past, seen, choice, danger, rings, walks, webcams, parcours, found } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -764,6 +800,37 @@ export const MapView = memo(function MapView(props: Props) {
       }),
     [rings, walks, webcams],
   )
+  useEffect(
+    () =>
+      whenReady((m) =>
+        (m.getSource('parcours') as maplibregl.GeoJSONSource).setData({
+          type: 'FeatureCollection',
+          features: parcours.map(({ id, name, kind, km, by, lines }) => ({
+            type: 'Feature',
+            properties: { id, name, kind, km, by, color: PATHS[kind].color },
+            geometry: { type: 'MultiLineString', coordinates: lines },
+          })),
+        }),
+      ),
+    [parcours],
+  )
+  // Lieu recherché : une épingle et son nom, jusqu'à la recherche suivante.
+  useEffect(() => {
+    if (!found) return
+    const pin = document.createElement('div')
+    pin.className = 'pin'
+    const name = document.createElement('span')
+    name.textContent = found.label
+    const close = document.createElement('button')
+    close.textContent = '×'
+    close.ariaLabel = close.title = 'Retirer le repère'
+    close.onclick = (e) => (e.stopPropagation(), latest.current.onForget())
+    name.append(close)
+    const drop = document.createElement('i')
+    pin.append(name, drop)
+    const marker = new maplibregl.Marker({ element: pin, anchor: 'bottom' }).setLngLat(found.at).addTo(mapRef.current!)
+    return () => void marker.remove()
+  }, [found])
   const compass = useRef<maplibregl.NavigationControl | null>(null)
   const stopLight = useRef<(() => void) | undefined>(undefined)
   useEffect(
@@ -856,12 +923,13 @@ export const MapView = memo(function MapView(props: Props) {
     const box = document.createElement('div')
     box.className = 'routes-menu'
     const title = document.createElement('p')
-    title.textContent = choice.names.length ? 'Charger un itinéraire' : 'Aucun itinéraire connu ici'
+    title.textContent = choice.routes.length ? 'Charger un itinéraire' : 'Aucun itinéraire connu ici'
     box.append(title)
-    for (const name of choice.names) {
+    for (const route of choice.routes) {
       const b = document.createElement('button')
-      b.textContent = name
-      b.onclick = () => latest.current.onChoose(name, choice.at)
+      b.textContent = route.name
+      if (route.note) b.append(Object.assign(document.createElement('small'), { textContent: route.note }))
+      b.onclick = () => latest.current.onChoose(route, choice.at)
       box.append(b)
     }
     const popup = new maplibregl.Popup({ closeButton: false, maxWidth: '280px', focusAfterOpen: false })

@@ -7,7 +7,7 @@ import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnown
 import { MethodControls, OutingPicker, SafeDistance, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
 import { cause, CAUSES, type Avalanche, type Cause } from './avalanches'
 import { covers, LEVELS, rate, riskBetween, type Answer } from './bra'
-import { NAMED, OUT, UNDER, UNKNOWN } from './danger'
+import { NAMED, OUT, UNDER, UNKNOWN, WOODED } from './danger'
 import { bulletinAt, COLORS, DANGER, DANGER_ZOOMS } from './dangerTile'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
@@ -16,6 +16,7 @@ import { JudgedKey } from './JudgedKey'
 import { elevations, searchPlaces, type Place } from './ign'
 import { loadRoute, routesNear } from './known'
 import { BaseChoice, LayersPanel, More, Overlay } from './Layers'
+import { loadParcours, PATHS, useParcours, type Bounds, type Kind } from './parcours'
 import { MapView, type Base, type Choice, type PastState } from './MapView'
 import { Menu } from './Menu'
 import { judgeAll, METHOD, savedMethod } from './method'
@@ -99,7 +100,7 @@ export function App() {
   const bare = hidePoints && !drawing
   const [base, setBase] = useState<Base>('plan')
   const [slopes, setSlopes] = useState(SPORTS[initial.sport].snow ? 0.5 : 0)
-  const [view, setView] = useState<{ center: LonLat; zoom: number } | null>(null)
+  const [view, setView] = useState<{ center: LonLat; zoom: number; bounds: Bounds } | null>(null)
   const [snowPasses, setSnowPasses] = useState<Pass[] | 'error' | null>(null)
   const [pickedDay, setPickedDay] = useState<string | null>(null)
   const [tilted, setTilted] = useState(false)
@@ -134,6 +135,10 @@ export function App() {
   const [settings, setSettings] = useState(savedMethod)
   useEffect(() => localStorage.setItem(METHOD, JSON.stringify(settings)), [settings])
   const [known, setKnown] = useState(false)
+  const [trails, setTrails] = useState(false)
+  const [rides, setRides] = useState(false)
+  const paths = useParcours(trails, rides, view)
+  const [searched, setSearched] = useState<Place | null>(null)
   const [past, setPast] = useState(false)
   const [pastState, setPastState] = useState<PastState>('loading')
   const [seen, setSeen] = useState(false)
@@ -362,26 +367,30 @@ export function App() {
     setChoice(null)
     try {
       const names = await routesNear(at, radius)
-      if (n === lookup.current) setChoice({ at, names })
+      if (n === lookup.current) setChoice({ at, routes: names.map((name) => ({ name })) })
     } catch (e) {
       console.error(e)
       if (n === lookup.current) setNotice("Les itinéraires connus n'ont pas pu être chargés. Réessaie.")
     }
   }
-  const choose = async (title: string, at: LonLat) => {
+  const choose = async ({ name: title, id }: Choice['routes'][number], at: LonLat) => {
     const n = ++lookup.current
     setChoice(null)
     setNotice(`Chargement de « ${title} »…`)
     try {
-      const { points: found, tricky } = await loadRoute(title, at)
+      const whole = id === undefined ? null : await loadParcours(id)
+      const { points: found, tricky } = whole ? { points: whole.points, tricky: false } : await loadRoute(title, at)
       if (n !== lookup.current) return
+      if (found.length < 2) throw new Error('Parcours vide')
       const light = simplify(found)
       commit(() => straight(light))
       setName(title)
       setKept(null)
       setTarget({ points: light })
       setNotice(
-        `« ${title} » chargé : montée seule, par la variante la plus courte.` +
+        (whole
+          ? `« ${title} » chargé.${whole.partial ? ' Il est incomplet dans OpenStreetMap : seule sa plus longue partie est là.' : ''}`
+          : `« ${title} » chargé : montée seule, par la variante la plus courte.`) +
           (tricky ? ' Elle comporte un passage délicat (glissade dangereuse, crevasses, séracs…).' : '') +
           (enough ? ' Ta trace précédente se retrouve avec Annuler.' : ''),
       )
@@ -446,10 +455,13 @@ export function App() {
   }
   const message = failed ? 'Profil indisponible.' : settled ? 'Aucune altitude connue sur cette trace.' : 'Calcul du profil…'
 
+  /** Itinéraires proposés pour ce sport, affichés ou non ; null s'il n'y en a pas. */
+  const listed = sport === 'trail' ? trails : sport === 'bike' ? rides : SPORTS[sport].snow ? known : null
+
   const cursor = useMemo(() => (at ? ([at.lon, at.lat] as LonLat) : null), [at])
   const tools = drawing || enough || history.past.length > 0 || history.future.length > 0
   const peek = snowy ? PEEK_RISK : PEEK
-  const sheet = enough ? snapHeight(snap === 'full' ? 'half' : snap, peek) : drawing ? HINT : known && SPORTS[sport].snow ? START_KNOWN : START
+  const sheet = enough ? snapHeight(snap === 'full' ? 'half' : snap, peek) : drawing ? HINT : listed ? START_KNOWN : START
   const left = wide && open ? width + 12 : 0
   const bottom = wide ? (strip && enough ? STRIP + 12 : 0) : sheet + (tools ? 60 : 0)
   const inset = useMemo(() => ({ left, bottom }), [left, bottom])
@@ -587,10 +599,11 @@ export function App() {
     ) : (
       <Start
         sports={sports}
-        known={SPORTS[sport].snow ? known : null}
+        known={listed}
+        hint={sport !== 'trail' && sport !== 'bike' ? 'Zoome sur un massif, puis touche un itinéraire pour le charger.' : paths[sport] === 'loading' ? 'Chargement des parcours…' : paths[sport] === 'error' ? 'Une partie manque : réessaie dans « Calques ».' : paths[sport] === 'far' ? 'Zoome pour en voir davantage, puis touche un parcours.' : 'Touche un parcours pour le charger.'}
         onDraw={() => setDrawing(true)}
         onImport={() => file.current!.click()}
-        onKnown={() => (setKnown(!known), setChoice(null))}
+        onKnown={() => ((sport === 'trail' ? setTrails : sport === 'bike' ? setRides : setKnown)(!listed), setChoice(null))}
       />
     )
   ) : (
@@ -713,12 +726,14 @@ export function App() {
   const onMap = {
     onLook: useStable(look),
     onChoose: useStable(choose),
+    onChoice: setChoice,
+    onForget: useStable(() => setSearched(null)),
     onPastState: setPastState,
     onLayerError: useStable(() => setNotice('Itinéraires connus : une partie de la carte ne se charge pas.')),
     onReliefError: useStable(() => setNotice('Vue 3D : une partie du relief ne se charge pas, elle peut paraître plate à tort.')),
     onSnowError: useStable(() => setNotice('Images satellites : une partie ne se charge pas. Change de fond puis reviens pour réessayer.')),
     onDangerState: setDangerState,
-    onView: useStable((center: LonLat, zoom: number) => setView({ center, zoom })),
+    onView: useStable((center: LonLat, zoom: number, bounds: Bounds) => setView({ center, zoom, bounds })),
     onReliefLoading: setReliefLoading,
     onAdd: useStable((p: LonLat) => commit((all) => add(all, p, modeFor(sport, follow)))),
     onInsert: useStable((i: number, p: LonLat) => (commit((all) => insert(all, i, p)), setSelected(drawing ? null : i))),
@@ -758,11 +773,13 @@ export function App() {
         past={past}
         seen={reported}
         choice={choice}
+        parcours={paths.shown}
+        found={searched}
         {...onMap}
       />
 
       <div className="top">
-        <Search onPick={(p) => setTarget({ points: [p.at] })} />
+        <Search onPick={(p) => (setTarget({ points: [p.at] }), setSearched(p))} />
         {wide && toolbar}
       </div>
       {!wide && toolbar}
@@ -908,7 +925,8 @@ export function App() {
               <More>
                 <p>
                   « Signalé » : pente hors limites tournée vers une orientation signalée. « Dessous » : zone qu'une avalanche partie d'une pente
-                  hors limites pourrait atteindre, montrée à partir du risque 3. « Inconnu » : pente raide sans bulletin valable, ou relief manquant.
+                  hors limites pourrait atteindre, montrée à partir du risque 3. « Forêt dense » : pente hors limites, mais où les arbres
+                  retiennent la neige ; aucune avalanche n'est supposée en partir. « Inconnu » : pente raide sans bulletin valable, ou relief manquant.
                 </p>
               </More>
               <SafeDistance />
@@ -941,6 +959,39 @@ export function App() {
           >
             <p>Hors mode Tracer, touche un itinéraire pour le charger.</p>
           </Overlay>
+          {([['Parcours de trail', 'trail', trails, setTrails, ['trail', 'path']], ['Parcours de vélo de route', 'bike', rides, setRides, ['road']]] as const).map(([label, id, on, set, kinds]) => (
+            <Overlay
+              key={id}
+              label={label}
+              on={on}
+              onChange={(next) => {
+                set(next)
+                setChoice(null)
+                // Sinon, toucher un parcours poserait un point.
+                if (next) setDrawing(false)
+              }}
+            >
+              <p role="status">
+                {paths[id] === 'loading' && <b>Chargement, parfois une minute la première fois… </b>}
+                {paths[id] === 'far' && <b>{id === 'trail' ? 'Zoome pour voir aussi les sentiers balisés.' : 'Zoome pour voir tous les parcours.'} </b>}
+                {paths[id] === 'error' && (
+                  <>
+                    <b>Une partie manque, OpenStreetMap ne répond pas. </b>
+                    <button className="link" onClick={paths.retry}>
+                      Réessayer
+                    </button>{' '}
+                  </>
+                )}
+                {(kinds as readonly Kind[]).map((k) => (
+                  <span key={k} className="path-key">
+                    <i style={{ background: PATHS[k].color }} />
+                    {PATHS[k].label}
+                  </span>
+                ))}
+              </p>
+              <p>Hors mode Tracer, touche un parcours pour le charger. Relevés par les contributeurs d'OpenStreetMap et des parcs : la liste n'est pas complète.</p>
+            </Overlay>
+          ))}
           <Overlay
             label="Avalanches signalées"
             on={seen}
@@ -1024,6 +1075,7 @@ export function App() {
               <span><i style={{ background: rgb(OUT) }} />Hors {settings.method.toUpperCase()}</span>
               {settings.method !== 'mrd' && <span><i style={{ background: rgb(NAMED) }} />Signalé</span>}
               <span><i style={{ background: rgb(UNDER), opacity: 0.6 }} />Dessous</span>
+              <span><i style={{ background: rgb(WOODED), opacity: 0.35 }} />Forêt dense</span>
               <span><i style={{ background: rgb(UNKNOWN), opacity: 0.6 }} />Inconnu</span>
               {marks}
               {dangerState === 'error' ? <span role="status">Incomplet, nouvel essai…</span> : slopeWait && <span role="status">Calcul…</span>}

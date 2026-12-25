@@ -49,6 +49,11 @@ button:disabled { opacity: 0.35; cursor: default; }
 .icon { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 10px; }
 .icon:hover:not(:disabled) { background: var(--soft); }
 
+/* iOS fait rebondir la page entière dès qu'un geste ne trouve rien à faire défiler : la page est figée, seuls les volets défilent
+   (voir aussi noBounce.ts). */
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { position: fixed; inset: 0; }
+
 /* La carte occupe tout l'écran ; le reste flotte dessus et ne la redimensionne jamais. */
 .app { position: relative; height: 100dvh; overflow: hidden; }
 .map { position: absolute; inset: 0; }
@@ -94,7 +99,7 @@ button:disabled { opacity: 0.35; cursor: default; }
 .layers:focus { outline: none; }
 .layers header { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 8px 8px 4px 18px; }
 .layers .icon { width: 44px; height: 44px; }
-.layers .scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 18px calc(14px + env(safe-area-inset-bottom)); }
+.layers .scroll { min-height: 0; overflow-y: auto; overscroll-behavior: none; padding: 4px 18px calc(14px + env(safe-area-inset-bottom)); }
 .layers p { font-size: 13px; color: var(--muted); }
 .layers .recent { color: #7c2dd8; }
 .layers .season { color: #0e7490; }
@@ -169,7 +174,7 @@ dd { font: 600 23px/1.2 'IBM Plex Sans Condensed', sans-serif; white-space: nowr
 .tabs { display: flex; flex: none; gap: 20px; margin-top: 12px; border-bottom: 1px solid var(--line); }
 [role='tab'] { padding: 9px 0; border-bottom: 3px solid transparent; margin-bottom: -1px; color: var(--muted); font-weight: 500; }
 [role='tab'][aria-selected='true'] { border-color: var(--accent); color: var(--text); font-weight: 600; }
-.analysis { flex: 1; min-height: 0; overflow: auto; margin: 0 -18px; padding: 12px 18px calc(16px + env(safe-area-inset-bottom)); font-size: 14px; }
+.analysis { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: none; margin: 0 -18px; padding: 12px 18px calc(16px + env(safe-area-inset-bottom)); font-size: 14px; }
 .analysis a { color: inherit; }
 .outing { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-weight: 500; }
 .outing select { height: 34px; padding: 0 6px; border: 0; border-radius: 8px; background: var(--soft); }
@@ -254,6 +259,10 @@ dd { font: 600 23px/1.2 'IBM Plex Sans Condensed', sans-serif; white-space: nowr
 .vigilance li button:hover em { background: var(--surface); }
 .tags em.over, .vigilance li button:hover em.over { background: #c4002f; color: #fff; }
 .tags .unknown { background: var(--alert-soft); }
+.tags .weak, .vigilance li button:hover em.weak { background: #6b21a8; color: #fff; }
+.bulletin .tags { margin: 0; }
+.bulletin .tags em:not(.weak) { background: var(--surface); }
+.bulletin blockquote { margin: 6px 0 0; padding-left: 10px; border-left: 3px solid #6b21a8; font-size: 13px; }
 
 table { width: 100%; margin: 10px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 5px 0 5px 6px; text-align: right; font-weight: 400; white-space: nowrap; }
@@ -285,17 +294,25 @@ tbody th { font-weight: 600; }
 .legend .walk { width: 24px; height: 9px; background: radial-gradient(circle, #fff 2px, transparent 2.6px) 0 0 / 8px 9px #7d8a96; vertical-align: -1px; }
 .legend .ring { width: 13px; height: 13px; border: 2px solid var(--text); border-radius: 50%; vertical-align: -2px; }
 .legend .trace { width: 20px; height: 6px; border-radius: 3px; vertical-align: 2px; }
-.seen-card { display: grid; gap: 5px; max-height: 280px; overflow-y: auto; padding: 8px 10px; font: 14px/1.4 'IBM Plex Sans', sans-serif; color: var(--text); }
+.seen-card { display: grid; gap: 5px; max-height: 280px; overflow-y: auto; overscroll-behavior: none; padding: 8px 10px; font: 14px/1.4 'IBM Plex Sans', sans-serif; color: var(--text); }
 .seen-card .text { white-space: pre-line; color: var(--muted); }
 .seen-card .cause { justify-self: start; padding: 1px 8px; border-radius: 6px; background: var(--soft); font-size: 13px; font-weight: 600; }
 .seen-card .preventive { background: #1757ac; color: #fff; }
 .seen-card .skier { background: #c2410c; color: #fff; }
 .seen-card .natural { background: #3f6212; color: #fff; }
 .seen-card a { color: inherit; font-weight: 500; }
-.routes-menu { display: grid; max-height: 260px; overflow-y: auto; font: 14px 'IBM Plex Sans', sans-serif; color: var(--text); }
+.routes-menu { display: grid; max-height: 260px; overflow-y: auto; overscroll-behavior: none; font: 14px 'IBM Plex Sans', sans-serif; color: var(--text); }
 .routes-menu p { padding: 6px 10px; color: var(--muted); }
 .routes-menu button { padding: 8px 10px; border-radius: 7px; text-align: left; }
 .routes-menu button:hover { background: var(--soft); }
+.routes-menu small { display: block; font-size: 12.5px; color: var(--muted); }
+.path-key { margin-right: 14px; white-space: nowrap; }
+.path-key i { display: inline-block; width: 20px; height: 5px; margin-right: 6px; border-radius: 3px; vertical-align: 2px; }
+/* Lieu recherché. Seule la croix se touche : l'épingle ne doit pas gêner la carte. */
+.pin { display: grid; justify-items: center; pointer-events: none; }
+.pin span { display: flex; align-items: center; max-width: 240px; padding-left: 11px; border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); font: 600 14px/1.25 'IBM Plex Sans', sans-serif; }
+.pin button { flex: none; width: 34px; height: 34px; font-size: 19px; color: var(--muted); pointer-events: auto; }
+.pin i { width: 22px; height: 22px; margin: 8px 0 5px; border: 3px solid #fff; border-radius: 50% 50% 50% 0; background: #d6246e; box-shadow: 0 1px 5px rgb(0 0 0 / 0.5); rotate: -45deg; }
 .point-menu { display: flex; }
 .point-menu button { height: 36px; padding: 0 12px; border-radius: 7px; font: 500 14px 'IBM Plex Sans', sans-serif; color: var(--text); white-space: nowrap; }
 .point-menu button:hover { background: var(--soft); }
@@ -360,7 +377,7 @@ tbody th { font-weight: 600; }
 .narrow .layers { inset: auto 0 0; z-index: 6; width: auto; max-height: 72dvh; border-radius: 20px 20px 0 0; }
 
 /* Application du téléphone : lisible d'un coup d'œil, au soleil et avec des gants. */
-.welcome { display: grid; align-content: center; gap: 16px; min-height: 100dvh; padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom)); }
+.welcome { position: fixed; inset: 0; display: grid; align-content: safe center; gap: 16px; overflow-y: auto; overscroll-behavior: none; padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom)); }
 .welcome h1 { margin: 0; font-size: 30px; line-height: 1.15; overflow-wrap: anywhere; }
 .welcome p { font-size: 16px; }
 .welcome .outing { margin: 0; }
@@ -395,8 +412,6 @@ tbody th { font-weight: 600; }
 .phone .others { display: flex; gap: 6px; margin-top: 16px; }
 .phone .others button { flex: auto; padding: 0 8px; font-size: 14px; }
 .welcome .second { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 50px; border: 1px solid var(--line); border-radius: 25px; background: var(--surface); font-size: 16px; font-weight: 600; }
-/* iOS fait rebondir la page entière dès qu'un geste ne trouve rien à faire défiler : seule la liste du volet défile. */
-html:has(.phone), html:has(.phone) body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .phone { position: fixed; inset: 0; height: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
 /* Avec la page sous la barre d'état, iOS retire parfois la hauteur de celle-ci en bas de l'écran. */
 @media (display-mode: standalone) { .phone { bottom: auto; height: 100vh; } }
@@ -405,7 +420,7 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; z-index: 30; heigh
 /* Le site complet, lui, reste sous la barre d'état. */
 html { background: #14202b; }
 .app:not(.phone) { height: calc(100dvh - env(safe-area-inset-top)); margin-top: env(safe-area-inset-top); }
-.phone .analysis { touch-action: pan-y; overscroll-behavior: contain; }
+.phone .analysis { touch-action: pan-y; overscroll-behavior: none; }
 
 .scanner { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: #000; color: #fff; touch-action: none; }
 .scanner > * { grid-area: 1 / 1; }

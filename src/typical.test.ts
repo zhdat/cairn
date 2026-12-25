@@ -15,6 +15,8 @@ it('gradue le terrain avalancheux sans le bulletin', () => {
   expect(typical(e({ slope: 37, area: 3 }), false)).toBe(2)
   expect(typical(e({ slope: 37, area: 3, hollow: 3 }), false)).toBe(3)
   expect(typical(e({ slope: 37, area: 3 }), true)).toBe(3)
+  expect(typical(e({ slope: 37, area: 3, wood: true }), false)).toBe(0) // forêt dense
+  expect(typical(e({ slope: 37, area: 3, wood: true }), true)).toBe(3) // déjà avalanchée
   expect(typical(e({ above: 1 }), true)).toBe(1) // sous une pente, dans une zone connue
 })
 it('garde les points les plus typiques, bien espacés', () => {

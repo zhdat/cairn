@@ -3,12 +3,13 @@ import { join } from 'node:path'
 import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
+import { parcours } from './parcours.ts'
 import { transfers } from './transfer.ts'
 import { webcams } from './webcams.ts'
 
 /** Les relais du bulletin et des avalanches signalées, pour `vite` et `vite preview`. En production : `server/main.ts`. */
 export function bra(): Plugin {
-  const use = (middlewares: Connect.Server, mode: string, dir: string) => {
+  const mount = (middlewares: Connect.Server, mode: string, dir: string) => {
     const avalanches = history(join(dir, 'data/avalanches.json'))
     middlewares.use('/api/avalanches', async (_, res) => {
       const r = await avalanches()
@@ -29,6 +30,11 @@ export function bra(): Plugin {
       const r = await clpa((req.url ?? '').replace(/^\/|\?.*$/g, ''))
       res.writeHead(r.status, { 'Content-Type': r.type, ...(r.encoding && { 'Content-Encoding': r.encoding }) }).end(r.body)
     })
+    const paths = parcours(join(dir, 'data/parcours'))
+    middlewares.use('/api/parcours/', async (req, res) => {
+      const r = await paths((req.url ?? '').replace(/^\/|\?.*$/g, ''))
+      res.writeHead(r.status, { 'Content-Type': r.type, ...(r.encoding && { 'Content-Encoding': r.encoding }) }).end(r.body)
+    })
     middlewares.use('/api/bra/', async (req, res) => {
       const id = (req.url ?? '').replace(/^\/|\?.*$/g, '')
       const r = await bulletin(id, loadEnv(mode, dir, 'METEOFRANCE_').METEOFRANCE_API_KEY)
@@ -37,7 +43,7 @@ export function bra(): Plugin {
   }
   return {
     name: 'bra',
-    configureServer: (s) => use(s.middlewares, s.config.mode, s.config.root),
-    configurePreviewServer: (s) => use(s.middlewares, s.config.mode, s.config.root),
+    configureServer: (s) => mount(s.middlewares, s.config.mode, s.config.root),
+    configurePreviewServer: (s) => mount(s.middlewares, s.config.mode, s.config.root),
   }
 }

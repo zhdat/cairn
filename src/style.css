@@ -68,6 +68,16 @@ body { position: fixed; inset: 0; }
 .map .maplibregl-ctrl-group button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; box-shadow: none; }
 .map .maplibregl-ctrl-group .maplibregl-ctrl-icon { width: 29px; height: 29px; }
 .rail button { font-size: 15px; font-weight: 600; }
+.map .maplibregl-ctrl-group.compass { border-radius: 50%; }
+.map .maplibregl-ctrl-group.compass button { width: 64px; height: 64px; }
+.rose { position: relative; width: 64px; height: 64px; rotate: var(--turn, 0deg); font: 600 12px/1 'IBM Plex Sans Condensed', sans-serif; }
+.rose > i { position: absolute; inset: 0; display: grid; justify-items: center; align-content: start; padding-top: 5px; rotate: var(--at); }
+/* Chaque lettre est placée sur le cercle, puis redressée. */
+.rose > b { position: absolute; inset: 24px; width: 16px; height: 16px; line-height: 16px; text-align: center; transform: rotate(var(--at)) translateY(-22px) rotate(calc(-1 * (var(--at) + var(--turn, 0deg)))); }
+.rose > b:first-child { color: #c4002f; }
+.rose > i::before { width: 2px; height: 5px; border-radius: 1px; background: var(--muted); content: ''; }
+.rose > u { position: absolute; inset: 18px 28px; background: linear-gradient(#c4002f 50%, var(--muted) 50%); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+@media (prefers-color-scheme: dark) { .rose > b:first-child { color: #ff6b85; } }
 .map .maplibregl-ctrl-group.rail button:is([aria-pressed='true'], [aria-expanded='true']) { background: var(--accent); color: #fff; }
 @media (prefers-color-scheme: dark) { .map .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(1) hue-rotate(180deg); } }
 .map .maplibregl-ctrl-bottom-right, .map .maplibregl-ctrl-bottom-left { bottom: var(--bottom); }
@@ -246,6 +256,11 @@ dd { font: 600 23px/1.2 'IBM Plex Sans Condensed', sans-serif; white-space: nowr
 .verdict { display: grid; gap: 8px; }
 .verdict .over { padding: 8px 12px; border-radius: 10px; background: #c4002f; color: #fff; }
 
+.risk-index > p:not(.problem, .wait) { display: flex; align-items: center; gap: 10px; }
+.risk-index .pill { flex: none; padding: 3px 11px; border-radius: 14px; font: 600 20px/1.2 'IBM Plex Sans Condensed', sans-serif; color: #14263a; }
+.risk-index .pill[style*='196, 0, 47'], .risk-index .pill[style*='c4002f'] { color: #fff; }
+.risk-index svg { display: block; width: 100%; height: 48px; margin: 8px 0; border-radius: 4px; background: var(--soft); }
+.risk-index svg path { stroke: var(--line); vector-effect: non-scaling-stroke; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tiles strong { display: block; font: 600 22px/1.2 'IBM Plex Sans Condensed', sans-serif; }
 .tiles span { font-size: 13px; color: var(--muted); }

@@ -539,6 +539,7 @@ function Now({ trip, analysis: a, fix, trouble, spot, method, onShow }: {
           </small>
         </span>
         {verdict === 'stop' ? <em>Renoncer</em> : (verdict === 'slope' || verdict === 'above') && <em>Hors {method}</em>}
+        {verdict === 'far' && <em>Pente à distance</em>}
       </button>
     )
   }

@@ -4,6 +4,7 @@ import { startIndex, type Async, type Avalanche, type Outing } from './Condition
 import type { Sample } from './geo'
 import { lengthWhere, slopeClass, type Passage } from './hazard'
 import { LIMITS, STOP, worst, type Group, type Method, type Settings, type Verdict } from './method'
+import { RiskIndex } from './RiskIndex'
 import { km, metres } from './Profile'
 import { daysTo, inDays, LAST_FORECAST, today } from './season'
 import { SECTORS, sector, STEEP, TooLong, type Exposure } from './terrain'
@@ -18,6 +19,8 @@ export type Analysis = {
   ratings: Rating[] | null
   /** Verdict de la méthode de réduction en chaque point ; null tant que le bulletin charge. */
   verdicts: Verdict[] | null
+  /** Indice de risque (0 à 3) en chaque point. */
+  risks: (number | null)[] | null
   /** Terrain avalancheux typique, quel que soit le bulletin, et passages à pied probables. */
   rings: Ring[]
   walks: Walk[]
@@ -395,7 +398,7 @@ function Reduction({ settings: s, onChange, analysis: a, levels, rose }: {
 }) {
   const name = METHODS[s.method][0]
   const long = (...v: Verdict[]) => (a.verdicts ? lengthWhere(a.samples, a.exposures, (_, i) => v.includes(a.verdicts![i])) : 0)
-  const [slope, above, stop, unknown] = [long('slope'), long('above'), long('stop'), long('unknown')]
+  const [slope, above, stop, unknown, far] = [long('slope'), long('above'), long('stop'), long('unknown'), long('far')]
   const has = (v: Verdict) => a.verdicts?.includes(v)
   return (
     <section className="card method">
@@ -419,13 +422,19 @@ function Reduction({ settings: s, onChange, analysis: a, levels, rose }: {
                 {has('above') && ` · ${km(above)} km sous une pente dominante`}
               </p>
             )}
+            {has('far') && (
+              <p>
+                <b>{km(far)} km sous une petite pente raide, à plus de 70 m</b> (en orange). Au risque 3 la {name} regarde la pente où tu te
+                trouves : ces portions restent dans ses limites, mais une avalanche partie de plus haut pourrait y arriver.
+              </p>
+            )}
             {has('unknown') && (
               <p className="problem">
                 Non évalué sur {km(unknown)} km : niveau de risque ou relief inconnu.
                 {s.level === null && ' Tu peux choisir un niveau à la main.'}
               </p>
             )}
-            {a.verdicts.every((v) => v === 'ok') && (
+            {a.verdicts.every((v) => v === 'ok' || v === 'far') && (
               <p>Aucun point hors des limites de la {name}, ce qui ne veut pas dire que l'itinéraire est sûr.</p>
             )}
           </>
@@ -447,6 +456,10 @@ export function SafeDistance() {
       <p>
         Repère, à l'horizontale depuis le départ : environ 110 m pour 50 m de dénivelé, 215 m pour 100 m, 430 m pour 200 m. Une bosse ou une
         crête arrête la zone plus tôt.
+      </p>
+      <p>
+        Au risque 3, la trace est rouge si cette pente est à moins de 70 m ou fait 3 hectares ou plus. Plus petite et plus loin, elle met la
+        trace en orange. À partir du risque 4, tout ce qui peut être atteint compte.
       </p>
       <p>
         Pourquoi 25° : sur près de 19 000 avalanches relevées par satellite en Suisse, l'angle moyen entre le départ et l'arrêt est de 33°.
@@ -552,6 +565,7 @@ export const Vigilance = memo(function Vigilance(props: {
         <div className={stale ? 'stale' : ''} aria-busy={stale}>
           {stale && <p className="wait">Trace modifiée, nouvelle analyse en cours…</p>}
           <Reduction settings={props.settings} onChange={props.onSettings} analysis={a} levels={props.levels} rose={props.rose} />
+          <RiskIndex samples={a.samples} risks={a.risks} />
           <Ground analysis={a} />
           <div className="tiles">
             <div className="card">
@@ -628,6 +642,7 @@ function PassageItem({ passage: p, analysis: a, rating: r, method, uncovered, cu
             {verdict === 'stop' && <em className="over">{method} : renoncer</em>}
             {verdict === 'slope' && <em className="over">Hors {method} : pente trop raide</em>}
             {verdict === 'above' && <em className="over">Hors {method} : pente dominante</em>}
+            {verdict === 'far' && <em>Petite pente, à distance</em>}
             {wooded && <em>Forêt dense, neige mieux ancrée</em>}
             {grade > 0 && <em>{GRADES[grade]}</em>}
             {a.walks.some((w) => w.from <= p.to && w.to >= p.from) && <em>À pied probable</em>}

@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { age, cause, CAUSES, type Avalanche } from './avalanches'
 import { CLPA, drawTile } from './clpa'
+import { Compass } from './compass'
 import type { Night } from './generate'
 import type { LonLat } from './geo'
 import type { Judged } from './hazard'
@@ -460,6 +461,7 @@ export const MapView = memo(function MapView(props: Props) {
       'bottom-right',
     )
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right')
+    map.addControl(new Compass(), 'bottom-right')
     map.addControl({ onAdd: () => slot, onRemove: () => slot.remove() }, 'bottom-right')
 
     map.once('style.load', () => {
@@ -855,15 +857,14 @@ export const MapView = memo(function MapView(props: Props) {
     const marker = new maplibregl.Marker({ element: pin, anchor: 'bottom' }).setLngLat(found.at).addTo(mapRef.current!)
     return () => void marker.remove()
   }, [found])
-  const compass = useRef<maplibregl.NavigationControl | null>(null)
+  const tilted = useRef(false)
   const stopLight = useRef<(() => void) | undefined>(undefined)
   useEffect(
     () =>
       whenReady((m) => {
-        if (relief === !!compass.current) return
+        if (relief === tilted.current) return
+        tilted.current = relief
         if (relief) {
-          compass.current = new maplibregl.NavigationControl({ showZoom: false, visualizePitch: true })
-          m.addControl(compass.current, 'bottom-right')
           // Sans exagération : les pentes se voient telles qu'elles sont.
           ;(m.getSource('relief') as maplibregl.RasterDEMTileSource).readImageNow = readRelief
           m.setTerrain({ source: 'relief', exaggeration: 1 })
@@ -875,8 +876,6 @@ export const MapView = memo(function MapView(props: Props) {
           m.keyboard.enableRotation()
           m.easeTo({ pitch: 60, duration: 800 })
         } else {
-          m.removeControl(compass.current!)
-          compass.current = null
           m.dragRotate.disable()
           m.touchZoomRotate.disableRotation()
           m.touchPitch.disable()

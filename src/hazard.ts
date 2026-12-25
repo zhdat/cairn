@@ -100,15 +100,15 @@ export function lengthWhere(samples: Sample[], exposures: Exposure[], test: (e: 
   return total
 }
 
-/** Portion de trace selon la méthode de réduction : dans ses limites, hors de ses limites, ou impossible à juger. */
-export type Judged = { state: 'ok' | 'unknown' | 'out'; line: LonLat[] }
+/** Portion de trace selon la méthode de réduction : dans ses limites, sous une pente à distance, hors de ses limites, ou impossible à juger. */
+export type Judged = { state: 'ok' | 'far' | 'unknown' | 'out'; line: LonLat[] }
 
 /** Toute la trace, découpée par verdict. Entre deux points, le moins favorable l'emporte : rien ne paraît meilleur qu'il n'est. */
 export function judgedLines(line: { lon: number; lat: number }[], verdicts: Verdict[]): Judged[] {
   const out: Judged[] = []
   for (let i = 1; i < line.length; i++) {
     const v = worst([verdicts[i - 1], verdicts[i]])
-    const state = v === 'ok' || v === 'unknown' ? v : 'out'
+    const state = v === 'ok' || v === 'far' || v === 'unknown' ? v : 'out'
     const at: LonLat = [line[i].lon, line[i].lat]
     const last = out.at(-1)
     if (last?.state === state) last.line.push(at)

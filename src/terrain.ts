@@ -15,6 +15,13 @@ export const STEEP = 30
 /** Seuils de raideur des méthodes de réduction. */
 const CLASSES = [STEEP, 35, 40]
 const RAYS = 64
+/**
+ * En deçà, une pente raide au-dessus fait partie de la pente où l'on se trouve : rayon qui correspond le mieux à ce que des experts
+ * regardent au risque 3 (Schmudlach et al., 2018, repris par Degraeuwe et al., ISSW 2024).
+ */
+export const NEARBY = 70
+/** Rayon de la pente à considérer pour l'indice de risque (Degraeuwe et al., 2024). */
+const AROUND = 40
 
 export const SECTORS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO']
 /** Secteur (0 = N, 1 = NE…) d'une direction en degrés. */
@@ -78,8 +85,12 @@ export type Exposure = {
   own: number[]
   /** Orientations (masque de secteurs) des pentes raides qui dominent ce point ; 0 = aucune trouvée. */
   above: number
-  /** Raideur atteinte par ces pentes dans chaque secteur : 0, 30, 35 ou 40. */
+  /** Raideur atteinte dans chaque secteur (0, 30, 35 ou 40) par celles qui sont proches (`NEARBY`) ou grandes (`WIDE`). */
   over: number[]
+  /** Idem pour les autres : petites et à distance. Absent des sorties d'une ancienne version, où `over` les compte toutes. */
+  far?: number[]
+  /** Raideur dépassée par 15 % du terrain à moins de 40 m, et orientations (nombre de mailles de plus de 25° par secteur). */
+  around?: { slope: number; faces: number[] } | null
   /** Altitude maximale de ces pentes ; null si aucune. */
   top: number | null
   /** Distance horizontale (m) de la plus proche de ces pentes ; null si aucune. */
@@ -122,6 +133,52 @@ function steepArea(g: Grid, c0: number, r0: number, cell: number): number {
   return Math.min(WIDE, (seen.size * cell * cell) / 10_000)
 }
 
+type Patch = { big: boolean }
+const patches = new WeakMap<Grid, Map<string, Patch>>()
+
+/** Pente raide d'un seul tenant, hors forêt dense, qui contient cette maille. Grande dans le doute, si le relief manque au bord. */
+function patchOf(g: Grid, c: number, r: number, cell: number, woods?: Grid): Patch {
+  let known = patches.get(g)
+  if (!known) patches.set(g, (known = new Map()))
+  const old = known.get(`${c},${r}`)
+  if (old) return old
+  const cap = Math.ceil((WIDE * 10_000) / (cell * cell))
+  const patch = { big: false }
+  const seen = new Set([`${c},${r}`])
+  const open = [[c, r]]
+  for (let i = 0; i < open.length && !patch.big; i++)
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const [x, y] = [open[i][0] + dc, open[i][1] + dr]
+      const id = `${x},${y}`
+      if (seen.has(id)) continue
+      const { slope } = slopeAt(g, x, y, cell)
+      if (Number.isNaN(slope)) patch.big = true
+      if (!(slope >= STEEP) || woods?.at(x, y) === 1) continue
+      seen.add(id)
+      open.push([x, y])
+      if (seen.size >= cap) patch.big = true
+    }
+  for (const id of seen) known.set(id, patch)
+  return patch
+}
+
+/** Terrain à moins de `AROUND` mètres ; null si une partie manque. */
+function aroundAt(g: Grid, c0: number, r0: number, cell: number): Exposure['around'] {
+  const reach = Math.round(AROUND / cell)
+  const slopes: number[] = []
+  const faces = new Array<number>(8).fill(0)
+  for (let dc = -reach; dc <= reach; dc++)
+    for (let dr = -reach; dr <= reach; dr++) {
+      if (dc * dc + dr * dr > reach * reach) continue
+      const s = slopeAt(g, c0 + dc, r0 + dr, cell)
+      if (Number.isNaN(s.slope)) return null
+      slopes.push(s.slope)
+      if (s.slope > 25) faces[sector(s.aspect)]++
+    }
+  slopes.sort((a, b) => a - b)
+  return { slope: slopes[Math.floor(0.85 * (slopes.length - 1))], faces }
+}
+
 /** Creux en travers de la pente au point donné. */
 function hollowAt(g: Grid, c: number, r: number, aspect: number): number {
   const a = ((aspect + 90) * Math.PI) / 180
@@ -154,8 +211,8 @@ export function exposureAt(g: Grid, p: LonLat, woods?: Grid): Exposure {
   // Rayons autour du point. Une pente raide compte si elle est tournée vers le point et si le
   // terrain reste sous la ligne d'énergie qui part d'elle (une crête intermédiaire la masque).
   let above = 0
-  const over = new Array<number>(8).fill(0)
   const hits = CLASSES.map(() => 0)
+  const seen: { slope: number; to: number; d: number; patch: Patch }[] = []
   let top = -Infinity
   let near = Infinity
   const steps = Math.floor(REACH / cell)
@@ -183,19 +240,30 @@ export function exposureAt(g: Grid, p: LonLat, woods?: Grid): Exposure {
         top = Math.max(top, z)
         near = Math.min(near, i * cell)
         above |= 1 << sector(s.aspect)
-        over[sector(s.aspect)] = Math.max(over[sector(s.aspect)], s.slope)
+        seen.push({ slope: s.slope, to: sector(s.aspect), d: i * cell, patch: patchOf(g, c, r, cell, woods) })
       }
     }
   }
   // Quelques cellules isolées sont du bruit (talus, rocher).
   const real = hits[0] >= 6
-  const steepest = (slope: number) => CLASSES.findLast((c, k) => slope >= c && hits[k] >= 6) ?? 0
+  const close = new Set(seen.filter((s) => s.patch.big || s.d <= NEARBY).map((s) => s.patch))
+  /** Raideur par secteur ; une classe vue par moins de 6 mailles est du bruit. */
+  const steepest = (kept: typeof seen) => {
+    const out = new Array<number>(8).fill(0)
+    const count = CLASSES.map((c) => kept.filter((s) => s.slope >= c).length)
+    for (const s of kept) out[s.to] = Math.max(out[s.to], CLASSES.findLast((c, k) => s.slope >= c && count[k] >= 6) ?? 0)
+    return out
+  }
+  const strong = steepest(seen.filter((s) => close.has(s.patch)))
+  // Tout ce qui est vu, moins ce qui compte déjà : trop peu de mailles d'une grande face restent signalées, sans disparaître.
+  const far = steepest(seen).map((slope, k) => (slope > strong[k] ? slope : 0))
   const center = slopeAt(g, c0, r0, cell)
   return {
     slope: slope < 0 ? null : slope, aspect, own, partial,
-    above: real ? above : 0, over: over.map(steepest), top: real ? top : null, near: real ? near : null,
+    above: real ? above : 0, over: strong, far, top: real ? top : null, near: real ? near : null,
     here: Number.isNaN(center.slope) ? null : center.slope,
     hollow: hollowAt(g, c0, r0, center.aspect),
+    around: aroundAt(g, c0, r0, cell),
     area: slope >= STEEP ? steepArea(g, c0, r0, cell) : 0,
     ...(woods && { wood: Number.isNaN(woods.at(c0, r0)) ? null : woods.at(c0, r0) === 1 }),
   }

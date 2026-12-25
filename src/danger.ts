@@ -1,6 +1,6 @@
 import { riskBetween, type Bulletin } from './bra'
 import { DOMINANT, exceeds, raise, type Settings } from './method'
-import { REACH, RUNOUT, sector, STEEP } from './terrain'
+import { NEARBY, REACH, RUNOUT, sector, STEEP, WIDE } from './terrain'
 
 /** Carte du risque : la méthode de réduction appliquée à chaque maille du relief, comme le fait YETI. */
 export const CLEAR = 0
@@ -14,6 +14,8 @@ export const UNDER = 3
 export const UNKNOWN = 4
 /** Pente hors des limites, mais en forêt dense : la méthode n'en tient pas compte, un départ y est peu probable. */
 export const WOODED = 5
+/** Comme `UNDER`, mais sous une petite pente à plus de `NEARBY` mètres, au risque 3 : hors de la règle, à garder en tête. */
+export const FAR = 6
 
 /** Une pente isolée de moins de 6 mailles (300 m²) est du bruit : talus, rocher. */
 const SMALL = 6
@@ -56,6 +58,8 @@ export function dangerMap({ z, width: w, margin, cell, massifs, bulletins, setti
   const coarse = Math.ceil(w / STRIDE)
   const code = new Uint8Array(w * w)
   const source = new Uint8Array(w * w)
+  /** Toute pente raide hors forêt dense : la taille d'une pente ne dépend pas de la limite de la méthode. */
+  const open = new Uint8Array(w * w)
   const steep = Math.tan((STEEP * Math.PI) / 180) ** 2
   // Méthode de Horn, comme `slopeAt`, écrite sans appel intermédiaire : 200 000 mailles par carré.
   for (let r = 1; r < w - 1; r++)
@@ -70,6 +74,7 @@ export function dangerMap({ z, width: w, margin, cell, massifs, bulletins, setti
         code[i] = UNKNOWN
         continue
       }
+      if (!wood?.[i]) open[i] = 1
       const slope = (Math.atan(Math.sqrt(g)) * 180) / Math.PI
       const here = of(massifs[Math.floor(r / STRIDE) * coarse + Math.floor(c / STRIDE)])
       const level = z[i] < here.altitude ? here.low : here.high
@@ -84,16 +89,20 @@ export function dangerMap({ z, width: w, margin, cell, massifs, bulletins, setti
         continue
       }
       code[i] = settings.method !== 'mrd' && here.rose.includes(facing) ? NAMED : OUT
-      if (level >= DOMINANT) source[i] = 1
+      if (level >= DOMINANT) source[i] = level > DOMINANT ? 2 : 1
     }
   dropSmall(source, w)
   const reached = spread(z, source, w, cell)
+  // Comptent en entier : les grandes pentes, celles d'un risque 4 ou plus, et les autres à moins de `NEARBY` mètres.
+  const big = large(open, z, w, Math.ceil((WIDE * 10_000) / (cell * cell)))
+  const strong = spread(z, source.map((on, i) => (on === 2 || (on && big[i]) ? 1 : 0)), w, cell)
+  const close = around(source, w, Math.round(NEARBY / cell))
   const size = w - 2 * margin
   const out = new Uint8Array(size * size)
   for (let r = 0; r < size; r++)
     for (let c = 0; c < size; c++) {
       const i = (r + margin) * w + c + margin
-      out[r * size + c] = code[i] === CLEAR && reached[i] ? UNDER : code[i]
+      out[r * size + c] = code[i] === CLEAR && reached[i] ? (strong[i] || close[i] ? UNDER : FAR) : code[i]
     }
   return out
 }
@@ -112,6 +121,43 @@ function dropSmall(on: Uint8Array, w: number) {
     }
     if (group.length < SMALL) for (const k of group) on[k] = 0
   }
+}
+
+/** Mailles d'une pente d'au moins `cap` mailles, ou qui touche le bord du relief connu : dans le doute, elle est grande. */
+function large(on: Uint8Array, z: Float32Array, w: number, cap: number): Uint8Array {
+  const out = new Uint8Array(on.length)
+  const seen = new Uint8Array(on.length)
+  for (let i = 0; i < on.length; i++) {
+    if (!on[i] || seen[i]) continue
+    const group = [i]
+    let cut = false
+    seen[i] = 1
+    for (let k = 0; k < group.length; k++) {
+      const [c, r] = [group[k] % w, Math.floor(group[k] / w)]
+      // Les mailles du bord n'ont pas de pente calculée.
+      if (c <= 1 || r <= 1 || c >= w - 2 || r >= w - 2) cut = true
+      for (const n of [group[k] - 1, group[k] + 1, group[k] - w, group[k] + w]) {
+        if (Number.isNaN(z[n])) cut = true
+        if (on[n] && !seen[n]) (seen[n] = 1, group.push(n))
+      }
+    }
+    if (cut || group.length >= cap) for (const k of group) out[k] = 1
+  }
+  return out
+}
+
+/** Mailles à moins de `reach` mailles d'un départ. */
+function around(source: Uint8Array, w: number, reach: number): Uint8Array {
+  const out = new Uint8Array(source.length)
+  const disc: [number, number][] = []
+  for (let dc = -reach; dc <= reach; dc++) for (let dr = -reach; dr <= reach; dr++) if (dc * dc + dr * dr <= reach * reach) disc.push([dc, dr])
+  source.forEach((on, i) => {
+    // Le tour d'une pente suffit : ses mailles intérieures n'atteignent rien de plus.
+    if (!on || (source[i - 1] && source[i + 1] && source[i - w] && source[i + w])) return
+    const [c, r] = [i % w, Math.floor(i / w)]
+    for (const [dc, dr] of disc) if (c + dc >= 0 && c + dc < w && r + dr >= 0 && r + dr < w) out[(r + dr) * w + c + dc] = 1
+  })
+  return out
 }
 
 /** 16 directions : avec 8 seulement, la zone atteinte dessinerait un octogone. */

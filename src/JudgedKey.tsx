@@ -7,6 +7,7 @@ export function JudgedKey({ judged, method }: { judged: Judged[]; method: Method
   const name = method.toUpperCase()
   const labels = [
     ['ok', `Trace dans les limites ${name}`],
+    ['far', 'Sous pente à distance'],
     ['out', `Trace hors ${name}`],
     ['unknown', 'Trace : inconnu'],
   ] as const

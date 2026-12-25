@@ -23,7 +23,8 @@ export function summarize(samples: Sample[], relief: Relief, method: Method, typ
   if (some('slope', 'above')) return { tone: 'over', text: `${km(long('slope', 'above'))} km hors ${name}${partial}` }
   if (verdicts.every((v) => v === 'unknown')) return { tone: 'unknown', text: 'Risque non évalué' }
   if (partial) return { tone: 'unknown', text: `Risque non évalué sur ${km(long('unknown'))} km` }
+  const far = some('far') ? `, ${km(long('far'))} km sous une pente à distance` : ''
   // Un niveau de risque faible ne change rien au terrain : on le rappelle.
-  if (typical) return { tone: 'neutral', text: `Aucun point hors ${name}, mais ${typical} passage${typical > 1 ? 's' : ''} en terrain avalancheux typique` }
-  return { tone: 'neutral', text: `Aucun point hors ${name}, sans garantie` }
+  if (typical) return { tone: 'neutral', text: `Aucun point hors ${name}${far}, mais ${typical} passage${typical > 1 ? 's' : ''} en terrain avalancheux typique` }
+  return { tone: 'neutral', text: `Aucun point hors ${name}${far}, sans garantie` }
 }

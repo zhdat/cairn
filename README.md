@@ -148,12 +148,29 @@ et de groupe, avec un résultat à garder sous 1 ; règles reprises de G. Tsao, 
 Au risque 3, elle exige un facteur de chaque classe : sans groupe précisé, toute pente de 30° ou plus est hors limites.
 Une pente dominante est jugée au niveau de risque le plus élevé entre la trace et son sommet.
 
+Au risque 3, une pente dominante met la trace hors limites si elle est à moins de 70 m, ou si elle fait 3 ha ou plus d'un seul tenant (forêt
+dense exclue). Plus petite et plus loin, elle donne le verdict `far`, en orange : dans les limites, mais une avalanche pourrait arriver. À partir
+du risque 4, tout compte. Les 70 m sont le rayon qui correspond le mieux à ce que des experts regardent au risque 3 (Schmudlach et al., 2018,
+repris par Degraeuwe et al., ISSW 2024). Les 3 ha sont un choix de Cairn, **non validé par un spécialiste**. Le cas qui a motivé la règle : L'Aguilliers, vers le Mas
+des Faures, où une pente de 2 ha et 62 m de haut mettait la trace en rouge jusqu'à 500 m de distance.
+
 En MRE et en MRP, la rose peut être corrigée à la main. La MRD ignore l'orientation. YETI, lui, demande de saisir la rose et
 affiche deux couleurs ; nous ne savons pas quelle limite il applique hors des orientations saisies.
 
-Sur la carte, la trace est verte dans les limites de la méthode, rouge hors de ces limites, grise quand le bulletin ou le relief
+Sur la carte, la trace est verte dans les limites de la méthode, orange sous une petite pente à distance, rouge hors de ces limites, grise quand le bulletin ou le relief
 manque, bleue tant qu'elle n'est pas jugée (ou pour un sport sans neige). Entre deux points, le verdict le moins favorable
 l'emporte. Vert ne veut pas dire sûr. La raideur se lit sur le calque des pentes et dans la liste des passages.
+
+## Indice de risque
+
+`src/odds.ts` : une valeur de 0 à 3 par point et pour l'itinéraire, d'après SLABS, la méthode de Skitourenguru (Degraeuwe, Schmudlach, Winkler et
+Köhler, ISSW 2024, P12.2). Entrées : raideur à moins de 40 m (85e centile), niveau, altitude par rapport à la limite du bulletin, part des
+orientations signalées. Rapports de risque du tableau 1, seuils de la figure 2 : 2,52 fois le risque moyen (indice 1), 6,73 fois (indice 2).
+
+- Choix de Cairn, absents de l'article : interpolation entre les valeurs publiées, disque de 40 m au lieu de leur « pente pertinente »,
+  échelle logarithmique entre les seuils. Sans altitude limite dans le bulletin, 2000 m ; le niveau donné pour une altitude n'est jamais réduit.
+- Itinéraire : moyenne des 250 m les plus exposés, règle publiée en 2016 (Schmudlach et Köhler, ISSW). Rien ne dit qu'elle est encore en usage.
+- Les valeurs peuvent donc différer de celles de Skitourenguru. Pas compté : avalanches venues de plus haut, forêt, conséquences.
 
 ## Carte du risque
 

@@ -8,7 +8,7 @@ import { MethodControls, OutingPicker, SafeDistance, totals, Vigilance, WeatherT
 import { cause, CAUSES, type Avalanche, type Cause } from './avalanches'
 import { covers, LEVELS, rate, riskBetween, type Answer } from './bra'
 import { Create, Proposals, Stages, type More as Search } from './Create'
-import { NAMED, OUT, UNDER, UNKNOWN, WOODED } from './danger'
+import { FAR, NAMED, OUT, UNDER, UNKNOWN, WOODED } from './danger'
 import { bulletinAt, COLORS, DANGER, DANGER_ZOOMS } from './dangerTile'
 import type { Measure, Night, Proposal } from './generate'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
@@ -36,6 +36,7 @@ import { HINT, Start, START, START_KNOWN } from './Start'
 import { best, passes, type Pass } from './snow'
 import { SNOW_ZOOMS } from './snowTile'
 import { duration, hours, modeFor, SPORTS, type Sport } from './sport'
+import { pointRisks } from './odds'
 import { summarize } from './summary'
 import { avalancheSeason, daysTo, inDays, LAST_FORECAST } from './season'
 import { SECTORS, sector, TooLong } from './terrain'
@@ -348,6 +349,10 @@ export function App() {
     if (settings.level === null && avalanche.state !== 'ok' && avalanche.state !== 'error') return null
     return judgeAll(samples, exposures.value, avalanche.state === 'ok' ? avalanche.value.each : null, bulletins, settings)
   }, [avalanche, exposures, samples, settled, bulletins, settings])
+  const risks = useMemo(
+    () => (verdicts && exposures.state === 'ok' ? pointRisks(samples, exposures.value, avalanche.state === 'ok' ? avalanche.value.each : null, bulletins, settings) : null),
+    [avalanche, exposures, samples, verdicts, bulletins, settings],
+  )
   const rose = useMemo(() => [...new Set([...bulletins.values()].flatMap((b) => b.rose))].sort(), [bulletins])
   const dangerTiles = useMemo(() => (danger ? DANGER({ settings, start }) : null), [danger, settings, start])
   const levels = useMemo(() => {
@@ -361,8 +366,8 @@ export function App() {
   }, [avalanche, bulletins, samples, settings.level])
   // La dernière analyse reste lisible, marquée comme périmée, pendant qu'on ajuste la trace.
   const fresh = useMemo<Analysis | null>(
-    () => (exposures.state === 'ok' ? { line, samples, exposures: exposures.value, passages: found, ratings, verdicts, ...ground, zones: zones.state === 'ok' ? true : zones.state === 'error' ? false : null } : null),
-    [exposures, line, samples, found, ratings, verdicts, ground, zones],
+    () => (exposures.state === 'ok' ? { line, samples, exposures: exposures.value, passages: found, ratings, verdicts, risks, ...ground, zones: zones.state === 'ok' ? true : zones.state === 'error' ? false : null } : null),
+    [exposures, line, samples, found, ratings, verdicts, risks, ground, zones],
   )
   const [kept, setKept] = useState<{ now: Analysis; before: Totals | null } | null>(null)
   useEffect(() => {
@@ -1013,7 +1018,8 @@ export function App() {
               <More>
                 <p>
                   « Signalé » : pente hors limites tournée vers une orientation signalée. « Dessous » : zone qu'une avalanche partie d'une pente
-                  hors limites pourrait atteindre, montrée à partir du risque 3. « Forêt dense » : pente hors limites, mais où les arbres
+                  hors limites pourrait atteindre, montrée à partir du risque 3 ; « à distance » : sous une petite pente, à plus de
+                  70 m. « Forêt dense » : pente hors limites, mais où les arbres
                   retiennent la neige ; aucune avalanche n'est supposée en partir. « Inconnu » : pente raide sans bulletin valable, ou relief manquant.
                 </p>
               </More>
@@ -1164,6 +1170,7 @@ export function App() {
               <span><i style={{ background: rgb(OUT) }} />Hors {settings.method.toUpperCase()}</span>
               {settings.method !== 'mrd' && <span><i style={{ background: rgb(NAMED) }} />Signalé</span>}
               <span><i style={{ background: rgb(UNDER), opacity: 0.6 }} />Dessous</span>
+              <span><i style={{ background: rgb(FAR), opacity: 0.4 }} />Dessous, à distance</span>
               <span><i style={{ background: rgb(WOODED), opacity: 0.35 }} />Forêt dense</span>
               <span><i style={{ background: rgb(UNKNOWN), opacity: 0.6 }} />Inconnu</span>
               {marks}

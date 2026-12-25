@@ -1,5 +1,5 @@
 import { covers, fetchBulletin, locate, type Answer, type Bulletin } from './bra'
-import { CLEAR, NAMED, OUT, STRIDE, UNDER, UNKNOWN, WOODED, type Job } from './danger'
+import { CLEAR, FAR, NAMED, OUT, STRIDE, UNDER, UNKNOWN, WOODED, type Job } from './danger'
 import type { LonLat } from './geo'
 import type { Settings } from './method'
 import { boundsOf } from './relief'
@@ -17,6 +17,7 @@ export const COLORS: Record<number, [number, number, number, number]> = {
   [OUT]: [224, 67, 106, 175],
   [NAMED]: [142, 14, 62, 195],
   [UNDER]: [240, 120, 60, 95],
+  [FAR]: [240, 160, 40, 45],
   [UNKNOWN]: [90, 100, 112, 110],
   [WOODED]: [224, 67, 106, 70],
 }

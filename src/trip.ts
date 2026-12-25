@@ -3,6 +3,7 @@ import { knownAt } from './clpa'
 import { densify, simplify, type LonLat, type Sample } from './geo'
 import type { Guide } from './guide'
 import { judgedLines, passages } from './hazard'
+import { pointRisks } from './odds'
 import { elevations } from './ign'
 import { judgeAll, type Settings } from './method'
 import { canStore, keepTiles } from './offline'
@@ -120,7 +121,7 @@ export function assess(trip: Trip, settings: Settings) {
   const levels = [...new Set(all)].filter((l) => l !== null).sort()
   if (!inSeason(trip))
     return {
-      analysis: exposures && { line, samples: line, exposures, passages: [], ratings: null, verdicts: null, rings: [], walks: [], zones: known !== null } as Analysis | null,
+      analysis: exposures && { line, samples: line, exposures, passages: [], ratings: null, verdicts: null, risks: null, rings: [], walks: [], zones: known !== null } as Analysis | null,
       loading, rose: [], levels: [], judged: [],
       summary: { tone: 'neutral' as const, text: 'Avalanches : hors saison à cette date et cette altitude' },
     }
@@ -132,6 +133,7 @@ export function assess(trip: Trip, settings: Settings) {
       line, samples: line, exposures, passages: found,
       ratings: found.map((p) => rate(p, line, exposures, each, bulletins)),
       verdicts: judgeAll(line, exposures, each, bulletins, settings),
+      risks: pointRisks(line, exposures, each, bulletins, settings),
       rings: rings(line, grades, exposures.map((e) => e.slope ?? 0)),
       walks: onFoot(line, exposures),
       zones: known !== null,

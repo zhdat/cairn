@@ -22,11 +22,12 @@ export type Settings = {
 }
 export const DEFAULTS: Settings = { method: 'mrd', level: null, rose: null, group: 'none', wet: false, fresh: false }
 /**
+ * `far` : dans les limites, mais une petite pente raide, plus loin au-dessus, pourrait envoyer une avalanche jusqu'ici ;
  * `slope` : la pente traversée dépasse la limite ; `above` : une pente dominante la dépasse ;
  * `stop` : la méthode demande de renoncer à ce niveau ; `unknown` : niveau ou relief inconnu.
  */
-export type Verdict = 'ok' | 'unknown' | 'above' | 'slope' | 'stop'
-const ORDER: Verdict[] = ['ok', 'unknown', 'above', 'slope', 'stop']
+export type Verdict = 'ok' | 'far' | 'unknown' | 'above' | 'slope' | 'stop'
+const ORDER: Verdict[] = ['ok', 'far', 'unknown', 'above', 'slope', 'stop']
 export const worst = (v: Verdict[]) => v.reduce((a, b) => (ORDER.indexOf(b) > ORDER.indexOf(a) ? b : a), 'ok')
 
 /** Pente (degrés) à ne pas atteindre, par niveau de risque. À partir de 3, les pentes dominantes comptent. */
@@ -69,8 +70,11 @@ export function judge(z: number | null, e: Exposure, b: Bulletin | undefined, s:
   if (e.own.some((slope, i) => exceeds(slope, i, here, rose, s))) return 'slope'
   // Une avalanche venue d'au-dessus part plus haut que la trace, où le niveau peut être plus élevé.
   const over = e.above ? between(z === null ? null : Math.max(z, e.top ?? z))! : 0
-  if (over >= DOMINANT && e.over.some((slope, i) => exceeds(slope, i, over, rose, s))) return 'above'
-  return e.partial ? 'unknown' : 'ok'
+  const under = (slopes: number[] = []) => over >= DOMINANT && slopes.some((slope, i) => exceeds(slope, i, over, rose, s))
+  // La zone d'arrivée entière ne compte qu'à partir du risque 4 ; au risque 3, la pente où l'on est et les grandes faces.
+  const far = under(e.far)
+  if (under(e.over) || (far && over > DOMINANT)) return 'above'
+  return e.partial ? 'unknown' : far ? 'far' : 'ok'
 }
 
 export const judgeAll = (

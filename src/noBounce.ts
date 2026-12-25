@@ -8,10 +8,26 @@ export function noBounce() {
   document.addEventListener(
     'touchmove',
     (e) => {
-      // Un geste à deux doigts agrandit la page, et un défilement déjà lancé ne s'arrête plus.
+      // Un défilement déjà lancé ne s'arrête plus ; le geste à deux doigts est l'affaire de noZoom.
       if (e.touches.length > 1 || !e.cancelable || !(e.target instanceof Element)) return
       if (e.target.closest('.map, input[type="range"]')) return
       if (!canScroll(e.target, e.touches[0].clientX - x, e.touches[0].clientY - y)) e.preventDefault()
+    },
+    { passive: false },
+  )
+}
+
+/**
+ * Agrandir la page décalerait l'interface et mettrait des boutons hors d'atteinte. iOS ignore l'interdiction écrite dans la page : on
+ * arrête aussi le geste. La carte, elle, suit les doigts sans passer par là. Sur ordinateur, le zoom du navigateur reste possible.
+ */
+export function noZoom() {
+  if (!matchMedia('(any-pointer: coarse)').matches) return
+  for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false })
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.touches.length > 1 && e.cancelable && [...e.touches].some((t) => !(t.target instanceof Element && t.target.closest('.map')))) e.preventDefault()
     },
     { passive: false },
   )

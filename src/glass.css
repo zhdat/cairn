@@ -1,0 +1,79 @@
+/* Thème de verre : ce qui flotte sur la carte la laisse deviner. Le reste garde ses couleurs, et les textes un fond assez dense pour
+   se lire sur une photo aérienne comme en plein soleil. */
+.glass-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; font-weight: 500; cursor: pointer; }
+.layers .glass-switch { border-top: 1px solid var(--line); }
+
+.glass {
+  --glass: rgb(248 251 253 / 0.72);
+  --glass-thin: rgb(248 251 253 / 0.56);
+  --glass-thick: rgb(248 251 253 / 0.93);
+  --blur: blur(20px) saturate(1.8) brightness(1.06);
+  --soft: rgb(120 146 168 / 0.17);
+  --muted: #435565;
+  --line: rgb(20 38 58 / 0.13);
+  --accent-soft: rgb(0 150 225 / 0.2);
+  --alert-soft: rgb(240 130 70 / 0.18);
+  /* Reflet du bord : lumière venue d'en haut, retour plus faible en bas. */
+  --rim: inset 0 1px 0 rgb(255 255 255 / 0.95), inset 1px 0 0 rgb(255 255 255 / 0.45), inset -1px 0 0 rgb(255 255 255 / 0.45), inset 0 -1px 0 rgb(255 255 255 / 0.35), inset 0 14px 18px -16px rgb(255 255 255 / 0.9);
+  --shadow: var(--rim), 0 0 0 0.5px rgb(16 36 56 / 0.14), 0 2px 6px rgb(16 36 56 / 0.1), 0 12px 32px rgb(16 36 56 / 0.2);
+}
+@media (prefers-color-scheme: dark) {
+  .glass {
+    --glass: rgb(18 29 40 / 0.66);
+    --glass-thin: rgb(18 29 40 / 0.52);
+    --glass-thick: rgb(20 32 43 / 0.94);
+    --blur: blur(20px) saturate(1.6) brightness(0.6);
+    --soft: rgb(170 200 225 / 0.13);
+    --muted: #b7c6d3;
+    --line: rgb(220 236 250 / 0.16);
+    --accent-soft: rgb(50 160 235 / 0.28);
+    --alert-soft: rgb(240 147 92 / 0.2);
+    --rim: inset 0 1px 0 rgb(255 255 255 / 0.32), inset 1px 0 0 rgb(255 255 255 / 0.1), inset -1px 0 0 rgb(255 255 255 / 0.1), inset 0 -1px 0 rgb(255 255 255 / 0.08), inset 0 14px 18px -16px rgb(255 255 255 / 0.25);
+    --shadow: var(--rim), 0 0 0 0.5px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.25), 0 12px 32px rgb(0 0 0 / 0.4);
+  }
+}
+.glass :is(.side, .strip, .layers, .legend, .notice, .snow-date, .show-strip) { background-color: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+.glass :is(.search, .toolbar, .reopen, .map-buttons button), .glass .map .maplibregl-ctrl-group { background-color: var(--glass-thin); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+/* Une liste ouverte cache ce qu'elle recouvre : on y lit, on n'y regarde pas la carte. */
+.glass .search:has(ul) { background-color: var(--glass-thick); }
+.glass :is(.menu ul, .maplibregl-popup-content, .pin span) { background-color: var(--glass-thick); }
+
+.glass :is(.layers, .strip) { border-radius: 24px; }
+.glass.glass .wide .side { border-radius: 26px; }
+.glass .sheet { border-radius: 30px 30px 0 0; }
+.glass .narrow .layers { border-radius: 30px 30px 0 0; }
+.glass .map .maplibregl-ctrl-group { border-radius: 22px; }
+.glass :is(.legend, .notice, .snow-date, .show-strip) { border-radius: 16px; }
+.glass :is(.card, .risk-line, .problem, .soon, .choices button) { border-radius: 16px; }
+.glass .menu ul { border-radius: 20px; }
+.glass .menu li button { border-radius: 14px; }
+.glass .handle::before { background: var(--muted); opacity: 0.45; }
+
+/* Choix glissants : une pastille de verre dans un rail. */
+.glass .switch { border-radius: 18px; }
+.glass .switch button { border-radius: 15px; }
+.glass .switch :is([aria-pressed='true'], [aria-checked='true']) { background: rgb(255 255 255 / 0.85); box-shadow: var(--rim), 0 1px 5px rgb(16 36 56 / 0.22); }
+.glass .sport [role='radio'] { border-radius: 16px; }
+@media (prefers-color-scheme: dark) { .glass .switch :is([aria-pressed='true'], [aria-checked='true']) { background: rgb(200 224 244 / 0.26); } }
+
+/* Boutons colorés : du verre teinté. */
+.glass :is(.create .switch [aria-checked='true'], .method .switch [aria-checked='true'], .choices [aria-checked='true'], .primary, .toolbar .draw[aria-pressed='true'], .map-buttons [aria-pressed='true']) {
+  background: linear-gradient(rgb(255 255 255 / 0.16), transparent 60%) var(--accent);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), inset 0 -1px 0 rgb(255 255 255 / 0.14), 0 3px 12px rgb(0 80 150 / 0.28);
+}
+.glass :is(.start .second, .start .others button, .update > button, .phone .others button, .welcome .second) { border-color: transparent; background: var(--soft); box-shadow: var(--rim); }
+.glass .start .others [aria-pressed='true'] { background: var(--accent-soft); }
+.glass :is(.map-buttons button, .toolbar button, .primary, .map .maplibregl-ctrl-group button) { transition: scale 0.18s, background-color 0.18s; }
+.glass :is(.map-buttons button, .toolbar button, .primary):active { scale: 0.94; }
+
+/* L'accueil du téléphone n'a pas de carte derrière : un ciel, pour que le verre ait quelque chose à montrer. */
+.glass .welcome { background: radial-gradient(120% 60% at 100% 0, rgb(0 176 240 / 0.3), transparent), radial-gradient(110% 50% at 0 100%, rgb(27 100 190 / 0.26), transparent), Canvas; }
+/* Le volet du terrain se lit au soleil, en marchant. */
+.phone { --glass: rgb(248 251 253 / 0.8); }
+@media (prefers-color-scheme: dark) { .phone { --glass: rgb(18 29 40 / 0.76); } }
+
+/* Sans flou, ou si l'on demande plus de contraste : des fonds pleins. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .glass, .glass .phone { --glass: var(--surface); --glass-thin: var(--surface); --glass-thick: var(--surface); } }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .glass, .glass .phone { --glass: var(--surface); --glass-thin: var(--surface); --glass-thick: var(--surface); --blur: none; } }
+@media (prefers-reduced-motion: reduce) { .glass :is(.map-buttons button, .toolbar button, .primary, .map .maplibregl-ctrl-group button) { transition: none; } .glass :is(.map-buttons button, .toolbar button, .primary):active { scale: none; } }

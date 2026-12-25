@@ -15,6 +15,7 @@ import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
 import { portions, widen, type Guide } from './guide'
 import { GuideView } from './GuideView'
+import { GlassSwitch } from './theme'
 import { judgedLines, passages, slopeClass } from './hazard'
 import { JudgedKey } from './JudgedKey'
 import { elevations, searchPlaces, type Place } from './ign'
@@ -1139,6 +1140,7 @@ export function App() {
             )}
             {webcams.state === 'ok' && <p>Touche une caméra pour ouvrir l'image chez son exploitant. Liste tenue par les membres de Camptocamp, incomplète.</p>}
           </Overlay>
+          <GlassSwitch />
         </LayersPanel>
       )}
 

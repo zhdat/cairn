@@ -53,6 +53,9 @@ button:disabled { opacity: 0.35; cursor: default; }
    (voir aussi noBounce.ts). */
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 body { position: fixed; inset: 0; }
+@media (any-pointer: coarse) { html { touch-action: pan-x pan-y; } }
+/* Sous 16 px, iOS agrandit la page dès qu'on touche un champ, et elle reste décalée. */
+@media (pointer: coarse) { :is(input:not([type='checkbox'], [type='range']), select, textarea):is(*, #root *) { font-size: max(16px, 1em); } }
 
 /* La carte occupe tout l'écran ; le reste flotte dessus et ne la redimensionne jamais. */
 .app { position: relative; height: 100dvh; overflow: hidden; }

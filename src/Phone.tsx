@@ -10,6 +10,7 @@ import { METHOD, savedMethod, worst } from './method'
 import { appKept, canStore } from './offline'
 import { portions, upcoming, widen } from './guide'
 import { GuideView } from './GuideView'
+import { GlassSwitch } from './theme'
 import { OutingPicker, Vigilance, type Analysis } from './Panels'
 import { JudgedKey } from './JudgedKey'
 import { PhoneMap } from './PhoneMap'
@@ -259,6 +260,7 @@ export function Phone() {
           <p>Le QR code s'affiche sur l'ordinateur avec « Envoyer sur le téléphone », à côté du nom de la trace.</p>
           {elsewhere && <p>Ajoute d'abord Cairn à ton écran d'accueil et ouvre-le de là : une sortie préparée dans le navigateur peut ne pas s'y retrouver.</p>}
           {!canStore() && <p className="problem">Adresse sans HTTPS : ni la position ni le hors ligne ne fonctionneront ici.</p>}
+          <GlassSwitch />
           <a href="/?complet">Ouvrir le site complet</a>
         </>
       )}
@@ -483,6 +485,7 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onCreat
               Supprimer
             </button>
           </div>
+          <GlassSwitch />
         </div>
       </Sheet>
     </div>

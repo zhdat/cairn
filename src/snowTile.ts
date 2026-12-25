@@ -76,12 +76,14 @@ void main() {
     part *= mix(smoothstep(.08, .16, green), smoothstep(.01, .03, green), smoothstep(3., 6., steep));
     // Où, dans le carré : plutôt sur les replats et les parties claires, moins sur les parois et les arbres.
     float fit = clamp(log((light(photo.rgb) + .06) / (local + .06)), -1.5, 1.);
-    fit = 1.6 * fit * detail - .09 * max(steep - 42., 0.);
+    // Sur les parois, la photo ne montre plus que du grain : la pente décide presque seule.
+    fit = 1.6 * fit * detail * (1. - .6 * smoothstep(48., 60., steep)) - .17 * max(steep - 45., 0.);
     float cover = smoothstep(-1.1, 1.1, log((part + .003) / (1.003 - part)) + fit);
     cover *= smoothstep(.02, .12, part);
-    vec3 bare = mix(vec3(light(photo.rgb)), photo.rgb, .6) * .8;
+    // Roche et forêt plus sombres et plus contrastées qu'en plein été : la photo est prise au soleil haut.
+    vec3 bare = pow(photo.rgb, vec3(1.45)) * vec3(.92, .86, .8);
     // La photo garde un peu de son modelé sous la neige, sans quoi les champs seraient unis.
-    vec3 snow = vec3(.93, .95, .98) * clamp(1. + .1 * fit, .82, 1.03);
+    vec3 snow = vec3(.90, .92, .95) * clamp(1. + .14 * fit, .78, 1.05);
     c = mix(bare, snow, cover);
   }
   c = mix(c, vec3(.86, .74, .80) * (.35 + .65 * light(c)), cloud * .75);

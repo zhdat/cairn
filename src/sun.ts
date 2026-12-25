@@ -130,7 +130,7 @@ export function sculpt({ z, size }: Heights, margin: number, metres: number): Fl
   return out
 }
 
-const SHADOW = [34, 56, 104]
+const SHADOW = [22, 32, 54]
 const GLOW = [255, 206, 156]
 
 /** Voile à poser sur l'image : bleu à l'ombre, chaud sur les faces éclairées quand le soleil est bas. `near` déborde de `margin` mailles. */
@@ -155,7 +155,7 @@ export function shadeTile(near: Heights, further: Reach[], margin: number, scale
       // La lumière du ciel entre mal dans les creux, au soleil comme à l'ombre. Les crêtes ne s'éclaircissent qu'au soleil, et peu :
       // une arête rocheuse ne doit pas paraître enneigée.
       const shape = form[r * n + c]
-      const dark = 0.57 * (1 - direct * smooth(0, 0.3, facing)) + 0.32 * Math.max(0, -shape)
+      const dark = 0.6 * (1 - direct * smooth(-0.05, 0.6, facing)) + 0.32 * Math.max(0, -shape)
       const warm = direct * smooth(0, 0.7, facing) * (warmth + 0.14 * Math.max(0, shape))
       const all = dark + warm
       if (!(all > 0)) continue

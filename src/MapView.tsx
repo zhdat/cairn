@@ -945,6 +945,15 @@ export const MapView = memo(function MapView(props: Props) {
       }),
     [relief],
   )
+  // Vue photo : presque à hauteur d'homme, face à la montagne, avec l'horizon et le ciel.
+  useEffect(
+    () =>
+      whenReady((m) => {
+        m.setMaxPitch(hd ? 85 : 75)
+        if (relief && hd) m.easeTo({ pitch: 80, duration: 1000 })
+      }),
+    [relief, hd],
+  )
   const sunLayer = useRef<string | undefined>(undefined)
   const sunCount = useRef(0)
   // La photo d'été contient déjà ses propres ombres : on y appuie moins les nôtres.
@@ -956,14 +965,14 @@ export const MapView = memo(function MapView(props: Props) {
         const light = sun === null ? null : sunAt(sun, c.lng, c.lat)
         // Soleil bas : l'horizon se réchauffe et le ciel s'assombrit.
         const low = light !== null && light.altitude < 12
-        const haze = low ? '#e9cdb4' : light ? '#c3d6e8' : '#e6eff7'
+        const haze = low ? '#f0d9c2' : light ? '#dbe7f2' : '#e6eff7'
         m.setSky({
-          'sky-color': low ? '#5f8fc4' : light ? '#4f8fd6' : '#8fbce6',
+          'sky-color': low ? '#4b82bf' : light ? '#2f7cc9' : '#8fbce6',
           'horizon-color': haze,
-          'fog-color': low ? '#c9c3cc' : light ? '#b4cbe2' : '#e6eff7',
-          'fog-ground-blend': light ? 0.55 : 0.8,
+          'fog-color': low ? '#cfc8cf' : light ? '#bdd0e3' : '#e6eff7',
+          'fog-ground-blend': light ? 0.6 : 0.8,
           'horizon-fog-blend': 0.6,
-          'sky-horizon-blend': 0.85,
+          'sky-horizon-blend': light ? 0.6 : 0.85,
         })
         // Les détails du fond « Neige » s'éclairent du même côté que les ombres.
         for (const id of ['shade', 'shade-hd']) m.setPaintProperty(id, 'hillshade-illumination-direction', light ? Math.round(light.azimuth) % 360 : 165)

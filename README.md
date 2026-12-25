@@ -6,6 +6,7 @@ Outil personnel de tracé multisport (ski de rando, course, rando, vélo) sur la
 npm install
 npm run dev            # http://localhost:5173
 npm run dev -- --host  # accessible sur le même Wi-Fi (sans HTTPS : ni position, ni hors ligne)
+npm run lint
 npm test
 npm run build
 ```
@@ -55,6 +56,8 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/bra.ts` : lecture du bulletin, massif de chaque point, niveau par passage
 - `src/danger.ts` : carte du risque, méthode appliquée à chaque maille (`danger.worker.ts` : calcul hors du fil principal, `dangerTile.ts` : bulletins et dessin des tuiles)
 - `src/typical.ts` : terrain avalancheux typique et passages à pied probables
+- `src/parcours.ts`, `server/parcours.ts` : parcours de trail et de vélo (OpenStreetMap, Geotrek)
+- `src/noBounce.ts` : pas de rebond de la page sur iPhone
 - `src/webcams.ts` : webcams, `server/webcams.ts` : relais vers Camptocamp, liste gardée une semaine
 - `src/method.ts` : méthodes de réduction MRD, MRE et MRP, verdict en chaque point
 - `src/summary.ts` : verdict en une ligne, visible dans tous les onglets
@@ -70,6 +73,19 @@ Docker derrière Caddy, installé par Ansible :
 
 1. Copier `deploy/inventory.example.ini` en `deploy/inventory.ini` et `deploy/vars.example.yml` en `deploy/vars.yml`, puis les adapter.
 2. `ansible-playbook -i deploy/inventory.ini deploy/playbook.yml` (`--skip-tags caddy` tant que le DNS n'est pas en place).
+
+### À chaque push sur `main`
+
+`.github/workflows/ci.yml` contrôle le code (oxlint, tests, types, build, failles connues) et l'image Docker, puis met le site en ligne si tout
+passe. Les pull requests sont contrôlées, jamais déployées. Le serveur construit la nouvelle version pendant que l'ancienne tourne, et revient
+à l'ancienne si la nouvelle ne répond pas (`deploy/cairn-deploy.sh`).
+
+GitHub n'a ni accès root ni clé Météo-France : sa clé SSH ne peut lancer que `cairn-deploy`. Sa moitié publique est `github_key` dans
+`deploy/vars.yml`. L'environnement GitHub `production` contient `DEPLOY_SSH_KEY`, `DEPLOY_TARGET` (`utilisateur@serveur`) et
+`DEPLOY_KNOWN_HOSTS`. Le dépôt est public, donc les journaux aussi : ne rien y écrire de privé.
+
+Le playbook reste nécessaire pour la première installation, et quand changent la clé Météo-France, `compose.yaml.j2`, Caddy ou
+`cairn-deploy.sh`.
 
 La clé Météo-France est lue dans le `.env` local. Quand elle change, relancer la même commande. Le site n'a pas de mot de passe.
 
@@ -125,12 +141,45 @@ pour 96 % et 91 % des points comparés. La trace garde en plus une marge de 15 m
 La distance de sécurité sous une pente n'est donc pas fixe : environ 2,1 fois le dénivelé jusqu'au départ le plus haut, à l'horizontale.
 La recherche s'arrête à 700 m : sous une face de plus de 300 m de haut, la zone réelle peut aller plus loin.
 
+Les 25° ont été vérifiés en décembre 2026, et gardés. Sur 18 737 avalanches relevées par satellite en Suisse (Toft et al., 2023), l'angle
+départ-arrêt suit une loi normale de moyenne 33° et d'écart type 6,1° : environ 10 % vont plus loin que 25°, 31 % plus loin que 30°. Passer à
+30° ne réduirait la zone que de 430 à 350 m sous une pente de 200 m. La médiane des avalanches de skieurs est bien plus courte (150 m de
+long, Schweizer, 2002) : la zone est une marge de prudence, pas la distance habituelle.
+
+## Forêt
+
+Hauteur des arbres du LiDAR HD de l'IGN (`woodland` dans `src/terrain.ts`). Forêt dense : arbres de 5 m ou plus sur 70 % du sol, mesuré sur
+20 m environ, donc sans trouée. La littérature situe l'effet vers 50 à 60 % de couvert ; des départs ayant été observés à 68 %, le seuil est
+au-dessus. **Non validé par un spécialiste.** Feuillus et conifères ne sont pas distingués, et une coupe récente peut manquer.
+
+- Une pente en forêt dense ne compte plus comme départ possible au-dessus de la trace, ni sur la carte du risque.
+- Une pente traversée garde son verdict : les méthodes de réduction ignorent la forêt. Elle est seulement signalée.
+- La forêt n'arrête pas une avalanche partie de plus haut. Sans donnée, on calcule comme s'il n'y avait pas d'arbre.
+
+## Couches fragiles et déclenchement à distance
+
+Les situations avalancheuses viennent du champ `SitAvalTyp` du bulletin (3 = couche fragile persistante). Le déclenchement à distance n'a pas
+de champ : les phrases qui en parlent sont cherchées dans le texte et citées telles quelles. Ni l'un ni l'autre ne change le verdict.
+
+## Parcours de trail et de vélo
+
+Deux sources, gardées un mois dans `data/parcours` :
+
+- OpenStreetMap (ODbL), par Overpass : trails de toute la France (`route=running`), chargés d'avance ; sentiers balisés (`hiking`, `foot`, sauf
+  GR nationaux et chemins européens) et circuits de vélo de route (`bicycle`), par carrés d'un demi-degré, à la demande. La première fois peut
+  prendre une minute quand Overpass est saturé. Un sentier sans nom prend son numéro ou sa balise.
+- Geotrek, publié par des parcs et départements (`GEOTREK` dans `server/parcours.ts`) : trail et vélo de route. Pour ajouter une source, y mettre
+  son adresse et les numéros de `/trek_practice/`, puis allonger `SOURCES` dans `src/parcours.ts`.
+
+VTT et gravel sont écartés. Un parcours est livré en tronçons : `follow` les met bout à bout, et signale
+ceux qui restent incomplets. Sur 184 trails dont la longueur est connue, 174 la retrouvent à 15 % près.
+
 ## Terrain typique et passages à pied
 
 Idées de Skitourenguru, dont les formules ne sont pas entièrement publiées ; seuils choisis ici, **non validés par un spécialiste**.
 
 - Anneaux gris (1 à 3), sans tenir compte du bulletin : 30° (1 point) ou 35° (2 points), grande pente d'au moins 3 ha, couloir ou
-  combe, zone CLPA (1 point chacun). Un anneau pour 2 points, deux pour 3, trois pour 4 et plus. La forêt n'est pas prise en compte.
+  combe, zone CLPA (1 point chacun). Un anneau pour 2 points, deux pour 3, trois pour 4 et plus. Aucun en forêt dense, sauf en zone CLPA.
 - Passages à pied (pointillés blancs) : 40° sur la trace, ou 35° sur une arête ou dans un couloir, sur 30 m au moins. Sur des traces de
   la Fondation Petzl, environ un tiers des points des « passages délicats » dépassent ces seuils, contre 1 % ailleurs.
 

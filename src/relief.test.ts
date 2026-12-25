@@ -14,7 +14,7 @@ it('bouche les trous du LiDAR et leurs bords faussés', () => {
   fine[1] = -640
   fine[2] = 900
   const z = patch(fine, new Float32Array(100).fill(1990), 10)
-  expect([...z.slice(0, 5)]).toEqual([1990, 1990, 1990, 1990, 2000])
+  expect(Array.from(z.slice(0, 5))).toEqual([1990, 1990, 1990, 1990, 2000])
   expect(z[99]).toBe(2000)
   expect(Math.min(...z)).toBe(1990)
 })

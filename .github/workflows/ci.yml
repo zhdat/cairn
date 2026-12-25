@@ -1,0 +1,80 @@
+name: Qualité et déploiement
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  qualite:
+    name: Lint, types, tests et build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm test
+      # Vérifie aussi les types.
+      - run: npm run build
+      - name: Failles connues dans les dépendances du site
+        run: npm audit --omit=dev --audit-level=high
+
+  image:
+    name: Image Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t cairn:test .
+      - name: Le site démarre et répond
+        run: |
+          # Sans réseau : l'essai ne dérange aucun service public.
+          docker run -d --name cairn --network none cairn:test
+          for _ in $(seq 30); do
+            docker exec cairn wget -qO- http://127.0.0.1:3000/sante && docker exec cairn wget -qO /dev/null http://127.0.0.1:3000/ && exit 0
+            sleep 1
+          done
+          docker logs cairn
+          exit 1
+
+  deploiement:
+    name: Mise en ligne
+    needs: [qualite, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    # Un seul déploiement à la fois, jamais interrompu en route.
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Envoyer les sources au serveur
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_TARGET: ${{ secrets.DEPLOY_TARGET }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # Cette clé ne peut lancer que deploy/cairn-deploy.sh, qui lit l'archive sur son entrée.
+          git archive --format=tar.gz HEAD |
+            ssh -T -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 "$SSH_TARGET"

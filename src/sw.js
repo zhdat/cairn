@@ -1,5 +1,6 @@
 // Garde l'application sur le téléphone, pour qu'elle s'ouvre sans réseau. Les cartes et la sortie sont gardées par la page.
 // Les deux constantes sont remplies à la construction (vite.config.ts) : une nouvelle version relance l'installation.
+// oxlint-disable-next-line no-unused-vars -- changer cette ligne suffit à changer le fichier
 const VERSION = '__VERSION__'
 const FILES = ['__FILES__']
 const STORE = 'cairn-app'

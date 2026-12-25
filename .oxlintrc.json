@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "unicorn", "oxc", "import"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "eqeqeq": ["error", "smart"],
+    "no-var": "error",
+    "prefer-const": "error",
+    "import/no-cycle": "off",
+    "no-unused-expressions": "off",
+    "react/exhaustive-deps": "off",
+    "react/refs": "off",
+    "react/purity": "off",
+    "react/set-state-in-effect": "off",
+    "react/preserve-manual-memoization": "off",
+    "unicorn/no-new-array": "off",
+    "react/rules-of-hooks": "error"
+  },
+  "ignorePatterns": ["dist", "data"]
+}

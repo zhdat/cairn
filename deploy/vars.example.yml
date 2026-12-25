@@ -11,3 +11,6 @@ caddy_network: caddy
 # Le Caddyfile sur le serveur, puis dans le conteneur.
 caddyfile: /opt/stacks/caddy/Caddyfile
 caddyfile_in_container: /etc/caddy/Caddyfile
+
+# Clé publique du déploiement par GitHub Actions (facultatif).
+# github_key: ssh-ed25519 AAAA… cairn-github

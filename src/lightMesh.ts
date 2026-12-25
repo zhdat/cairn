@@ -17,19 +17,19 @@ export function lightenMoves(map: Map, terrain: Terrain): () => void {
   // Les deux maillages restent prêts : en recréer un à chaque geste ferait une saccade.
   const caches = { full: terrain._meshCache, light: {} as Terrain['_meshCache'] }
   let timer: ReturnType<typeof setTimeout> | undefined
-  const use = (kind: 'full' | 'light') => {
+  const show = (kind: 'full' | 'light') => {
     terrain.meshSize = kind === 'full' ? full : LIGHT
     terrain._meshCache = caches[kind]
   }
   const start = () => {
     clearTimeout(timer)
-    use('light')
+    show('light')
   }
   const end = () => {
     clearTimeout(timer)
     timer = setTimeout(() => {
       if (map.isMoving()) return end()
-      use('full')
+      show('full')
       map.triggerRepaint()
     }, REST)
   }
@@ -39,7 +39,7 @@ export function lightenMoves(map: Map, terrain: Terrain): () => void {
     clearTimeout(timer)
     map.off('movestart', start)
     map.off('moveend', end)
-    use('full')
+    show('full')
     for (const mesh of Object.values(caches.light)) mesh.destroy()
   }
 }

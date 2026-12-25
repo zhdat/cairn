@@ -6,7 +6,6 @@
   gather_facts: false
   vars_files: [vars.yml]
   vars:
-    source_dir: /opt/cairn-src
     stack_dir: '{{ stacks_dir }}/cairn'
 
   tasks:
@@ -27,28 +26,30 @@
       become: false
       changed_when: false
 
-    - name: Vider l'ancien dossier des sources
+    - name: Créer le dossier de la stack
       ansible.builtin.file:
-        path: '{{ source_dir }}'
-        state: absent
-      changed_when: false
-
-    - name: Créer les dossiers
-      ansible.builtin.file:
-        path: '{{ item }}'
+        path: '{{ stack_dir }}'
         state: directory
         mode: '0755'
-      loop: ['{{ source_dir }}', '{{ stack_dir }}']
 
-    - name: Envoyer les sources
-      ansible.builtin.unarchive:
-        src: /tmp/cairn-src.tgz
-        dest: '{{ source_dir }}'
+    - name: Installer la commande de déploiement
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.file', 'cairn-deploy.sh') | replace('__STACK_DIR__', stack_dir) }}\n"
+        dest: /usr/local/bin/cairn-deploy
         owner: root
         group: root
+        mode: '0755'
 
-    - name: Construire l'image
-      ansible.builtin.command: docker build -t cairn:latest {{ source_dir }}
+    # Cette clé ne donne ni terminal ni autre commande : seulement cairn-deploy.
+    - name: Autoriser la clé de GitHub à déployer, et rien d'autre
+      tags: github
+      when: github_key is defined
+      ansible.builtin.lineinfile:
+        path: /root/.ssh/authorized_keys
+        regexp: 'command="/usr/local/bin/cairn-deploy"'
+        line: 'restrict,command="/usr/local/bin/cairn-deploy" {{ github_key }}'
+        create: true
+        mode: '0600'
 
     - name: Installer la stack dans Dockge
       ansible.builtin.template:
@@ -63,10 +64,21 @@
         mode: '0600'
       no_log: true
 
-    - name: Démarrer le site et attendre qu'il réponde
-      ansible.builtin.command:
-        cmd: docker compose up -d --wait
-        chdir: '{{ stack_dir }}'
+    - name: Envoyer les sources
+      ansible.builtin.copy:
+        src: /tmp/cairn-src.tgz
+        dest: /tmp/cairn-src.tgz
+        mode: '0600'
+      changed_when: false
+
+    - name: Construire l'image, démarrer le site et attendre qu'il réponde
+      ansible.builtin.shell: /usr/local/bin/cairn-deploy < /tmp/cairn-src.tgz
+
+    - name: Effacer l'archive
+      ansible.builtin.file:
+        path: /tmp/cairn-src.tgz
+        state: absent
+      changed_when: false
 
     - name: Lire le Caddyfile
       tags: caddy

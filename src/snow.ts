@@ -5,8 +5,8 @@ const API = 'https://planetarycomputer.microsoft.com/api'
 const COLLECTION = 'sentinel-2-l2a'
 /** Au-delà, une image ne dit plus rien de la neige du moment. */
 const WINDOW = 60
-/** Un jour de passage du satellite, avec la part de nuages (%) la plus basse annoncée. */
-export type Pass = { day: string; clouds: number }
+/** Un jour de passage du satellite : nuages annoncés (%), et part des alentours (0 à 1) que l'image couvre. */
+export type Pass = { day: string; clouds: number; cover: number }
 
 const since = (now: number) => new Date(now - WINDOW * 86_400_000).toISOString().slice(0, 10)
 
@@ -22,37 +22,72 @@ async function post(path: string, body: unknown, signal?: AbortSignal) {
   return res.json()
 }
 
-export type Scene = { properties: { datetime: string; 'eo:cloud_cover': number } }
-
-/** Regroupe les images par jour, du plus récent au plus ancien. */
-export function byDay(scenes: Scene[]): Pass[] {
-  const days = new Map<string, number>()
-  for (const { properties: p } of scenes) {
-    const day = p.datetime.slice(0, 10)
-    days.set(day, Math.min(days.get(day) ?? 100, p['eo:cloud_cover']))
-  }
-  return [...days].map(([day, clouds]) => ({ day, clouds })).sort((a, b) => b.day.localeCompare(a.day))
+type Ring = number[][]
+export type Scene = {
+  properties: { datetime: string; 'eo:cloud_cover': number }
+  /** Partie réellement photographiée : souvent un morceau seulement du carré, au bord du passage. */
+  geometry: { type: 'Polygon'; coordinates: Ring[] } | { type: 'MultiPolygon'; coordinates: Ring[][] }
 }
 
-/** Passages des 60 derniers jours au-dessus d'un point. */
-export async function passes([lon, lat]: LonLat, signal: AbortSignal): Promise<Pass[]> {
+const inside = (ring: Ring, [x, y]: LonLat) =>
+  ring.reduce((odd, [ax, ay], i) => {
+    const [bx, by] = ring[(i || ring.length) - 1]
+    return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !odd : odd
+  }, false)
+const covers = ({ geometry: g }: Scene, at: LonLat) =>
+  (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).some(([outer, ...holes]) => inside(outer, at) && !holes.some((h) => inside(h, at)))
+
+/** Rayon (km) autour du centre de la carte où l'image doit exister : ce qu'on voit d'un massif en 3D. */
+const AROUND = 12
+/** Points régulièrement espacés autour du centre, lui-même en premier. */
+export function spotsAround([lon, lat]: LonLat): LonLat[] {
+  const steps = [0, -1, -0.5, 0.5, 1]
+  const [w, h] = [AROUND / (111.3 * Math.cos((lat * Math.PI) / 180)), AROUND / 111.3]
+  return steps.flatMap((y) => steps.map((x): LonLat => [lon + x * w, lat + y * h]))
+}
+
+/** Regroupe les images par jour, du plus récent au plus ancien. Un jour sans image au premier point est écarté. */
+export function byDay(scenes: Scene[], spots: LonLat[]): Pass[] {
+  const days = new Map<string, Scene[]>()
+  for (const scene of scenes) {
+    const day = scene.properties.datetime.slice(0, 10)
+    days.set(day, [...(days.get(day) ?? []), scene])
+  }
+  return [...days]
+    .flatMap(([day, all]): Pass[] => {
+      // Là où deux images se recouvrent, la moins nuageuse est affichée.
+      const skies = spots.map((at) => Math.min(...all.filter((s) => covers(s, at)).map((s) => s.properties['eo:cloud_cover'])))
+      if (skies[0] === Infinity) return []
+      const seen = skies.filter((c) => c !== Infinity)
+      return [{ day, clouds: seen.reduce((a, b) => a + b) / seen.length, cover: seen.length / spots.length }]
+    })
+    .sort((a, b) => b.day.localeCompare(a.day))
+}
+
+/** Passages des 60 derniers jours au-dessus d'un point et de ses alentours. */
+export async function passes(at: LonLat, signal: AbortSignal): Promise<Pass[]> {
+  const spots = spotsAround(at)
+  const [lons, lats] = [spots.map((p) => p[0]), spots.map((p) => p[1])]
   const found = await post(
     '/stac/v1/search',
     {
       collections: [COLLECTION],
-      intersects: { type: 'Point', coordinates: [lon, lat] },
+      bbox: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)],
       datetime: `${since(Date.now())}T00:00:00Z/..`,
-      limit: 200,
-      fields: { include: ['properties.datetime', 'properties.eo:cloud_cover'], exclude: ['assets', 'links', 'geometry'] },
+      limit: 500,
+      fields: { include: ['geometry', 'properties.datetime', 'properties.eo:cloud_cover'], exclude: ['assets', 'links'] },
     },
     signal,
   )
-  return byDay(found.features)
+  return byDay(found.features, spots)
 }
 
-/** Un jour de plus coûte autant que 1,5 % de nuages : une image un peu voilée mais récente l'emporte sur une vieille image nette. */
+/**
+ * Un jour de plus coûte autant que 1,5 % de nuages : une image un peu voilée mais récente l'emporte sur une vieille image nette.
+ * Un trou dans l'image compte comme des nuages : on n'y voit rien non plus.
+ */
 export function best(days: Pass[], now: number): string | null {
-  const score = (p: Pass) => p.clouds + 1.5 * ((now - Date.parse(p.day)) / 86_400_000)
+  const score = (p: Pass) => p.clouds * p.cover + 100 * (1 - p.cover) + 1.5 * ((now - Date.parse(p.day)) / 86_400_000)
   return days.length ? days.reduce((a, b) => (score(b) < score(a) ? b : a)).day : null
 }
 

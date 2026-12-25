@@ -76,8 +76,9 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/Sheet.tsx` : volet du téléphone (sur ordinateur : panneau flottant redimensionnable)
 - `src/terrain.ts` : grille de relief IGN LiDAR HD (~7 m), pente, orientation, pentes raides au-dessus
 - `src/relief.ts` : relief de la vue 3D (LiDAR HD, complété par le relief mondial de l'IGN), sans exagération
+- `src/sun.ts` : vue photo, position du soleil, creux et crêtes et ombres portées par le relief (`sun.worker.ts` : relief et calcul hors du fil principal, `sunTile.ts` : tuiles, `SunBar.tsx` : choix de l'heure) ; images, ombrage et relief y sont deux fois plus fins (`photo-hd`, `shade-hd`, `relief-hd` dans `src/MapView.tsx`)
 - `src/snow.ts` : fond « Neige », images Sentinel-2 récentes (Copernicus, via Microsoft Planetary Computer, sans clé)
-- `src/snowTile.ts` : dessin de ce fond, neige du satellite et détails de la photo IGN, nuages en rose (infrarouge), hachures sans image
+- `src/snowTile.ts` : dessin de ce fond, neige du satellite et détails de la photo IGN, nuages en rose (infrarouge), hachures sans image ; en vue photo, essai d'hiver reconstitué (part de neige du satellite, répartie selon la pente et la photo)
 - `src/hazard.ts` : regroupement en passages à surveiller
 - `src/weather.ts` : météo Open-Meteo et versants sous le vent
 - `src/bra.ts` : lecture du bulletin, massif de chaque point, niveau par passage

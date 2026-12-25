@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, Bike, Check, ChevronLeft, ChevronRight, CircleQuestionMark, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
+  ArrowLeftRight, Bike, Camera, Check, ChevronLeft, ChevronRight, CircleQuestionMark, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
   PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, Undo2, Upload, WandSparkles, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -41,6 +41,8 @@ import { PEEK, PEEK_RISK, Sheet, snapHeight, useMedia, type Snap } from './Sheet
 import { HINT, Start, START, START_KNOWN } from './Start'
 import { best, passes, type Pass } from './snow'
 import { SNOW_ZOOMS } from './snowTile'
+import { daylight, parisTime } from './sun'
+import { SunBar } from './SunBar'
 import { duration, hours, modeFor, SPORTS, type Sport } from './sport'
 import { pointRisks } from './odds'
 import { summarize } from './summary'
@@ -65,6 +67,7 @@ const NONE: Avalanche[] = []
 const NO_CAMS: Webcam[] = []
 const NO_NIGHTS: Night[] = []
 const NO_KEYS: LonLat[] = []
+const NOTHING: never[] = []
 /** Étapes d'une randonnée créée ici. `points` : la trace qu'elles décrivent. */
 type Trek = { points: string; days: Measure[]; nights: Night[]; guide?: Guide }
 const idOf = (points: LonLat[]) => points.map((p) => p.join()).join(' ')
@@ -132,6 +135,11 @@ export function App() {
   const [snowPasses, setSnowPasses] = useState<Pass[] | 'error' | null>(null)
   const [pickedDay, setPickedDay] = useState<string | null>(null)
   const [tilted, setTilted] = useState(false)
+  /** Vue photo : ce qui était affiché avant, pour y revenir ; null = vue ordinaire. */
+  const [before, setBefore] = useState<{ base: Base; tilted: boolean } | null>(null)
+  const scenic = before !== null
+  const [winter, setWinter] = useState(true)
+  const [sunMinute, setSunMinute] = useState(10 * 60)
   const [reliefLoading, setReliefLoading] = useState(false)
   const [slopeLoading, setSlopeLoading] = useState(true)
   // Annoncé seulement si ça dure : à chaque mouvement de carte, le mot clignoterait.
@@ -496,7 +504,41 @@ export function App() {
     }
   }
 
+  const leaveScenic = useStable(() => {
+    if (!before) return
+    setBase(before.base)
+    setTilted(before.tilted)
+    setBefore(null)
+  })
+  const photo = useStable(() => {
+    if (before) return leaveScenic()
+    setBefore({ base, tilted })
+    if (base === 'plan') setBase(SPORTS[sport].snow ? 'snow' : 'photo')
+    setTilted(true)
+    setDrawing(false)
+    setSelected(null)
+    setLayers(false)
+  })
+  // Tracer demande les points et les pentes.
+  useEffect(() => {
+    if (drawing) leaveScenic()
+  }, [drawing, leaveScenic])
+  // Le soleil change à peine d'un bout à l'autre d'un massif : ses heures suivent la carte au degré près.
+  const [sunLon, sunLat] = view ? view.center.map(Math.round) : [6, 45]
+  const sunDay = start.slice(0, 10)
+  const sunHours = useMemo(() => daylight(sunDay, sunLon, sunLat), [sunDay, sunLon, sunLat])
+  const sunAtMinute = Math.min(sunHours[1], Math.max(sunHours[0], sunMinute))
+  // Pendant le glissement du curseur, seule l'heure affichée suit.
+  const [sunTime, setSunTime] = useState<number | null>(null)
+  useEffect(() => {
+    if (!scenic) return setSunTime(null)
+    const time = parisTime(sunDay, sunAtMinute)
+    const t = setTimeout(() => setSunTime(time), sunTime === null ? 0 : 250)
+    return () => clearTimeout(t)
+  }, [scenic, sunDay, sunAtMinute])
+
   const tilt = useStable(() => {
+    if (before) return (setBase(before.base), setBefore(null), setTilted(false))
     setTilted(!tilted)
     if (tilted || localStorage.getItem(TILTED)) return
     localStorage.setItem(TILTED, '1')
@@ -593,7 +635,8 @@ export function App() {
       search: () => document.querySelector<HTMLInputElement>('.search input')?.focus(),
       layers: () => setLayers(!layers),
       tilt,
-      slopes: () => (setSlopes(slopes ? 0 : 0.5), setDanger(false)),
+      photo,
+      slopes: () => (leaveScenic(), setSlopes(slopes ? 0 : 0.5), setDanger(false)),
       base: () => setBase(base === 'plan' ? 'photo' : base === 'photo' ? 'snow' : 'plan'),
       panel: () => wide && enough && !creating && setOpen(!open),
       keys: () => setKeys(true),
@@ -905,6 +948,9 @@ export function App() {
         <button aria-pressed={tilted} onClick={tilt} aria-label="Vue 3D" title="Vue 3D (V)">
           3D
         </button>
+        <button aria-pressed={scenic} onClick={photo} aria-label="Vue photo" title="Vue photo : relief, soleil et ombres (O)">
+          <Camera size={21} />
+        </button>
         <button aria-expanded={layers} onClick={() => setLayers(!layers)} aria-label="Calques" title="Calques (C)">
           <Layers size={21} />
         </button>
@@ -913,7 +959,7 @@ export function App() {
         </button>
       </>
     ),
-    [tilted, layers, tilt, guideMe],
+    [tilted, scenic, layers, tilt, photo, guideMe],
   )
   // Des fonctions qui ne changent jamais : la carte n'est redessinée que si ce qu'elle montre change.
   const onMap = {
@@ -925,6 +971,7 @@ export function App() {
     onLayerError: useStable(() => setNotice('Itinéraires connus : une partie de la carte ne se charge pas.')),
     onReliefError: useStable(() => setNotice('Vue 3D : une partie du relief ne se charge pas, elle peut paraître plate à tort.')),
     onSnowError: useStable(() => setNotice('Images satellites : une partie ne se charge pas. Change de fond puis reviens pour réessayer.')),
+    onSunError: useStable(() => setNotice('Vue photo : une partie des ombres ne se calcule pas. Une zone claire peut donc être à l\'ombre.')),
     onDangerState: setDangerState,
     onView: useStable((center: LonLat, zoom: number, bounds: Bounds) => setView({ center, zoom, bounds })),
     onReliefLoading: setReliefLoading,
@@ -945,34 +992,37 @@ export function App() {
         points={shown}
         legs={legs}
         drawing={drawing}
-        bare={bare}
+        bare={bare || scenic}
         selected={selected}
         base={base}
         snowDay={snowDay}
-        slopes={slopes}
-        danger={dangerTiles}
-        rings={ringed}
-        walks={walked}
-        keys={keyed}
-        webcams={cams && webcams.state === 'ok' ? webcams.value : NO_CAMS}
+        slopes={scenic ? 0 : slopes}
+        danger={scenic ? null : dangerTiles}
+        rings={scenic ? NOTHING : ringed}
+        walks={scenic ? NOTHING : walked}
+        keys={scenic ? NOTHING : keyed}
+        webcams={!scenic && cams && webcams.state === 'ok' ? webcams.value : NO_CAMS}
         relief={tilted}
+        sun={sunTime}
+        hd={scenic}
+        winter={winter}
         cursor={cursor}
         line={line}
         target={target}
         inset={inset}
         controls={controls}
-        judged={judged}
-        spots={spots}
-        spot={spot}
-        known={known}
+        judged={scenic ? NOTHING : judged}
+        spots={scenic ? NOTHING : spots}
+        spot={scenic ? -1 : spot}
+        known={known && !scenic}
         traces={traces}
-        past={past}
-        seen={reported}
-        nights={trek?.nights ?? NO_NIGHTS}
-        park={trek?.guide?.marks.find((m) => m.kind === 'park')?.aside}
+        past={past && !scenic}
+        seen={scenic ? NOTHING : reported}
+        nights={(!scenic && trek?.nights) || NO_NIGHTS}
+        park={scenic ? undefined : trek?.guide?.marks.find((m) => m.kind === 'park')?.aside}
         choice={choice}
-        parcours={paths.shown}
-        found={searched}
+        parcours={scenic ? NOTHING : paths.shown}
+        found={scenic ? null : searched}
         {...onMap}
       />
 
@@ -1041,6 +1091,12 @@ export function App() {
       {layers && (
         <LayersPanel onClose={() => setLayers(false)}>
           <BaseChoice base={base} onChange={setBase} />
+          {scenic && (
+            <p role="status">
+              Vue photo : les calques ci-dessous sont masqués.{' '}
+              <button className="link" onClick={leaveScenic}>Quitter la vue photo</button>
+            </p>
+          )}
           {base === 'snow' && (
             <div className="snow-choice">
               <div className="passes">
@@ -1058,7 +1114,7 @@ export function App() {
                     <>
                       <b>{day(snowPass.day)}</b>
                       <br />
-                      {Math.round(snowPass.clouds)} % de nuages
+                      {Math.round(snowPass.clouds)} % de nuages{snowPass.cover < 0.95 && `, image partielle (${Math.round(100 * snowPass.cover)} %)`}
                     </>
                   ) : snowPasses === null ? 'Chargement…' : snowPasses === 'error' ? 'Dates indisponibles' : 'Aucune image récente'}
                 </span>
@@ -1258,7 +1314,7 @@ export function App() {
         </LayersPanel>
       )}
 
-      {base === 'snow' && (
+      {base === 'snow' && !scenic && (
         <p className="snow-date" role="status">
           {view && view.zoom < SNOW_ZOOMS.minzoom
             ? 'Zoome pour voir la neige'
@@ -1269,7 +1325,8 @@ export function App() {
                 : 'Date inconnue'}
         </p>
       )}
-      {danger && (
+      {scenic && <SunBar day={sunDay} hours={sunHours} minute={sunAtMinute} image={base === 'snow' && snowPass ? `Neige vue par satellite le ${day(snowPass.day)}. ` : ''} onChange={setSunMinute} winter={base === 'snow' ? winter : null} onWinter={setWinter} />}
+      {danger && !scenic && (
         <div className="legend" aria-label="Légende du risque">
           {view && view.zoom < DANGER_ZOOMS.minzoom - 0.5 ? (
             <span role="status">Zoome pour voir le risque</span>
@@ -1287,8 +1344,8 @@ export function App() {
           )}
         </div>
       )}
-      {!danger && !slopes && marks && <div className="legend" aria-label="Légende de la trace">{marks}</div>}
-      {slopes > 0 && (
+      {!scenic && !danger && !slopes && marks && <div className="legend" aria-label="Légende de la trace">{marks}</div>}
+      {slopes > 0 && !scenic && (
         <div className="legend" aria-label="Légende des pentes">
           {SLOPES.map(([label, color]) => (
             <span key={label}>

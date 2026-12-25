@@ -7,6 +7,14 @@ const LIGHT = 64
 /** Attente avant de rendre tout le détail : entre deux gestes rapprochés, le relief changerait sans cesse. */
 const REST = 150
 
+/** Le plus fin possible : au-delà de 250 environ, les numéros de sommets dépassent les 16 bits de MapLibre. */
+const FINE = 240
+
+/** Presque deux fois plus de mailles par côté. À appeler juste après la création du relief, avant tout dessin. */
+export function refine(terrain: Terrain) {
+  if (terrain.meshSize < FINE) terrain.meshSize = FINE
+}
+
 /**
  * Allège le relief 3D pendant les mouvements. `meshSize` et `_meshCache` sont internes à MapLibre (vérifié en 6.23) :
  * s'ils disparaissent, le relief garde simplement tout son détail. À arrêter avant de retirer le relief.

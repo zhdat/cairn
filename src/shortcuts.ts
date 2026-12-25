@@ -1,4 +1,4 @@
-export type Command = 'draw' | 'follow' | 'create' | 'import' | 'export' | 'search' | 'layers' | 'tilt' | 'slopes' | 'base' | 'panel' | 'keys'
+export type Command = 'draw' | 'follow' | 'create' | 'import' | 'export' | 'search' | 'layers' | 'tilt' | 'photo' | 'slopes' | 'base' | 'panel' | 'keys'
 
 /** Une lettre seule, la même sur tous les claviers : on lit le caractère, pas la place de la touche. */
 export const KEYS: Record<Command, [key: string, label: string]> = {
@@ -10,6 +10,7 @@ export const KEYS: Record<Command, [key: string, label: string]> = {
   search: ['R', 'Rechercher un lieu'],
   layers: ['C', 'Ouvrir ou fermer les calques'],
   tilt: ['V', 'Vue 3D'],
+  photo: ['O', 'Vue photo : relief, soleil et ombres'],
   slopes: ['P', 'Afficher ou masquer les pentes'],
   base: ['F', 'Changer de fond : plan, photo, neige'],
   panel: ['M', 'Montrer ou masquer le panneau'],

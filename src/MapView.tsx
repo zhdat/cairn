@@ -11,14 +11,16 @@ import type { LonLat } from './geo'
 import type { Judged } from './hazard'
 import { PLAN, SLOPES, tiles, type Place } from './ign'
 import { KNOWN } from './known'
-import { lightenMoves } from './lightMesh'
+import { lightenMoves, refine } from './lightMesh'
 import { PATHS, type Bounds, type Kind, type Parcours } from './parcours'
 import { RELIEF, RELIEF_ZOOM, readRelief, reliefTile, SHADE, SHADE_SIZE, SHADE_ZOOM } from './relief'
 import { DANGER_ZOOMS, dangerTile } from './dangerTile'
 import type { Leg } from './route'
-import { SNOW, SNOW_ZOOMS, snowTile } from './snowTile'
+import { SNOW, SNOW_ZOOMS, snowTile, WINTER } from './snowTile'
 import { JUDGED, judgedData } from './trackLayers'
 import { TRACES_ZOOM, type Traces } from './useTraces'
+import { sunAt } from './sun'
+import { SUN, SUN_ZOOMS, sunTile } from './sunTile'
 import type { Webcam } from './webcams'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -29,6 +31,10 @@ maplibregl.addProtocol('clpa', async ({ url }) => {
 maplibregl.addProtocol('snow', async ({ url }, abort) => {
   const [day, z, x, y] = url.slice('snow://'.length).split('/')
   return { data: await snowTile(day, Number(z), Number(x), Number(y), abort.signal) }
+})
+maplibregl.addProtocol('winter', async ({ url }, abort) => {
+  const [day, z, x, y] = url.slice('winter://'.length).split('/')
+  return { data: await snowTile(day, Number(z), Number(x), Number(y), abort.signal, true) }
 })
 maplibregl.addProtocol('relief', async ({ url }, abort) => {
   const [z, x, y] = url.slice('relief://'.length).split('/').map(Number)
@@ -42,6 +48,11 @@ maplibregl.addProtocol('danger', async ({ url }, abort) => {
 maplibregl.addProtocol('shade', async ({ url }, abort) => {
   const [z, x, y] = url.slice('shade://'.length).split('/').map(Number)
   return { data: await reliefTile(z, x, y, abort.signal, SHADE_SIZE) }
+})
+
+maplibregl.addProtocol('sun', async ({ url }, abort) => {
+  const [time, z, x, y] = url.slice('sun://'.length).split('/').map(Number)
+  return { data: await sunTile(time, z, x, y, abort.signal) }
 })
 
 export type Base = 'plan' | 'photo' | 'snow'
@@ -71,6 +82,12 @@ type Props = {
   webcams: Webcam[]
   /** Vue en relief, orientable. */
   relief: boolean
+  /** Vue photo : instant (ms) dont on montre le soleil ; null = lumière ordinaire. */
+  sun: number | null
+  /** Vue photo : images, ombrage et relief deux fois plus fins, donc plus longs à charger. */
+  hd: boolean
+  /** Vue photo, fond « Neige » : détail reconstitué d'après la pente et la photo d'été. */
+  winter: boolean
   cursor: Cursor
   /** Points du profil, dans le même ordre. */
   line: { lon: number; lat: number }[]
@@ -109,6 +126,7 @@ type Props = {
   onLayerError(): void
   onReliefError(): void
   onSnowError(): void
+  onSunError(): void
   onDangerState(s: PastState): void
   onView(center: LonLat, zoom: number, bounds: Bounds): void
   onReliefLoading(loading: boolean): void
@@ -279,6 +297,11 @@ export const MapView = memo(function MapView(props: Props) {
           'plan-far': raster(PLAN, 12),
           'photo-far': raster(PHOTO, 12, 'image/jpeg'),
           shade: { type: 'raster-dem', tiles: [SHADE], tileSize: SHADE_SIZE, minzoom: 12, maxzoom: SHADE_ZOOM, encoding: 'terrarium' },
+          // Vue photo : la moitié de la taille d'affichage, donc deux fois plus de détails sur un écran fin.
+          'photo-hd': { ...raster(PHOTO, 19, 'image/jpeg'), tileSize: 128 },
+          'shade-hd': { type: 'raster-dem', tiles: [SHADE], tileSize: SHADE_SIZE / 2, minzoom: 12, maxzoom: SHADE_ZOOM + 1, encoding: 'terrarium' },
+          // Pas plus fin : à 128, deux fois moins d'images par seconde (Mali-G720) pour une différence à peine visible.
+          'relief-hd': { type: 'raster-dem', tiles: [SHADE], tileSize: 256, maxzoom: SHADE_ZOOM, encoding: 'terrarium', attribution: ATTRIBUTION },
           slopes: raster(SLOPES, 16),
           known: {
             ...raster(KNOWN, 16),
@@ -327,10 +350,11 @@ export const MapView = memo(function MapView(props: Props) {
           { id: 'photo-far', type: 'raster', source: 'photo-far', layout: { visibility: 'none' }, paint: STEADY },
           { id: 'plan', type: 'raster', source: 'plan', paint: STEADY },
           { id: 'photo', type: 'raster', source: 'photo', layout: { visibility: 'none' }, paint: STEADY },
-          {
-            id: 'shade',
+          { id: 'photo-hd', type: 'raster', source: 'photo-hd', layout: { visibility: 'none' }, paint: STEADY },
+          ...['shade', 'shade-hd'].map((id): maplibregl.HillshadeLayerSpecification => ({
+            id,
             type: 'hillshade',
-            source: 'shade',
+            source: id,
             minzoom: 13,
             layout: { visibility: 'none' },
             paint: {
@@ -343,7 +367,7 @@ export const MapView = memo(function MapView(props: Props) {
               // Presque aucun éclaircissement : une face rocheuse nue paraîtrait enneigée.
               'hillshade-highlight-color': 'rgba(255, 255, 255, 0.08)',
             },
-          },
+          })),
           { id: 'slopes', type: 'raster', source: 'slopes', paint: STEADY },
           { id: 'past', type: 'raster', source: 'past', layout: { visibility: 'none' }, paint: { ...STEADY, 'raster-opacity': 0.45 } },
           { id: 'known', type: 'raster', source: 'known', layout: { visibility: 'none' }, paint: STEADY },
@@ -656,7 +680,7 @@ export const MapView = memo(function MapView(props: Props) {
       if (!map.getSource('slopes')) return
       latest.current.onSlopeLoading(!map.isSourceLoaded('slopes') || (!!map.getSource('danger') && !map.isSourceLoaded('danger')))
       // De même, une montagne dont le relief manque encore paraît plate.
-      latest.current.onReliefLoading(!!map.getTerrain() && !map.isSourceLoaded('relief'))
+      latest.current.onReliefLoading(!!map.getTerrain() && !map.isSourceLoaded(map.getTerrain()!.source))
     }
     // Certains pilotes graphiques (Mali sous Linux) affichent parfois l'image avant d'avoir tout dessiné : un halo manque
     // le temps d'une image. Envoyer les commandes dès la fin du dessin l'évite, sans attendre le résultat.
@@ -674,7 +698,7 @@ export const MapView = memo(function MapView(props: Props) {
     map.on('error', (e) => {
       const { sourceId } = e as unknown as { sourceId?: string }
       if (sourceId === 'slopes') latest.current.onSlopeError()
-      else if (sourceId === 'relief' || sourceId === 'shade') latest.current.onReliefError()
+      else if (sourceId && /^(relief|shade)(-hd)?$/.test(sourceId)) latest.current.onReliefError()
       else if (sourceId === 'danger') {
         latest.current.onDangerState('error')
         redo ??= setTimeout(() => {
@@ -684,6 +708,7 @@ export const MapView = memo(function MapView(props: Props) {
           map.refreshTiles('danger')
         }, 8000)
       }
+      else if (sourceId?.startsWith('sun-')) latest.current.onSunError()
       else if (sourceId === 'snow') latest.current.onSnowError()
       else if (sourceId === 'known') latest.current.onLayerError()
       else if (sourceId === 'past') {
@@ -709,7 +734,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, cursor, line, target, judged, spots, spot, known, traces, past, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -765,13 +790,14 @@ export const MapView = memo(function MapView(props: Props) {
     () =>
       whenReady((m) => {
         for (const id of ['plan', 'photo']) {
-          m.setLayoutProperty(id, 'visibility', base === id ? 'visible' : 'none')
+          m.setLayoutProperty(id, 'visibility', base === id && !(hd && id === 'photo') ? 'visible' : 'none')
           m.setLayoutProperty(`${id}-far`, 'visibility', base === id ? 'visible' : 'none')
         }
+        m.setLayoutProperty('photo-hd', 'visibility', hd && base === 'photo' ? 'visible' : 'none')
         m.setLayoutProperty('slopes', 'visibility', slopes ? 'visible' : 'none')
         m.setPaintProperty('slopes', 'raster-opacity', slopes)
       }),
-    [base, slopes],
+    [base, slopes, hd],
   )
   useEffect(() => {
     return whenReady((m) => {
@@ -779,20 +805,22 @@ export const MapView = memo(function MapView(props: Props) {
       if (m.getLayer('snow')) m.removeLayer('snow')
       if (m.getSource('snow')) m.removeSource('snow')
       const shown = base === 'snow' && snowDay !== null
-      m.setLayoutProperty('shade', 'visibility', shown ? 'visible' : 'none')
+      for (const id of ['shade', 'shade-hd']) {
+        ;(m.getSource(id) as maplibregl.RasterDEMTileSource).readImageNow = readRelief
+        m.setLayoutProperty(id, 'visibility', shown && hd === (id === 'shade-hd') ? 'visible' : 'none')
+      }
       if (!shown) return
-      ;(m.getSource('shade') as maplibregl.RasterDEMTileSource).readImageNow = readRelief
       m.addSource('snow', {
         type: 'raster',
-        tiles: [SNOW(snowDay)],
-        tileSize: 512,
+        tiles: [(hd && winter ? WINTER : SNOW)(snowDay)],
+        tileSize: hd ? 256 : 512,
         ...SNOW_ZOOMS,
         attribution:
           'Contient des données <a href="https://www.copernicus.eu">Copernicus</a> Sentinel-2, via <a href="https://planetarycomputer.microsoft.com">Planetary Computer</a>',
       })
       m.addLayer({ id: 'snow', type: 'raster', source: 'snow', paint: STEADY }, 'shade')
     })
-  }, [base, snowDay])
+  }, [base, snowDay, hd, winter])
   useEffect(() => {
     return whenReady((m) => {
       // Recréé à chaque réglage, comme le fond « Neige » : jamais deux calculs différents côte à côte.
@@ -875,6 +903,22 @@ export const MapView = memo(function MapView(props: Props) {
   }, [found])
   const tilted = useRef(false)
   const stopLight = useRef<(() => void) | undefined>(undefined)
+  // Avant l'inclinaison : la caméra se place d'après l'altitude du sol.
+  useEffect(
+    () =>
+      whenReady((m) => {
+        if (!relief) return
+        const source = hd ? 'relief-hd' : 'relief'
+        if (m.getTerrain()?.source === source) return
+        stopLight.current?.()
+        ;(m.getSource(source) as maplibregl.RasterDEMTileSource).readImageNow = readRelief
+        m.setTerrain({ source, exaggeration: 1 })
+        if (!m.terrain) return
+        if (hd) refine(m.terrain)
+        stopLight.current = lightenMoves(m, m.terrain)
+      }),
+    [relief, hd],
+  )
   useEffect(
     () =>
       whenReady((m) => {
@@ -882,15 +926,12 @@ export const MapView = memo(function MapView(props: Props) {
         tilted.current = relief
         if (relief) {
           // Sans exagération : les pentes se voient telles qu'elles sont.
-          ;(m.getSource('relief') as maplibregl.RasterDEMTileSource).readImageNow = readRelief
-          m.setTerrain({ source: 'relief', exaggeration: 1 })
-          if (m.terrain) stopLight.current = lightenMoves(m, m.terrain)
-          m.setSky({ 'sky-color': '#8fbce6', 'horizon-color': '#e6eff7', 'fog-color': '#e6eff7', 'fog-ground-blend': 0.8 })
           m.dragRotate.enable()
           m.touchZoomRotate.enableRotation()
           m.touchPitch.enable()
           m.keyboard.enableRotation()
-          m.easeTo({ pitch: 60, duration: 800 })
+          // MapLibre n'affiche la brume des lointains qu'au-delà de 60°.
+          m.easeTo({ pitch: 68, duration: 800 })
         } else {
           m.dragRotate.disable()
           m.touchZoomRotate.disableRotation()
@@ -904,6 +945,61 @@ export const MapView = memo(function MapView(props: Props) {
       }),
     [relief],
   )
+  const sunLayer = useRef<string | undefined>(undefined)
+  const sunCount = useRef(0)
+  // La photo d'été contient déjà ses propres ombres : on y appuie moins les nôtres.
+  const veil = useRef(1)
+  useEffect(
+    () =>
+      whenReady((m) => {
+        const c = m.getCenter()
+        const light = sun === null ? null : sunAt(sun, c.lng, c.lat)
+        // Soleil bas : l'horizon se réchauffe et le ciel s'assombrit.
+        const low = light !== null && light.altitude < 12
+        const haze = low ? '#e9cdb4' : light ? '#c3d6e8' : '#e6eff7'
+        m.setSky({
+          'sky-color': low ? '#5f8fc4' : light ? '#4f8fd6' : '#8fbce6',
+          'horizon-color': haze,
+          'fog-color': low ? '#c9c3cc' : light ? '#b4cbe2' : '#e6eff7',
+          'fog-ground-blend': light ? 0.55 : 0.8,
+          'horizon-fog-blend': 0.6,
+          'sky-horizon-blend': 0.85,
+        })
+        // Les détails du fond « Neige » s'éclairent du même côté que les ombres.
+        for (const id of ['shade', 'shade-hd']) m.setPaintProperty(id, 'hillshade-illumination-direction', light ? Math.round(light.azimuth) % 360 : 165)
+      }),
+    [sun],
+  )
+  useEffect(
+    () =>
+      whenReady((m) => {
+        const old = sunLayer.current
+        const drop = (id: string) => {
+          if (m.getLayer(id)) m.removeLayer(id)
+          if (m.getSource(id)) m.removeSource(id)
+        }
+        // Un numéro par calque : revenir vite à la même heure ne doit pas retomber sur un calque qui s'en va.
+        const id = `sun-${++sunCount.current}`
+        sunLayer.current = sun === null ? undefined : id
+        if (sun === null) return void (old && drop(old))
+        m.addSource(id, { type: 'raster', tiles: [SUN(sun)], tileSize: 256, ...SUN_ZOOMS })
+        m.addLayer({ id, type: 'raster', source: id, paint: { ...STEADY, 'raster-opacity': old ? 0 : veil.current } }, 'slopes')
+        if (!old) return
+        // Les ombres d'avant restent jusqu'à ce que les nouvelles soient prêtes : rien ne clignote.
+        m.once('idle', () => {
+          drop(old)
+          if (m.getLayer(id)) m.setPaintProperty(id, 'raster-opacity', veil.current)
+        })
+      }),
+    [sun],
+  )
+  useEffect(() => {
+    veil.current = base === 'photo' ? 0.65 : 1
+    return whenReady((m) => {
+      const id = sunLayer.current
+      if (id && m.getLayer(id)) m.setPaintProperty(id, 'raster-opacity', veil.current)
+    })
+  }, [base])
   useEffect(
     () => whenReady((m) => (m.getSource('judged') as maplibregl.GeoJSONSource).setData(judgedData(judged))),
     [judged],

@@ -12,8 +12,8 @@ const SIZE = 256
 const HALF = Math.PI * 6378137
 /** Moins fine que le LiDAR, mais sans trou, y compris du côté italien ou espagnol des crêtes. */
 const WORLD = 'ELEVATION.ELEVATIONGRIDCOVERAGE'
-/** De plus loin, le LiDAR n'apporte rien de visible. */
-const LIDAR_FROM = 13
+/** De plus loin, le LiDAR n'apporte rien de visible. Au zoom 12, le relief mondial répète déjà une maille sur deux : des marches d'escalier. */
+const LIDAR_FROM = 12
 /** Aucun terrain français n'est plus bas : en dessous, c'est une absence de donnée. */
 const LOWEST = -20
 
@@ -57,6 +57,29 @@ export function encode(z: Float32Array, size: number): Uint8ClampedArray<ArrayBu
   return out
 }
 
+/** Altitudes d'un carré : le LiDAR vu de près, ses trous bouchés par le relief mondial. */
+export function filled(z: number, box: [number, number, number, number], signal: AbortSignal, size: number): Promise<Float32Array> {
+  return gently(async () => {
+    const first = await download(z >= LIDAR_FROM ? LIDAR : WORLD, box, signal, size)
+    if (z < LIDAR_FROM || first.every((v) => v > LOWEST)) return first
+    return patch(first, await download(WORLD, box, signal, size), size)
+  })
+}
+
+const recent = new Map<string, Promise<Float32Array>>()
+/** Altitudes d'une tuile, partagées un moment : l'ombrage et la neige reconstituée demandent souvent les mêmes. */
+export function heights(z: number, x: number, y: number, size: number): Promise<Float32Array> {
+  const key = `${z}/${x}/${y}/${size}`
+  let found = recent.get(key)
+  if (!found) {
+    found = filled(z, boundsOf(z, x, y), new AbortController().signal, size)
+    recent.set(key, found)
+    found.catch(() => recent.delete(key))
+    if (recent.size > 60) recent.delete(recent.keys().next().value!)
+  }
+  return found
+}
+
 const pixels = new WeakMap<object, ImageData>()
 
 /**
@@ -65,12 +88,8 @@ const pixels = new WeakMap<object, ImageData>()
  * MapLibre demande ensuite ses pixels à `readRelief`.
  */
 export async function reliefTile(z: number, x: number, y: number, signal: AbortSignal, size = SIZE): Promise<HTMLImageElement> {
-  const box = boundsOf(z, x, y)
-  const data = await gently(async () => {
-    const first = await download(z >= LIDAR_FROM ? LIDAR : WORLD, box, signal, size)
-    if (z < LIDAR_FROM || first.every((v) => v > LOWEST)) return first
-    return patch(first, await download(WORLD, box, signal, size), size)
-  })
+  signal.throwIfAborted()
+  const data = size === SHADE_SIZE ? await heights(z, x, y, size) : await filled(z, boundsOf(z, x, y), signal, size)
   const label = new Image()
   pixels.set(label, new ImageData(encode(data, size), size + 2 * EDGE, size + 2 * EDGE))
   return label

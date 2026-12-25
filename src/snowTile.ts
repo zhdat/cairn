@@ -1,4 +1,5 @@
 import { tiles } from './ign'
+import { boundsOf, heights } from './relief'
 import { snowTiles } from './snow'
 
 /**
@@ -7,6 +8,11 @@ import { snowTiles } from './snow'
  * jamais sa couleur ni son enneigement.
  */
 export const SNOW = (day: string) => `snow://${day}/{z}/{x}/{y}`
+/**
+ * Hiver reconstitué : le satellite dit quelle part de chaque carré de 10 m est enneigée, la pente et la photo d'été disent où dans ce carré.
+ * Un carré sans neige reste sans neige. La lumière du jour de prise disparaît : les ombres viennent du soleil calculé.
+ */
+export const WINTER = (day: string) => `winter://${day}/{z}/{x}/{y}`
 export const SNOW_ZOOMS = { minzoom: 9, maxzoom: 18 }
 const SIZE = 512
 /** Dernier zoom utile du satellite ; au-delà, on l'agrandit et la photo apporte le détail. */
@@ -26,6 +32,9 @@ precision highp float;
 uniform sampler2D sat, infra, fine, wide;
 uniform vec3 part, far; // place de la tuile dans l'image satellite et dans la photo floutée : décalage, échelle
 uniform float detail;
+uniform highp sampler2D ground; // altitudes (m), une par pixel
+uniform float winter, cell; // hiver reconstitué ; mètres réels par pixel
+float high(ivec2 p) { return texelFetch(ground, clamp(p, ivec2(0), ivec2(511)), 0).r; }
 in vec2 uv; out vec4 color;
 // Agrandissement bicubique : sans lui, les pixels de 10 m se voient.
 vec4 smoothed(sampler2D t, vec2 at) {
@@ -46,11 +55,34 @@ void main() {
   vec3 c = clamp(smoothed(sat, at).rgb, 0., 1.);
   // En infrarouge moyen, la neige est sombre et les nuages restent clairs.
   float cloud = smoothstep(.2, .36, texture(infra, at).r) * smoothstep(.36, .54, light(c));
+  float local = .4;
   if (detail > 0.) {
+    local = light(smoothed(wide, far.xy + uv * far.z).rgb);
     // Là où une photo manque, le satellite reste seul.
     float known = step(.99, texture(fine, uv).a) * step(.99, smoothed(wide, far.xy + uv * far.z).a);
     float ratio = (light(texture(fine, uv).rgb) + .06) / (light(smoothed(wide, far.xy + uv * far.z).rgb) + .06);
     c *= mix(pow(clamp(ratio, .3, 1.35), detail), 1., max(cloud, 1. - known));
+  }
+  vec4 photo = texture(fine, uv);
+  if (winter > 0. && photo.a > .99) {
+    vec3 seen = clamp(smoothed(sat, at).rgb, 0., 1.);
+    float green = seen.g * seen.g * 1.15, swir = clamp(smoothed(infra, at).r, 0., 1.);
+    ivec2 p = ivec2(uv * 512.);
+    vec2 slope = vec2(high(p + ivec2(1, 0)) - high(p - ivec2(1, 0)), high(p + ivec2(0, 1)) - high(p - ivec2(0, 1))) / (2. * cell);
+    float steep = degrees(atan(length(slope)));
+    // Indice de neige habituel (vert et infrarouge moyen) : un rapport, donc valable aussi à l'ombre.
+    float part = smoothstep(.05, .6, (green - swir) / max(green + swir, .01));
+    // L'eau a le même indice que la neige, mais elle est plate et sombre.
+    part *= mix(smoothstep(.08, .16, green), smoothstep(.01, .03, green), smoothstep(3., 6., steep));
+    // Où, dans le carré : plutôt sur les replats et les parties claires, moins sur les parois et les arbres.
+    float fit = clamp(log((light(photo.rgb) + .06) / (local + .06)), -1.5, 1.);
+    fit = 1.6 * fit * detail - .09 * max(steep - 42., 0.);
+    float cover = smoothstep(-1.1, 1.1, log((part + .003) / (1.003 - part)) + fit);
+    cover *= smoothstep(.02, .12, part);
+    vec3 bare = mix(vec3(light(photo.rgb)), photo.rgb, .6) * .8;
+    // La photo garde un peu de son modelé sous la neige, sans quoi les champs seraient unis.
+    vec3 snow = vec3(.93, .95, .98) * clamp(1. + .1 * fit, .82, 1.03);
+    c = mix(bare, snow, cover);
   }
   c = mix(c, vec3(.86, .74, .80) * (.35 + .65 * light(c)), cloud * .75);
   // Sans image : des hachures, qu'on ne peut pas prendre pour de la neige.
@@ -81,12 +113,12 @@ function start(): Painter {
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW)
   gl.enableVertexAttribArray(0)
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-  ;['sat', 'infra', 'fine', 'wide'].forEach((name, unit) => {
+  ;['sat', 'infra', 'fine', 'wide', 'ground'].forEach((name, unit) => {
     gl.uniform1i(gl.getUniformLocation(program, name), unit)
     gl.activeTexture(gl.TEXTURE0 + unit)
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
     for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, wrap, gl.CLAMP_TO_EDGE)
-    for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, filter, gl.LINEAR)
+    for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, filter, name === 'ground' ? gl.NEAREST : gl.LINEAR)
   })
   return (painter = { gl, canvas, at: (name) => gl.getUniformLocation(program, name) })
 }
@@ -149,12 +181,13 @@ function around(day: string, z: number, x: number, y: number): Promise<Coarse> {
   return found
 }
 
-export async function snowTile(day: string, z: number, x: number, y: number, signal: AbortSignal): Promise<ImageBitmap> {
+export async function snowTile(day: string, z: number, x: number, y: number, signal: AbortSignal, winter = false): Promise<ImageBitmap> {
   const up = Math.max(0, z - COARSE)
   const scale = 2 ** up
-  const [{ sat, infra, wide }, fine] = await Promise.all([
+  const [{ sat, infra, wide }, fine, ground] = await Promise.all([
     around(day, z - up, Math.floor(x / scale), Math.floor(y / scale)),
-    up ? photos(z + 1, 2 * x, 2 * y, 2, signal) : [],
+    up || winter ? photos(z + 1, 2 * x, 2 * y, 2, signal) : [],
+    winter ? heights(z, x, y, SIZE) : null,
   ])
   signal.throwIfAborted()
   const { gl, canvas, at } = start()
@@ -169,10 +202,16 @@ export async function snowTile(day: string, z: number, x: number, y: number, sig
   load(0, [sat])
   load(1, [infra])
   const sharp = fine.some((p) => p) && wide.some((p) => p)
-  if (sharp) {
-    load(2, fine)
-    load(3, wide)
+  if (sharp || winter) load(2, fine)
+  if (sharp) load(3, wide)
+  if (ground) {
+    gl.activeTexture(gl.TEXTURE4)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, SIZE, SIZE, 0, gl.RED, gl.FLOAT, ground)
+    const [west, south, east, north] = boundsOf(z, x, y)
+    // Échelle de Mercator au milieu de la tuile.
+    gl.uniform1f(at('cell'), (east - west) / SIZE / Math.cosh((south + north) / 2 / 6378137))
   }
+  gl.uniform1f(at('winter'), ground && fine.some((p) => p) ? 1 : 0)
   gl.uniform3f(at('part'), (x % scale) / scale, (y % scale) / scale, 1 / scale)
   // La photo floutée déborde d'une image de chaque côté, sinon les bords des tuiles se verraient.
   const step = 2 ** (z - WIDE)

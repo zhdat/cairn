@@ -32,7 +32,7 @@
     --shadow: var(--rim), 0 0 0 0.5px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.25), 0 12px 32px rgb(0 0 0 / 0.4);
   }
 }
-.glass :is(.side, .strip, .layers, .legend, .notice, .snow-date, .show-strip) { background-color: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+.glass :is(.side, .strip, .layers, .legend, .sun-bar, .notice, .snow-date, .show-strip) { background-color: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 .glass :is(.search, .toolbar, .reopen, .map-buttons button), .glass .map .maplibregl-ctrl-group { background-color: var(--glass-thin); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 /* Une liste ouverte cache ce qu'elle recouvre : on y lit, on n'y regarde pas la carte. */
 .glass .search:has(ul) { background-color: var(--glass-thick); }
@@ -43,7 +43,7 @@
 .glass .sheet { border-radius: 30px 30px 0 0; }
 .glass .narrow .layers { border-radius: 30px 30px 0 0; }
 .glass .map .maplibregl-ctrl-group { border-radius: 22px; }
-.glass :is(.legend, .notice, .snow-date, .show-strip) { border-radius: 16px; }
+.glass :is(.legend, .sun-bar, .notice, .snow-date, .show-strip) { border-radius: 16px; }
 .glass :is(.card, .risk-line, .problem, .soon, .choices button) { border-radius: 16px; }
 .glass .menu ul { border-radius: 20px; }
 .glass .menu li button { border-radius: 14px; }

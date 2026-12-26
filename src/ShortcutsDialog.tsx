@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react'
-import { KEYS } from './shortcuts'
+import { KEYS, MAC } from './shortcuts'
 
 const OTHERS = [
+  ['Ctrl + glisser', 'Tourner la carte, et l’incliner en 3D'],
   ['Ctrl Z', 'Annuler'],
   ['Ctrl Maj Z', 'Rétablir (ou Ctrl Y)'],
   ['Suppr', 'Supprimer le point choisi'],
   ['Échap', 'Terminer le tracé, ou fermer'],
 ]
-const mac = /Mac/.test(navigator.platform)
 
 export function ShortcutsDialog({ onClose }: { onClose(): void }) {
   const box = useRef<HTMLDialogElement>(null)
@@ -20,7 +20,7 @@ export function ShortcutsDialog({ onClose }: { onClose(): void }) {
           {[...Object.values(KEYS), ...OTHERS].map(([key, label]) => (
             <li key={key}>
               <span>{label}</span>
-              <kbd>{mac ? key.replace('Ctrl', 'Cmd') : key}</kbd>
+              <kbd>{MAC ? key.replace('Ctrl', 'Cmd') : key}</kbd>
             </li>
           ))}
         </ul>

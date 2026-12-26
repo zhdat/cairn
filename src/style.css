@@ -143,8 +143,8 @@ body { position: fixed; inset: 0; }
 
 .passes { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; text-align: center; font-size: 13px; }
 .sun-bar { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 10px); z-index: 2; display: grid; gap: 2px; box-sizing: border-box; width: min(320px, calc(100% - var(--left) - 84px)); padding: 9px 13px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); font-size: 14px; }
-.sun-bar .winter { display: flex; align-items: center; gap: 8px; min-height: 32px; }
-.sun-bar .winter input { width: 18px; height: 18px; accent-color: var(--accent); }
+.sun-bar .check { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.sun-bar .check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .sun-bar [type="range"] { width: 100%; min-height: 30px; margin: 0; accent-color: var(--accent); }
 .sun-bar small { color: var(--muted); font-size: 12px; }
 .snow-date { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 46px); z-index: 2; padding: 5px 11px; border-radius: 9px; background: var(--surface); box-shadow: var(--shadow); font-size: 13px; }

@@ -17,6 +17,10 @@ export const KEYS: Record<Command, [key: string, label: string]> = {
   keys: ['?', 'Afficher cette liste'],
 }
 
+export const MAC = /Mac/.test(navigator.platform)
+/** Touche à tenir pour tourner la carte en glissant, sans bouton droit. */
+export const TURN_KEY = MAC ? 'Cmd' : 'Ctrl'
+
 /** Champs où une lettre s'écrit, ou sert à choisir. */
 const typing = (el: EventTarget | null) =>
   el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'file'].includes(el.type))

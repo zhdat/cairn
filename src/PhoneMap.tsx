@@ -6,7 +6,7 @@ import type { LonLat } from './geo'
 import type { Judged } from './hazard'
 import { QUIET_COLOR, quietData, type Zone } from './quiet'
 import { KEPT, keptTile, MAX_ZOOM } from './offline'
-import { JUDGED, judgedData } from './trackLayers'
+import { JUDGED, judgedData, previewData, PREVIEWS, type Previews } from './trackLayers'
 import type { Fix } from './usePosition'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -44,6 +44,9 @@ type Props = {
   target: { points: LonLat[] } | null
   /** Hauteur (px) masquée par le volet. */
   bottom: number
+  /** Itinéraires proposés, à comparer avant d'en choisir un. */
+  previews?: Previews
+  onPreview?(i: number): void
   onDrag(): void
 }
 
@@ -72,7 +75,7 @@ export function PhoneMap(props: Props) {
         version: 8,
         sources: {
           plan: raster(KEPT('plan'), 5), slopes: raster(KEPT('slopes'), 11),
-          quiet: geojson(), track: geojson(), spot: geojson(), judged: geojson(), ends: geojson(), accuracy: geojson(), here: geojson(),
+          quiet: geojson(), track: geojson(), spot: geojson(), judged: geojson(), previews: geojson(), ends: geojson(), accuracy: geojson(), here: geojson(),
         },
         layers: [
           { id: 'blank', type: 'background', paint: { 'background-color': '#dfe5e9' } },
@@ -91,6 +94,7 @@ export function PhoneMap(props: Props) {
           { id: 'casing', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9 } },
           { id: 'line', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1757ac', 'line-width': 5 } },
           JUDGED,
+          ...PREVIEWS,
           {
             id: 'ends', type: 'circle', source: 'ends',
             paint: { 'circle-radius': 7, 'circle-color': ['case', ['==', ['get', 'start'], true], '#1757ac', ['==', ['get', 'park'], true], '#00a3e0', ['==', ['get', 'park'], false], '#1f8a4c', '#191919'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 },
@@ -104,12 +108,18 @@ export function PhoneMap(props: Props) {
     mapRef.current = map
     map.touchZoomRotate.disableRotation()
     map.on('dragstart', () => latest.current.onDrag())
+    map.on('click', ({ point: { x, y } }) => {
+      const { previews, onPreview } = latest.current
+      if (!previews || !map.getLayer('previews-others')) return
+      const [other] = map.queryRenderedFeatures([[x - 16, y - 16], [x + 16, y + 16]], { layers: ['previews-others'] })
+      if (other) onPreview?.(other.properties.i)
+    })
     const gl = map.getCanvas().getContext('webgl2')
     map.on('render', () => gl?.flush())
     return () => map.remove()
   }, [])
 
-  const { asides, quiet, line, judged, spot, slopes, fix, following, cursor, points, target, bottom } = props
+  const { asides, quiet, line, judged, spot, slopes, fix, following, cursor, points, target, bottom, previews } = props
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
     if (map.getLayer('here')) {
@@ -127,6 +137,7 @@ export function PhoneMap(props: Props) {
   useEffect(() => whenReady((m) => (m.getSource('judged') as maplibregl.GeoJSONSource).setData(judgedData(judged))), [judged])
   useEffect(() => set('quiet', quietData(quiet)), [quiet])
   useEffect(() => set('spot', spot.length ? [path(spot)] : []), [spot])
+  useEffect(() => whenReady((m) => (m.getSource('previews') as maplibregl.GeoJSONSource).setData(previewData(previews ?? null))), [previews])
   useCursorMark(mapRef, cursor, points)
   useEffect(() => set('here', fix ? [point(fix.at)] : []), [fix])
   useEffect(() => set('accuracy', fix && fix.accuracy > 15 ? [circle(fix.at, fix.accuracy)] : []), [fix])

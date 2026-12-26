@@ -18,7 +18,7 @@ import { RELIEF, RELIEF_ZOOM, readRelief, reliefTile, SHADE, SHADE_SIZE, SHADE_Z
 import { DANGER_ZOOMS, dangerTile } from './dangerTile'
 import type { Leg } from './route'
 import { SNOW, SNOW_ZOOMS, snowTile, WINTER } from './snowTile'
-import { JUDGED, judgedData } from './trackLayers'
+import { JUDGED, judgedData, previewData, PREVIEWS, type Previews } from './trackLayers'
 import { TRACES_ZOOM, type Traces } from './useTraces'
 import { sunAt } from './sun'
 import { SUN, SUN_ZOOMS, sunTile } from './sunTile'
@@ -124,6 +124,9 @@ type Props = {
   park: LonLat | undefined
   /** Itinéraires trouvés à l'endroit touché. */
   choice: Choice | null
+  /** Itinéraires proposés, à comparer avant d'en charger un ; la carte ne sert alors qu'à ça. */
+  previews: Previews | null
+  onPreview(i: number): void
   onLook(at: LonLat, radius: number): void
   onChoose(route: Choice['routes'][number], at: LonLat): void
   onChoice(c: Choice): void
@@ -356,6 +359,7 @@ export const MapView = memo(function MapView(props: Props) {
           track: { type: 'geojson', data: trackData([], [], null), tolerance: 0, attribution: 'Itinéraires © OpenStreetMap' },
           judged: { type: 'geojson', data: NOTHING, tolerance: 0 },
           walks: { type: 'geojson', data: NOTHING, tolerance: 0 },
+          previews: { type: 'geojson', data: NOTHING },
           rings: { type: 'geojson', data: NOTHING },
           webcams: {
             type: 'geojson',
@@ -490,6 +494,7 @@ export const MapView = memo(function MapView(props: Props) {
               'circle-stroke-width': 2.5,
             },
           },
+          ...PREVIEWS,
           {
             id: 'vertices',
             type: 'circle',
@@ -612,7 +617,8 @@ export const MapView = memo(function MapView(props: Props) {
         if (Math.hypot(e.point.x - drag.from.x, e.point.y - drag.from.y) > 3) drag.moved = true
         if (drag.moved) source().setData(preview(drag))
       } else if (!('touches' in e.originalEvent) && !map.isMoving()) {
-        const { drawing } = latest.current
+        const { drawing, previews } = latest.current
+        if (previews) return void (map.getCanvas().style.cursor = hit(e.point, ['previews-others'], 6) ? 'pointer' : '')
         const v = hit(e.point, ['vertices'], 6)
         const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, [...MARKS, 'parcours'], 6) ? 'pointer' : hitLine(e.point, 6) ? 'grab' : drawing ? 'crosshair' : ''
         map.getCanvas().style.cursor = over
@@ -659,6 +665,11 @@ export const MapView = memo(function MapView(props: Props) {
       }
       if (sky(e.point, e.lngLat)) return
       const p = latest.current
+      if (p.previews) {
+        const other = hit(e.point, ['previews-others'], margin)
+        if (other) p.onPreview(other.i)
+        return
+      }
       const at = e.lngLat.toArray() as LonLat
       const v = hit(e.point, ['vertices'], margin)
       if (p.drawing) {
@@ -769,7 +780,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, shadows, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, shadows, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys, previews } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -785,6 +796,7 @@ export const MapView = memo(function MapView(props: Props) {
     () => whenReady((m) => (m.getSource('track') as maplibregl.GeoJSONSource).setData(trackData(points, legs, selected))),
     [points, legs, selected],
   )
+  useEffect(() => whenReady((m) => (m.getSource('previews') as maplibregl.GeoJSONSource).setData(previewData(previews))), [previews])
   // Trace dense (GPX importé) : les points intermédiaires n'apparaissent qu'en zoomant.
   const dense = points.length > 60
   useEffect(

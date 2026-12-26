@@ -8,7 +8,7 @@ import { MethodControls, OutingPicker, SafeDistance, totals, Vigilance, WeatherT
 import { cause, CAUSES, type Avalanche, type Cause } from './avalanches'
 import { createCursor } from './cursor'
 import { covers, LEVELS, rate, riskBetween, type Answer } from './bra'
-import { Create, Proposals, Stages, type More as Search } from './Create'
+import { Create, Details, Proposals, Stages, type More as Search } from './Create'
 import { FAR, NAMED, OUT, UNDER, UNKNOWN, WOODED } from './danger'
 import { bulletinAt, COLORS, DANGER, DANGER_ZOOMS } from './dangerTile'
 import type { Measure, Night, Proposal } from './generate'
@@ -150,7 +150,10 @@ export function App() {
   const [follow, setFollow] = useState(initial.follow)
   const [drawing, setDrawing] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [proposals, setProposals] = useState<{ found: Proposal[]; shown: number; more: Search } | null>(null)
+  /** `open` : on les compare sur la carte, la trace en cours est mise de côté. */
+  const [proposals, setProposals] = useState<{ found: Proposal[]; shown: number; more: Search; sport: Sport; open: boolean } | null>(null)
+  const picking = !creating && proposals?.open === true
+  const previews = useMemo(() => (picking ? { tracks: proposals!.found.map((p) => p.track), shown: proposals!.shown } : null), [picking, proposals])
   // Les étapes ne valent que pour la trace créée : elles disparaissent dès qu'on la modifie, et reviennent avec Annuler.
   const [made, setMade] = useState(initial.trek)
   const trek = useMemo(() => (made && made.points === idOf(points) ? made : null), [made, points])
@@ -291,6 +294,8 @@ export function App() {
       // Une fenêtre ouverte (tutoriel, QR code, raccourcis) garde ses touches.
       if (document.querySelector('dialog[open]')) return
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
+      // La trace n'est pas affichée : on la changerait sans le voir.
+      if (picking) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
@@ -301,7 +306,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [undo, redo, removeSelected])
+  }, [undo, redo, removeSelected, picking])
 
   // Dates des images satellites au centre de la carte
   const [lon, lat] = view?.center.map((v) => Math.round(v * 20) / 20) ?? []
@@ -552,6 +557,7 @@ export function App() {
       if (found.length < 2) throw new Error('Parcours vide')
       const light = simplify(found)
       commit(() => straight(light))
+      setProposals(null)
       setName(title)
       setLinked(null)
       setKept(null)
@@ -614,14 +620,27 @@ export function App() {
     )
   })
 
-  const showProposal = (found: Proposal[], shown: number, more: Search) => {
-    const p = found[shown]
+  const showProposal = (found: Proposal[], shown: number, more: Search, asked: Sport) => {
+    setProposals({ found, shown, more, sport: asked, open: true })
+    setDrawing(false)
+    setSelected(null)
+    setTarget({ points: found[shown].track })
+  }
+  const closeProposals = () => {
+    setProposals((old) => old && (taken ? { ...old, open: false } : null))
+    if (enough) setTarget({ points: flatten(points, legs) })
+  }
+  const takeProposal = (p: Proposal) => {
+    setProposals((old) => old && { ...old, open: false })
+    // Déjà chargée : on y revient sans perdre ce qui a été réglé depuis.
+    if (p === taken) return
+    // Le formulaire a pu être rouvert sur un autre sport entre-temps.
+    if (proposals && proposals.sport !== sport) (setSport(proposals.sport), setFollow(SPORTS[proposals.sport].follow))
     remember(p.routes)
     commit(() => p.plan)
     setName(p.name)
     setOuting((o) => ({ ...o, day: Math.max(0, daysTo(p.date)) }))
     setMade(p.nights.length || p.guide ? { points: idOf(p.plan.points), days: p.days, nights: p.nights, guide: p.guide } : null)
-    setProposals({ found, shown, more })
     setLinked(null)
     setKept(null)
     setTarget({ points: p.track })
@@ -688,6 +707,8 @@ export function App() {
 
   const value = (v: number | null) => (stats.ready && v !== null ? `${metres(v)} m` : '–')
   const enough = points.length > 1
+  /** Proposition d'où vient la trace, tant qu'on ne l'a pas modifiée. */
+  const taken = proposals?.found.find((p) => p.plan.points === points)
   const lost = legs.filter((l) => l.state === 'none').length
   const time = stats.ready ? duration(sport, stats.distance, stats.up, stats.down) : null
   const changeSport = (next: Sport) => {
@@ -717,26 +738,26 @@ export function App() {
   })
   // La première fois, puis à la première trace. Une trace déjà là sans tutoriel vu : quelqu'un qui connaît le site.
   useEffect(() => {
-    if (tour || drawing || creating || sending || account || layers || keys) return
+    if (tour || drawing || creating || picking || sending || account || layers || keys) return
     if (!enough) {
       if (!toured('start')) guideMe('start')
     } else if (stats.ready && !routing && toured('start') && !toured('trace')) guideMe('trace')
-  }, [tour, drawing, creating, sending, account, layers, keys, enough, stats.ready, routing, guideMe])
+  }, [tour, drawing, creating, picking, sending, account, layers, keys, enough, stats.ready, routing, guideMe])
   /** Chaque raccourci fait ce que fait son bouton, et rien quand ce bouton n'est pas là. */
   const command = useStable((c: Command) => {
     const run: Record<Command, () => void> = {
-      draw: () => !creating && (setDrawing(!drawing), setSelected(null)),
+      draw: () => !creating && !picking && (setDrawing(!drawing), setSelected(null)),
       follow: () => drawing && setFollow(!follow),
       create: () => !drawing && (setCreating(true), setOpen(true), setSnap('full')),
-      import: () => !creating && !drawing && file.current!.click(),
-      export: () => enough && settled && !routing && !creating && exportFile(),
+      import: () => !creating && !picking && !drawing && file.current!.click(),
+      export: () => enough && settled && !routing && !creating && !picking && exportFile(),
       search: () => document.querySelector<HTMLInputElement>('.search input')?.focus(),
       layers: () => setLayers(!layers),
       tilt,
       photo,
       slopes: () => (leaveScenic(), setSlopes(slopes ? 0 : 0.5), setDanger(false)),
       base: () => setBase(base === 'plan' ? 'photo' : base === 'photo' ? 'snow' : 'plan'),
-      panel: () => wide && enough && !creating && setOpen(!open),
+      panel: () => wide && enough && !creating && !picking && setOpen(!open),
       keys: () => setKeys(true),
     }
     run[c]()
@@ -757,11 +778,11 @@ export function App() {
   /** Itinéraires proposés pour ce sport, affichés ou non ; null s'il n'y en a pas. */
   const listed = sport === 'trail' ? trails : sport === 'bike' ? rides : SPORTS[sport].snow ? known : null
 
-  const tools = drawing || enough || history.past.length > 0 || history.future.length > 0
+  const tools = !picking && (drawing || enough || history.past.length > 0 || history.future.length > 0)
   const peek = SPORTS[sport].snow ? PEEK_RISK : PEEK
-  const sheet = enough || creating ? snapHeight(snap === 'full' ? 'half' : snap, peek) : drawing ? HINT : listed ? START_KNOWN : START
+  const sheet = enough || creating || picking ? snapHeight(snap === 'full' ? 'half' : snap, peek) : drawing ? HINT : listed ? START_KNOWN : START
   const left = wide && open ? width + 12 : 0
-  const bottom = wide ? (strip && enough ? STRIP + 12 : 0) : sheet + (tools ? 60 : 0)
+  const bottom = wide ? (strip && enough && !picking ? STRIP + 12 : 0) : sheet + (tools ? 60 : 0)
   const inset = useMemo(() => ({ left, bottom }), [left, bottom])
   const shownWeather = useSticky(forecast)
   const shownAvalanche = useSticky(avalanche)
@@ -903,7 +924,16 @@ export function App() {
       centre={view?.center ?? null}
       multiday
       onClose={() => (setCreating(false), setSnap('half'))}
-      onDone={(found, more) => (setCreating(false), setSnap('half'), showProposal(found, 0, more))}
+      onDone={(found, more) => (setCreating(false), setSnap('half'), showProposal(found, 0, more, sport))}
+    />
+  ) : proposals && picking ? (
+    <Proposals
+      {...proposals}
+      onShow={(i) => showProposal(proposals.found, i, proposals.more, proposals.sport)}
+      onFound={(all) => setProposals((old) => old && { ...old, found: all })}
+      onChoose={takeProposal}
+      onAgain={() => (setCreating(true), setSnap('full'))}
+      onClose={closeProposals}
     />
   ) : !enough ? (
     drawing ? (
@@ -962,14 +992,11 @@ export function App() {
         {figure('Descente', value(stats.down))}
         {figure('Durée', time === null ? '–' : `≈ ${hours(time)}`, `Estimation sans pause : ${SPORTS[sport].pace}${pace ? `, × ${pace.factor.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} d'après tes sorties` : ''}`)}
       </dl>
-      {proposals && points === proposals.found[proposals.shown].plan.points && (
-        <Proposals
-          {...proposals}
-          onShow={(i) => showProposal(proposals.found, i, proposals.more)}
-          onFound={(all) => setProposals((old) => old && { ...old, found: all })}
-          onAgain={() => (setCreating(true), setSnap('full'))}
-          onClose={() => setProposals(null)}
-        />
+      {proposals && taken && (
+        <div className="taken">
+          <Details p={taken} />
+          <button className="link" onClick={() => showProposal(proposals.found, proposals.found.indexOf(taken), proposals.more, proposals.sport)}>Voir les autres propositions</button>
+        </div>
       )}
       {riskLine}
       <QuietNote found={crossed} line={samples} onPick={(p) => setTarget({ points: p, close: true })} />
@@ -1041,7 +1068,7 @@ export function App() {
 
   // Repères de la trace : la carte ne les montre qu'à partir de ce zoom.
   const near = !view || view.zoom >= 11.5
-  const marks = (judged.length > 0 || (near && (ringed.length > 0 || walked.length > 0))) && (
+  const marks = !picking && (judged.length > 0 || (near && (ringed.length > 0 || walked.length > 0))) && (
     <>
       <JudgedKey judged={judged} method={settings.method} />
       {near && walked.length > 0 && <span className="mark"><i className="walk" />À pied probable</span>}
@@ -1073,6 +1100,7 @@ export function App() {
   )
   // Des fonctions qui ne changent jamais : la carte n'est redessinée que si ce qu'elle montre change.
   const onMap = {
+    onPreview: useStable((i: number) => proposals && showProposal(proposals.found, i, proposals.more, proposals.sport)),
     onLook: useStable(look),
     onChoose: useStable(choose),
     onChoice: setChoice,
@@ -1099,8 +1127,9 @@ export function App() {
   return (
     <div className={`app ${wide ? 'wide' : 'narrow'}`} data-tab={tab} style={css as CSSProperties}>
       <MapView
-        points={shown}
-        legs={legs}
+        previews={previews}
+        points={picking ? NOTHING : shown}
+        legs={picking ? NOTHING : legs}
         drawing={drawing}
         bare={bare || scenic}
         selected={selected}
@@ -1108,9 +1137,9 @@ export function App() {
         snowDay={snowDay}
         slopes={scenic ? 0 : slopes}
         danger={scenic ? null : dangerTiles}
-        rings={scenic ? NOTHING : ringed}
-        walks={scenic ? NOTHING : walked}
-        keys={scenic ? NOTHING : keyed}
+        rings={scenic || picking ? NOTHING : ringed}
+        walks={scenic || picking ? NOTHING : walked}
+        keys={scenic || picking ? NOTHING : keyed}
         webcams={!scenic && cams && webcams.state === 'ok' ? webcams.value : NO_CAMS}
         relief={tilted}
         sun={shadows ? sunTime : null}
@@ -1122,16 +1151,16 @@ export function App() {
         target={target}
         inset={inset}
         controls={controls}
-        judged={scenic ? NOTHING : judged}
-        spots={scenic ? NOTHING : spots}
-        spot={scenic ? -1 : spot}
+        judged={scenic || picking ? NOTHING : judged}
+        spots={scenic || picking ? NOTHING : spots}
+        spot={scenic || picking ? -1 : spot}
         known={known && !scenic}
         traces={traces}
         past={past && !scenic}
-        quiet={scenic ? NOTHING : calmed}
+        quiet={scenic || picking ? NOTHING : calmed}
         seen={scenic ? NOTHING : reported}
-        nights={(!scenic && trek?.nights) || NO_NIGHTS}
-        park={scenic ? undefined : trek?.guide?.marks.find((m) => m.kind === 'park')?.aside}
+        nights={(!scenic && !picking && trek?.nights) || NO_NIGHTS}
+        park={scenic || picking ? undefined : trek?.guide?.marks.find((m) => m.kind === 'park')?.aside}
         choice={choice}
         parcours={scenic ? NOTHING : paths.shown}
         found={scenic ? null : searched}
@@ -1512,7 +1541,7 @@ export function App() {
         </div>
       )}
 
-      {wide && enough && (strip ? (
+      {wide && enough && !picking && (strip ? (
         <section className="strip" aria-label="Profil">
           {profile}
           <button className="link" onClick={() => setStrip(false)}>
@@ -1525,7 +1554,7 @@ export function App() {
         </button>
       ))}
 
-      {!enough && !creating && (!wide || open) ? (
+      {!enough && !creating && !picking && (!wide || open) ? (
         <section className={`side short ${wide ? '' : 'sheet'}`} style={wide ? { width } : { height: sheet }}>
           {panel}
         </section>

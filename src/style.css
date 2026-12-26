@@ -371,7 +371,7 @@ tbody th { font-weight: 600; }
 .create fieldset:disabled { opacity: 0.55; }
 .create .sport { margin: 0; padding: 0; border: 0; }
 .create p { font-size: 13px; color: var(--muted); }
-.create .problem, .proposals .problem { font-size: 13px; color: var(--text); }
+.create .problem, :is(.proposals, .taken) .problem { font-size: 13px; color: var(--text); }
 .pick { display: grid; grid-template-columns: 66px minmax(0, 1fr); align-items: center; gap: 8px; }
 .pick > span, .fields label { font-size: 13px; color: var(--muted); }
 .create .switch button { flex: auto; min-height: 34px; padding: 0 6px; font-size: 13.5px; white-space: nowrap; }
@@ -395,11 +395,17 @@ tbody th { font-weight: 600; }
 .busy svg { flex: none; animation: turn 1s linear infinite; }
 @keyframes turn { to { rotate: 360deg; } }
 @media (prefers-reduced-motion: reduce) { .busy svg { animation: none; } }
-.proposals { display: grid; flex: none; gap: 6px; margin-top: 10px; font-size: 13px; }
-.proposals .row { display: flex; align-items: center; gap: 14px; }
-.proposals .link { justify-self: start; }
-.proposals .busy { min-height: 0; }
-.choices { display: grid; gap: 4px; max-height: 232px; overflow-y: auto; overscroll-behavior: contain; }
+.proposals { display: flex; flex-direction: column; flex: 1; gap: 8px; min-height: 0; padding-bottom: calc(12px + env(safe-area-inset-bottom)); font-size: 13px; }
+.proposals header { display: flex; flex: none; align-items: center; gap: 4px; margin-left: -9px; }
+.proposals h3 { flex: 1; }
+.proposals .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.proposals .scroll > .link { min-height: 40px; }
+.proposals .primary { display: flex; flex: none; align-items: center; justify-content: center; gap: 9px; height: 48px; border-radius: 24px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 600; }
+.phone .proposals { padding-top: 10px; }
+.taken { display: grid; flex: none; gap: 6px; margin-top: 10px; font-size: 13px; }
+.taken .link { justify-self: start; }
+.choices, .choices > div { display: grid; gap: 6px; }
+.choices p:not(.problem) { padding: 0 12px; }
 .choices button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; align-items: center; padding: 8px 12px; border-radius: 10px; background: var(--soft); text-align: left; }
 .choices b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .choices span { grid-column: 1 / -1; }
@@ -439,9 +445,6 @@ tbody th { font-weight: 600; }
 .stages .card button:hover { text-decoration: underline; }
 .night { padding: 3px 9px; border: 2px solid #fff; border-radius: 9px; background: #5b2a86; color: #fff; font: 600 13px/1.2 'IBM Plex Sans', sans-serif; white-space: nowrap; box-shadow: 0 1px 5px rgb(0 0 0 / 0.4); pointer-events: none; }
 .night.park { background: #1757ac; }
-.welcome .second.option { border-radius: 16px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 2px; padding: 10px 18px; text-align: left; }
-.welcome .option span { font-weight: 500; }
-.welcome .option small { font-size: 13px; font-weight: 400; color: var(--muted); }
 .welcome .create { overflow: visible; margin: 0; padding: 0; }
 
 /* Au-dessus de la mention des sources, qui doit rester lisible. */

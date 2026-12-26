@@ -5,7 +5,7 @@ import { ContactDialog } from './ContactDialog'
 import { guideOf, type Content } from './account'
 import { createCursor } from './cursor'
 import { nextOuting, startTime } from './Conditions'
-import { brief, Create, MoreButton, Origin, Sights, type More } from './Create'
+import { Create, Proposals, type More } from './Create'
 import type { Proposal } from './generate'
 import { climb, simplify, type LonLat } from './geo'
 import { parseGpx } from './gpx'
@@ -65,6 +65,31 @@ function contentOf({ name, line, guide, sport, back }: Trip): Content {
   return { name, ...(sport && { sport }), ...(back && { back }), points, track: points, distance: line.at(-1)!.d, up: known.length > 1 ? climb(known).up : null, trek: guide ? { points: idOf(points), days: [], nights: [], guide } : null }
 }
 
+const NONE: never[] = []
+/** Propositions sur la carte : on les compare avant d'en préparer une. */
+function Choose(props: { found: Proposal[]; shown: number; more: More; onShow(i: number): void; onFound(all: Proposal[]): void; onChoose(p: Proposal): void; onAgain(): void; onClose(): void }) {
+  const { found, shown, onShow } = props
+  const [cursor] = useState(createCursor)
+  const previews = useMemo(() => ({ tracks: found.map((p) => p.track), shown }), [found, shown])
+  const { track } = found[shown]
+  const target = useMemo(() => ({ points: track }), [track])
+  return (
+    <div className="app narrow phone">
+      <PhoneMap
+        previews={previews} onPreview={onShow} target={target} bottom={innerHeight * 0.5} cursor={cursor}
+        line={NONE} points={NONE} judged={NONE} spot={NONE} asides={NONE} quiet={NONE} slopes={false} fix={null} following={false}
+        onDrag={() => {}}
+      />
+      <a className="source" href="https://geoservices.ign.fr" target="_blank" rel="noreferrer" style={{ bottom: 'calc(50dvh + 6px)' }}>
+        © IGN
+      </a>
+      <section className="side sheet" style={{ height: '50dvh' }}>
+        <Proposals {...props} />
+      </section>
+    </div>
+  )
+}
+
 export function Phone() {
   const [trip, setTrip] = useState<Trip | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -77,6 +102,9 @@ export function Phone() {
   const [more, setMore] = useState<More | null>(null)
   const [sport, setSport] = useState<Sport>('run')
   const [found, setFound] = useState<Proposal[] | null>(null)
+  const [shown, setShown] = useState(0)
+  /** Sport des propositions : le formulaire a pu être rouvert sur un autre. */
+  const [asked, setAsked] = useState<Sport>(sport)
   const [outing, setOuting] = useState(nextOuting)
   const [step, setStep] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -133,6 +161,7 @@ export function Phone() {
       const t = await prepare(from, startTime(outing), signal, setStep)
       setTrip(t)
       setDraft(null)
+      setFound(null)
       // « Mettre à jour » n'est pas une nouvelle sortie.
       if (from !== trip) count('Sortie préparée')
       setStep('Vérification hors ligne…')
@@ -213,27 +242,22 @@ export function Phone() {
           centre={null}
           multiday={false}
           onClose={() => setCreating(false)}
-          onDone={(all, again) => (setCreating(false), setFound(all), setMore(() => again))}
+          onDone={(all, again) => (setCreating(false), setFound(all), setShown(0), setAsked(sport), setMore(() => again))}
         />
       </main>
     )
-  if (found)
+  if (found && more && !draft)
     return (
-      <main className="welcome short">
-        <h1>Choisis un itinéraire</h1>
-        {found.map((p, i) => (
-          <button key={i} className="second option" onClick={() => (setOuting({ day: Math.max(0, daysTo(p.date)), hour: 8 }), setDraft({ name: p.name, points: p.track, guide: p.guide, sport }), setFound(null))}>
-            <b>{p.name}</b>
-            <Origin p={p} />
-            <span>{brief(p)}</span>
-            <Sights p={p} />
-            {p.remarks.map((r) => <small key={r}>{r}</small>)}
-          </button>
-        ))}
-        {more && <MoreButton found={found} more={more} onFound={setFound} />}
-        <button className="link" onClick={() => (setFound(null), setCreating(true))}>Changer la demande</button>
-        <button className="link" onClick={() => setFound(null)}>Annuler</button>
-      </main>
+      <Choose
+        found={found}
+        shown={shown}
+        more={more}
+        onShow={setShown}
+        onFound={setFound}
+        onChoose={(p) => (setOuting({ day: Math.max(0, daysTo(p.date)), hour: 8 }), setDraft({ name: p.name, points: p.track, guide: p.guide, sport: asked }))}
+        onAgain={() => setCreating(true)}
+        onClose={() => setFound(null)}
+      />
     )
   if (trip && !draft)
     return (
@@ -294,7 +318,7 @@ export function Phone() {
               setDraft(null)
             }}
           >
-            Annuler
+            {found ? 'Voir les autres itinéraires' : 'Annuler'}
           </button>
         </>
       ) : (

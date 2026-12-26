@@ -1,4 +1,4 @@
-import { ArrowLeft, LoaderCircle, Signpost, WandSparkles } from 'lucide-react'
+import { ArrowLeft, Check, LoaderCircle, Signpost, WandSparkles } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createTrek } from './bivouac'
 import { comma, createOuting, onTrails, type Ground, type Measure, type Night, type Proposal, type Relief } from './generate'
@@ -333,44 +333,69 @@ export function Sights({ p }: { p: Proposal }) {
   return text ? <span className="sights">{text}</span> : null
 }
 
-/** Propositions trouvées : on passe de l'une à l'autre, la carte suit. */
-export function Proposals({ found, shown, more, onShow, onFound, onAgain, onClose }: {
+/** Ce qu'il faut savoir d'une proposition, en plus de sa carte. */
+export function Details({ p }: { p: Proposal }) {
+  const named = p.sights?.filter((s) => s.name) ?? []
+  const facts = [
+    p.drive !== null && `≈ ${hours(p.drive)} de voiture`,
+    p.paved !== null && `${Math.round(p.paved * 100)} % sur revêtement dur`,
+    p.trail && `${Math.round(p.trail.marked * 100)} % balisé, ${Math.round(p.trail.road * 100)} % sur route`,
+  ].filter(Boolean)
+  return (
+    <>
+      {facts.length > 0 && <p>{facts.join(' · ')}</p>}
+      {named.length > 0 && <p>À voir : {named.slice(0, 6).map((s) => s.name + (s.kind === 'summit' && s.ele !== null ? ` (${metres(s.ele)} m)` : '')).join(', ')}</p>}
+      {p.trail && p.trail.names.length > 0 && <p>Suit : {p.trail.names.join(', ')}</p>}
+      {p.remarks.map((r) => <p key={r} className="problem">{r}</p>)}
+    </>
+  )
+}
+
+/** Propositions trouvées : la carte montre celle qu'on regarde, rien n'est chargé avant « Choisir ». */
+export function Proposals({ found, shown, more, onShow, onFound, onChoose, onAgain, onClose }: {
   found: Proposal[]
   shown: number
   more: More
   onShow(i: number): void
   onFound(all: Proposal[]): void
+  onChoose(p: Proposal): void
   onAgain(): void
   onClose(): void
 }) {
-  const p = found[shown]
+  const list = useRef<HTMLDivElement>(null)
+  // Choisie en touchant la carte, elle peut être hors de vue dans la liste.
+  useEffect(() => {
+    list.current?.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [shown])
   return (
     <div className="proposals">
-      <div className="choices" role="radiogroup" aria-label="Propositions">
-        {found.map((q, i) => (
-          <button key={i} role="radio" aria-checked={i === shown} onClick={() => onShow(i)}>
-            <b>{q.name}</b>
-            <Origin p={q} />
-            <span>{brief(q)}</span>
-            <Sights p={q} />
-          </button>
-        ))}
-      </div>
-      <div className="row">
+      <header>
+        <button className="icon" onClick={onClose} aria-label="Retour" title="Retour">
+          <ArrowLeft size={20} />
+        </button>
+        <h3>Choisis un itinéraire</h3>
         <button className="link" onClick={onAgain}>Changer la demande</button>
-        <button className="link" onClick={onClose}>Garder</button>
+      </header>
+      <div className="scroll">
+        <div ref={list} className="choices" role="radiogroup" aria-label="Propositions">
+          {found.map((q, i) => (
+            <div key={i}>
+              <button role="radio" aria-checked={i === shown} onClick={() => onShow(i)}>
+                <b>{q.name}</b>
+                <Origin p={q} />
+                <span>{brief(q)}</span>
+                <Sights p={q} />
+              </button>
+              {i === shown && <Details p={q} />}
+            </div>
+          ))}
+        </div>
+        <MoreButton found={found} more={more} onFound={onFound} />
       </div>
-      <MoreButton found={found} more={more} onFound={onFound} />
-      {(p.drive !== null || p.paved !== null || p.trail) && (
-        <p>{[p.drive !== null && `≈ ${hours(p.drive)} de voiture`, p.paved !== null && `${Math.round(p.paved * 100)} % sur revêtement dur`, p.trail && `${Math.round(p.trail.marked * 100)} % balisé, ${Math.round(p.trail.road * 100)} % sur route`].filter(Boolean).join(' · ')}</p>
-      )}
-      {p.sights?.some((s) => s.name) && (
-        <p>
-          À voir : {p.sights.filter((s) => s.name).slice(0, 6).map((s) => s.name + (s.kind === 'summit' && s.ele !== null ? ` (${metres(s.ele)} m)` : '')).join(', ')}
-        </p>
-      )}
-      {p.trail && p.trail.names.length > 0 && <p>Suit : {p.trail.names.join(', ')}</p>}
-      {p.remarks.map((r) => <p key={r} className="problem">{r}</p>)}
+      <button className="primary" onClick={() => onChoose(found[shown])}>
+        <Check size={20} />
+        Choisir cet itinéraire
+      </button>
     </div>
   )
 }

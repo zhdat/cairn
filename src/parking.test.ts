@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parkOf, toCell, type Element } from '../server/chemins'
-import { clean } from '../server/transfer'
+import { clean } from './transfer'
 import type { Spot } from './areas'
 import type { LonLat } from './geo'
 import { portions, upcoming } from './guide'
@@ -41,6 +41,6 @@ describe('parkings', () => {
     expect(guide.marks.map((m) => m.kind)).toEqual(['park', 'path', 'end'])
     expect(upcoming(guide.marks, 0)!.mark.kind).toBe('path')
     expect(portions(guide.marks, [{ lon: 6, lat: 45, d: 0 }, { lon: 6.009, lat: 45, d: 700 }])[0]).toEqual({ from: 0, to: 0 })
-    expect(clean(JSON.stringify({ name: 'x', points: [at(0), at(9)], guide }))!.guide).toEqual(guide)
+    expect(clean({ name: 'x', points: [at(0), at(9)], guide })!.guide).toEqual(guide)
   })
 })

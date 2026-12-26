@@ -18,7 +18,25 @@ Le bulletin avalanche demande une clé Météo-France (portail-api.meteofrance.f
 `METEOFRANCE_API_KEY=...`. Choisir une durée longue à la génération. La clé reste côté serveur (`server/bra.ts`) :
 un simple hébergement de fichiers statiques ne suffit donc pas pour cette partie.
 
-La trace en cours est enregistrée dans le navigateur (`localStorage`), sans synchronisation entre appareils.
+La trace en cours est enregistrée dans le navigateur (`localStorage`). Avec un compte, facultatif, on garde ses traces et on les retrouve sur ses
+autres appareils.
+
+## Comptes
+
+Ni nom, ni e-mail, ni mot de passe : une passkey, et un code de secours. Les traces et leurs noms sont chiffrés sur l'appareil.
+
+- `src/vault.ts` : chiffrement (AES-GCM). Une clé au hasard par compte, emballée par la passkey (extension PRF) et par le code de secours
+- `src/account.ts`, `src/AccountDialog.tsx` : connexion, enregistrement, fenêtre « Mes traces » et page de confidentialité (à relire quand ce que garde le serveur change)
+- `server/webauthn.ts` : contrôle des passkeys ; `server/accounts.ts` : base SQLite (`data/comptes.db`), limites anti-abus et ménage
+
+**Sans passkey ni code de secours, les traces sont perdues** : personne ne peut les déchiffrer. Le chiffrement protège d'un vol de la base, pas d'un
+serveur piraté qui changerait le code de la page.
+
+Limites : 200 traces et 20 Mo par compte, 10 comptes par jour et par adresse IP, base de 5 Go. Un compte inutilisé deux ans est effacé.
+
+En production, les comptes restent fermés tant que `accounts_controller`, `accounts_contact` et `accounts_host` manquent dans `deploy/vars.yml` ; relancer
+ensuite le playbook. Changer de nom de domaine rend toutes les passkeys inutilisables : seuls les codes de secours marcheraient encore.
+`comptes.db.copie`, refaite chaque jour, est sur le même disque : prévoir une copie ailleurs, effacée régulièrement elle aussi.
 
 ## Téléphone
 
@@ -29,7 +47,8 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 
 - `src/Phone.tsx`, `src/PhoneMap.tsx` : écrans et carte du téléphone
 - `src/trip.ts` : préparation, sauvegarde et jugement d'une sortie
-- `src/SendDialog.tsx`, `src/Scanner.tsx`, `src/transfer.ts` : QR code de l'ordinateur au téléphone ; `server/transfer.ts` garde la trace un jour, en mémoire
+- `src/SendDialog.tsx`, `src/Scanner.tsx`, `src/transfer.ts` : QR code de l'ordinateur au téléphone ; `server/transfer.ts` garde la trace un jour, en mémoire, chiffrée (la clé n'est que dans le QR code)
+- `src/share.ts` : GPX vers l'application de la montre par le partage du téléphone, ou téléchargé quand le navigateur refuse (Chrome)
 - `src/where.ts` : endroit de la trace où l'on se trouve, aller ou retour
 - `src/usePosition.ts` : GPS
 - `src/offline.ts` : cartes gardées ; `src/sw.js` : application gardée (liste remplie par `vite.config.ts`)

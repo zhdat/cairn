@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, Bike, Camera, Check, ChevronLeft, ChevronRight, CircleQuestionMark, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
+  ArrowLeftRight, Bike, Camera, Check, ChevronLeft, ChevronRight, CircleQuestionMark, CircleUserRound, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
   PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, Undo2, Upload, WandSparkles, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -14,6 +14,7 @@ import { bulletinAt, COLORS, DANGER, DANGER_ZOOMS } from './dangerTile'
 import type { Measure, Night, Proposal } from './generate'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
+import { download } from './share'
 import { portions, widen, type Guide } from './guide'
 import { GuideView } from './GuideView'
 import { GlassSwitch } from './theme'
@@ -30,12 +31,14 @@ import { Menu } from './Menu'
 import { judgeAll, METHOD, savedMethod } from './method'
 import { km, metres, Profile } from './Profile'
 import {
-  add, convert, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
+  add, convert, idOf, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
 } from './route'
 import { commandOf, type Command } from './shortcuts'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { useStable } from './useStable'
 import { useTraces } from './useTraces'
+import { AccountDialog } from './AccountDialog'
+import type { Content } from './account'
 import { SendDialog } from './SendDialog'
 import { PEEK, PEEK_RISK, Sheet, snapHeight, useMedia, type Snap } from './Sheet'
 import { HINT, Start, START, START_KNOWN } from './Start'
@@ -70,7 +73,6 @@ const NO_KEYS: LonLat[] = []
 const NOTHING: never[] = []
 /** Étapes d'une randonnée créée ici. `points` : la trace qu'elles décrivent. */
 type Trek = { points: string; days: Measure[]; nights: Night[]; guide?: Guide }
-const idOf = (points: LonLat[]) => points.map((p) => p.join()).join(' ')
 const rgb = (code: number) => `rgb(${COLORS[code].slice(0, 3).join(' ')})`
 
 /** Hauteur (px) du bandeau de profil sur ordinateur. */
@@ -92,19 +94,25 @@ function centreLevel(name: string, b: Extract<Answer, { bulletin: unknown }>['bu
   return `${name} : risque ${at(b.altitude)} au-dessus de ${b.altitude} m, ${at(b.altitude - 1)} en dessous.`
 }
 
-function saved(): { name: string; plan: Plan; sport: Sport; follow: boolean; trek: Trek | null; date?: string; marked?: Marked | null } {
+type Saved = { name: string; plan: Plan; sport: Sport; follow: boolean; trek: Trek | null; date?: string; marked?: Marked | null; linked?: string | null }
+function saved(): Saved {
   try {
-    const t = JSON.parse(localStorage.getItem(STORE) ?? '')
-    if (typeof t.name === 'string' && Array.isArray(t.points)) {
-      const sport: Sport = t.sport in SPORTS ? t.sport : 'ski'
-      if (Array.isArray(t.routes)) remember(t.routes)
-      const plan = t.modes?.length === Math.max(0, t.points.length - 1) ? { points: t.points, modes: t.modes } : straight(t.points)
-      return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow, trek: Array.isArray(t.trek?.nights) && Array.isArray(t.trek.days) ? t.trek : null, date: t.date, marked: Array.isArray(t.marked?.keys) && Array.isArray(t.marked.anchor) ? t.marked : null }
-    }
+    const t = restore(JSON.parse(localStorage.getItem(STORE) ?? ''))
+    if (t) return t
   } catch {
     // Aucune trace enregistrée.
   }
   return { name: '', plan: EMPTY, sport: 'ski', follow: false, trek: null }
+}
+/** Trace enregistrée dans ce navigateur ou dans le compte ; null si elle est illisible. */
+function restore(t: any): Saved | null {
+  if (typeof t.name === 'string' && Array.isArray(t.points)) {
+    const sport: Sport = t.sport in SPORTS ? t.sport : 'ski'
+    if (Array.isArray(t.routes)) remember(t.routes)
+    const plan = t.modes?.length === Math.max(0, t.points.length - 1) ? { points: t.points, modes: t.modes } : straight(t.points)
+    return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow, trek: Array.isArray(t.trek?.nights) && Array.isArray(t.trek.days) ? t.trek : null, date: t.date, marked: Array.isArray(t.marked?.keys) && Array.isArray(t.marked.anchor) ? t.marked : null, linked: typeof t.linked === 'string' ? t.linked : null }
+  }
+  return null
 }
 
 export function App() {
@@ -125,6 +133,9 @@ export function App() {
   const trek = useMemo(() => (made && made.points === idOf(points) ? made : null), [made, points])
   /** Points clés corrigés à la main ; null = ceux que Cairn propose. */
   const [marked, setMarked] = useState<Marked | null>(initial.marked ?? null)
+  /** Trace du compte d'où vient celle-ci. */
+  const [linked, setLinked] = useState<string | null>(initial.linked ?? null)
+  const [account, setAccount] = useState(false)
   const [selected, setSelected] = useState<number | null>(null)
   const [hidePoints, setHidePoints] = useState(false)
   // Pour prolonger la trace, il faut voir ses points : ils reviennent le temps du tracé.
@@ -204,13 +215,15 @@ export function App() {
     }
   }, [danger, view])
 
+  /** Tout ce qu'il faut pour rouvrir et modifier cette trace. */
+  const kit = () => ({ name, ...plan, sport, follow, trek: made, marked, date: startTime(outing).slice(0, 10), routes: recall(plan) })
   useEffect(() => {
     try {
-      localStorage.setItem(STORE, JSON.stringify({ name, ...plan, sport, follow, trek: made, marked, date: startTime(outing).slice(0, 10), routes: recall(plan) }))
+      localStorage.setItem(STORE, JSON.stringify({ ...kit(), linked }))
     } catch {
       setNotice("La trace n'a pas pu être enregistrée dans ce navigateur. Exporte-la en GPX pour la garder.")
     }
-  }, [name, plan, legs, sport, follow, made, marked, outing])
+  }, [name, plan, legs, sport, follow, made, marked, outing, linked])
 
   const commit = useCallback((change: (p: Plan) => Plan) => {
     setHistory((h) => ({ past: [...h.past.slice(-99), h.plan], plan: change(h.plan), future: [] }))
@@ -489,6 +502,7 @@ export function App() {
       const light = simplify(found)
       commit(() => straight(light))
       setName(title)
+      setLinked(null)
       setKept(null)
       setTarget({ points: light })
       setNotice(
@@ -557,6 +571,7 @@ export function App() {
     setOuting((o) => ({ ...o, day: Math.max(0, daysTo(p.date)) }))
     setMade(p.nights.length || p.guide ? { points: idOf(p.plan.points), days: p.days, nights: p.nights, guide: p.guide } : null)
     setProposals({ found, shown, more })
+    setLinked(null)
     setKept(null)
     setTarget({ points: p.track })
     if (p.nights.length) setTab('stages')
@@ -571,6 +586,7 @@ export function App() {
       setName(gpx.name ?? f.name.replace(/\.gpx$/i, ''))
       setDrawing(false)
       setProposals(null)
+      setLinked(null)
       setKept(null)
       setTarget({ points: light })
       setNotice(
@@ -582,14 +598,27 @@ export function App() {
       setNotice(e instanceof Error ? e.message : 'Import impossible.')
     }
   }
+  const openSaved = (content: Content, id: string) => {
+    const t = restore(content)
+    if (!t) return setNotice('Cette trace enregistrée est illisible.')
+    commit(() => t.plan)
+    setName(t.name)
+    setSport(t.sport)
+    setFollow(t.follow)
+    setMade(t.trek)
+    setMarked(t.marked ?? null)
+    const day = t.date ? daysTo(t.date) : 0
+    if (day > 0) setOuting((o) => ({ ...o, day }))
+    setLinked(id)
+    setKept(null)
+    setProposals(null)
+    setCreating(false)
+    setDrawing(false)
+    setTarget({ points: content.track })
+  }
   const exportFile = () => {
     const title = name.trim() || 'Trace'
-    const url = URL.createObjectURL(new Blob([toGpx(title, samples, trek?.guide ? trek.guide.marks.map((m) => ({ name: m.text, at: m.aside ?? m.at })) : trek?.nights.map((n, i) => ({ name: `Nuit ${i + 1} : ${n.name}`, at: n.at })))], { type: 'application/gpx+xml' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${title.replace(/[\\/:*?"<>|]+/g, '-')}.gpx`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    download(title, toGpx(title, samples, trek?.guide ? trek.guide.marks.map((m) => ({ name: m.text, at: m.aside ?? m.at })) : trek?.nights.map((n, i) => ({ name: `Nuit ${i + 1} : ${n.name}`, at: n.at }))))
   }
 
   const value = (v: number | null) => (stats.ready && v !== null ? `${metres(v)} m` : '–')
@@ -619,11 +648,11 @@ export function App() {
   })
   // La première fois, puis à la première trace. Une trace déjà là sans tutoriel vu : quelqu'un qui connaît le site.
   useEffect(() => {
-    if (tour || drawing || creating || sending || layers || keys) return
+    if (tour || drawing || creating || sending || account || layers || keys) return
     if (!enough) {
       if (!toured('start')) guideMe('start')
     } else if (stats.ready && !routing && toured('start') && !toured('trace')) guideMe('trace')
-  }, [tour, drawing, creating, sending, layers, keys, enough, stats.ready, routing, guideMe])
+  }, [tour, drawing, creating, sending, account, layers, keys, enough, stats.ready, routing, guideMe])
   /** Chaque raccourci fait ce que fait son bouton, et rien quand ce bouton n'est pas là. */
   const command = useStable((c: Command) => {
     const run: Record<Command, () => void> = {
@@ -720,7 +749,7 @@ export function App() {
             { label: 'Aller-retour', icon: Repeat, run: () => commit(outAndBack) },
             { label: 'Inverser le sens', icon: ArrowLeftRight, run: () => commit(reverse) },
             { label: 'Créer un autre itinéraire', icon: WandSparkles, run: () => (setCreating(true), setSnap('full')) },
-            { label: 'Tout effacer', icon: Eraser, run: () => (commit(() => EMPTY), setKept(null), setProposals(null)) },
+            { label: 'Tout effacer', icon: Eraser, run: () => (commit(() => EMPTY), setLinked(null), setKept(null), setProposals(null)) },
           ]}
         />
       )}
@@ -954,6 +983,9 @@ export function App() {
         <button aria-expanded={layers} onClick={() => setLayers(!layers)} aria-label="Calques" title="Calques (C)">
           <Layers size={21} />
         </button>
+        <button onClick={() => setAccount(true)} aria-label="Mes traces" title="Mes traces enregistrées">
+          <CircleUserRound size={21} />
+        </button>
         <button onClick={() => guideMe()} aria-label="Aide" title="Aide : revoir le tutoriel">
           <CircleQuestionMark size={21} />
         </button>
@@ -1085,6 +1117,15 @@ export function App() {
 
       {tour && <Tour id={tour} onClose={() => setTour(null)} />}
       {keys && <ShortcutsDialog onClose={() => setKeys(false)} />}
+      {account && (
+        <AccountDialog
+          current={enough && settled && !routing ? () => ({ ...kit(), track: simplify(flatten(points, legs)), distance: stats.distance, up: stats.ready ? stats.up : null }) : null}
+          linked={linked}
+          onOpen={openSaved}
+          onSaved={setLinked}
+          onClose={() => setAccount(false)}
+        />
+      )}
       {sending && (
         <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)), guide: trek?.guide }} onClose={() => setSending(false)} />
       )}

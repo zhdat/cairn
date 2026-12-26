@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { signOf, toCell, type Element } from '../server/chemins'
-import { clean } from '../server/transfer'
+import { clean } from './transfer'
 import { densify, type LonLat } from './geo'
 import { direction, follow, guideFor, portions, sunset, upcoming, widen, type Outing } from './guide'
 import { place, type Sight } from './sights'
@@ -87,7 +87,7 @@ describe('carnet de route', () => {
     const trace = { name: 'x', points: track }
     const guide = guideFor({ ...base, nights: [{ at: C, name: 'Lac', camp: { at: at(10, 8.5), metres: 56, side: 'au nord', slope: 2, tents: 3 } }] })
     expect(guide.marks.find((m) => m.kind === 'night')).toMatchObject({ text: 'Nuit 1 : Lac. Place pour 3 tentes à environ 60 m du sentier, au nord.', aside: at(10, 8.5) })
-    expect(clean(JSON.stringify({ ...trace, guide }))!.guide).toEqual(guide)
-    expect(clean(JSON.stringify({ ...trace, guide: { marks: [{ d: 'x' }], tips: [] } }))).toEqual(trace)
+    expect(clean({ ...trace, guide })!.guide).toEqual(guide)
+    expect(clean({ ...trace, guide: { marks: [{ d: 'x' }], tips: [] } })).toEqual(trace)
   })
 })

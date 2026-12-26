@@ -22,6 +22,14 @@ ${pts.join('\n')}
 `
 }
 
+/** Plusieurs traces dans un seul fichier, sans altitudes. */
+export function toGpxAll(traces: { name: string; points: LonLat[]; places?: { name: string; at: LonLat }[] }[]): string {
+  const at = ([lon, lat]: LonLat) => `lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"`
+  const marks = traces.flatMap((t) => t.places ?? []).map((p) => `  <wpt ${at(p.at)}><name>${esc(p.name)}</name></wpt>\n`)
+  const tracks = traces.map((t) => `  <trk>\n    <name>${esc(t.name)}</name>\n    <trkseg>\n${t.points.map((p) => `      <trkpt ${at(p)}></trkpt>\n`).join('')}    </trkseg>\n  </trk>\n`)
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Cairn" xmlns="http://www.topografix.com/GPX/1/1">\n${marks.join('')}${tracks.join('')}</gpx>\n`
+}
+
 export function parseGpx(xml: string): { name: string | null; points: LonLat[]; segments: number } {
   const doc = new DOMParser().parseFromString(xml, 'application/xml')
   if (doc.getElementsByTagName('parsererror').length) throw new Error("Ce fichier n'est pas un GPX valide.")

@@ -9,6 +9,8 @@ export type Plan = { points: LonLat[]; modes: Mode[] }
 /** `none` : aucun chemin raisonnable ; `error` : calcul impossible pour l'instant. */
 export type Leg = { path: LonLat[]; state: 'ok' | 'pending' | 'none' | 'error' }
 
+/** Ce qui distingue un tracé d'un autre : des étapes ou un carnet ne valent que pour le leur. */
+export const idOf = (points: LonLat[]) => points.map((p) => p.join()).join(' ')
 export const EMPTY: Plan = { points: [], modes: [] }
 export const straight = (points: LonLat[]): Plan => ({ points, modes: points.slice(1).map(() => 'line') })
 

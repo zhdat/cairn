@@ -52,6 +52,8 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/share.ts` : GPX vers l'application de la montre par le partage du téléphone, ou téléchargé quand le navigateur refuse (Chrome)
 - `src/where.ts` : endroit de la trace où l'on se trouve, aller ou retour
 - `src/usePosition.ts` : GPS
+- `src/schedule.ts`, `src/ScheduleView.tsx` : horaire (site et téléphone), retard et heure limite de demi-tour, avec un cinquième de pauses et une heure de marge avant la nuit,
+  ou l'heure de retour choisie si elle vient plus tôt
 - `src/offline.ts` : cartes gardées ; `src/sw.js` : application gardée (liste remplie par `vite.config.ts`)
 
 ## Fichiers

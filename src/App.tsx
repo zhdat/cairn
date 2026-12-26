@@ -21,7 +21,7 @@ import { GlassSwitch } from './theme'
 import { judgedLines, passages, slopeClass } from './hazard'
 import { JudgedKey } from './JudgedKey'
 import { KeyChart } from './KeyChart'
-import { applies, locateKeys, placeOf, propose, type KeyPoint, type Marked } from './keyPoints'
+import { autoName, applies, locateKeys, placeOf, propose, type KeyPoint, type Marked } from './keyPoints'
 import { elevations, searchPlaces, type Place } from './ign'
 import { loadRoute, routesNear } from './known'
 import { BaseChoice, LayersPanel, More, Overlay } from './Layers'
@@ -39,6 +39,8 @@ import { useStable } from './useStable'
 import { useTraces } from './useTraces'
 import { AccountDialog } from './AccountDialog'
 import type { Content } from './account'
+import { isBack, overnight, schedule, sightStops } from './schedule'
+import { BackPicker, ScheduleView } from './ScheduleView'
 import { SendDialog } from './SendDialog'
 import { PEEK, PEEK_RISK, Sheet, snapHeight, useMedia, type Snap } from './Sheet'
 import { HINT, Start, START, START_KNOWN } from './Start'
@@ -83,6 +85,7 @@ const TABS = [
   ['profile', 'Trace'],
   ['hazard', 'Vigilance neige'],
   ['weather', 'Météo'],
+  ['schedule', 'Horaire'],
 ] as const
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Europe/Paris' })
@@ -94,7 +97,7 @@ function centreLevel(name: string, b: Extract<Answer, { bulletin: unknown }>['bu
   return `${name} : risque ${at(b.altitude)} au-dessus de ${b.altitude} m, ${at(b.altitude - 1)} en dessous.`
 }
 
-type Saved = { name: string; plan: Plan; sport: Sport; follow: boolean; trek: Trek | null; date?: string; marked?: Marked | null; linked?: string | null }
+type Saved = { name: string; plan: Plan; sport: Sport; follow: boolean; trek: Trek | null; date?: string; back?: string | null; marked?: Marked | null; linked?: string | null }
 function saved(): Saved {
   try {
     const t = restore(JSON.parse(localStorage.getItem(STORE) ?? ''))
@@ -110,7 +113,7 @@ function restore(t: any): Saved | null {
     const sport: Sport = t.sport in SPORTS ? t.sport : 'ski'
     if (Array.isArray(t.routes)) remember(t.routes)
     const plan = t.modes?.length === Math.max(0, t.points.length - 1) ? { points: t.points, modes: t.modes } : straight(t.points)
-    return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow, trek: Array.isArray(t.trek?.nights) && Array.isArray(t.trek.days) ? t.trek : null, date: t.date, marked: Array.isArray(t.marked?.keys) && Array.isArray(t.marked.anchor) ? t.marked : null, linked: typeof t.linked === 'string' ? t.linked : null }
+    return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow, trek: Array.isArray(t.trek?.nights) && Array.isArray(t.trek.days) ? t.trek : null, date: t.date, back: isBack(t.back) ? t.back : null, marked: Array.isArray(t.marked?.keys) && Array.isArray(t.marked.anchor) ? t.marked : null, linked: typeof t.linked === 'string' ? t.linked : null }
   }
   return null
 }
@@ -183,6 +186,8 @@ export function App() {
     const day = initial.date ? daysTo(initial.date) : 0
     return day > 0 ? { day, hour: 8 } : nextOuting()
   })
+  /** Retour au plus tard, HH:MM ; null : une heure avant la nuit. */
+  const [back, setBack] = useState(initial.back ?? null)
   const [settings, setSettings] = useState(savedMethod)
   useEffect(() => localStorage.setItem(METHOD, JSON.stringify(settings)), [settings])
   const [known, setKnown] = useState(false)
@@ -216,14 +221,14 @@ export function App() {
   }, [danger, view])
 
   /** Tout ce qu'il faut pour rouvrir et modifier cette trace. */
-  const kit = () => ({ name, ...plan, sport, follow, trek: made, marked, date: startTime(outing).slice(0, 10), routes: recall(plan) })
+  const kit = () => ({ name, ...plan, sport, follow, trek: made, marked, date: startTime(outing).slice(0, 10), back, routes: recall(plan) })
   useEffect(() => {
     try {
       localStorage.setItem(STORE, JSON.stringify({ ...kit(), linked }))
     } catch {
       setNotice("La trace n'a pas pu être enregistrée dans ce navigateur. Exporte-la en GPX pour la garder.")
     }
-  }, [name, plan, legs, sport, follow, made, marked, outing, linked])
+  }, [name, plan, legs, sport, follow, made, marked, outing, back, linked])
 
   const commit = useCallback((change: (p: Plan) => Plan) => {
     setHistory((h) => ({ past: [...h.past.slice(-99), h.plan], plan: change(h.plan), future: [] }))
@@ -336,7 +341,7 @@ export function App() {
   const risky = SPORTS[sport].snow && (sport === 'ski' || avalancheSeason(inDays(outing.day), stats.max))
   /** Trop loin pour un bulletin : celui de demain ne dit rien d'un départ dans des semaines. Un niveau choisi à la main reste possible. */
   const later = outing.day > LAST_FORECAST && settings.level === null
-  const tabs = TABS.filter(([id]) => (id !== 'stages' || trek?.nights.length) && (id !== 'guide' || trek?.guide) && (id !== 'profile' || !wide) && (id !== 'hazard' || risky))
+  const tabs = TABS.filter(([id]) => (id !== 'stages' || trek?.nights.length) && (id !== 'guide' || trek?.guide) && (id !== 'profile' || !wide) && (id !== 'hazard' || risky) && (id !== 'schedule' || !(trek?.nights.length || overnight(trek?.guide))))
   const tab = tabs.some(([id]) => id === chosen) ? chosen : tabs[0][0]
   useEffect(() => {
     if (stats.ready) setSlopes(risky && !danger ? 0.5 : 0)
@@ -348,7 +353,7 @@ export function App() {
     if (known.length < 2) return { low: null, high: null }
     return { low: known.reduce((a, b) => (b.ele < a.ele ? b : a)), high: known.reduce((a, b) => (b.ele > a.ele ? b : a)) }
   }, [samples])
-  const [forecast, retryForecast] = useWeather(ends.low, ends.high, tab !== 'profile' && tab !== 'stages' && tab !== 'guide' && outing.day <= LAST_FORECAST)
+  const [forecast, retryForecast] = useWeather(ends.low, ends.high, tab !== 'profile' && tab !== 'stages' && tab !== 'guide' && tab !== 'schedule' && outing.day <= LAST_FORECAST)
   const loading = useMemo(() => {
     if (forecast.state !== 'ok') return null
     const start = startIndex(forecast.value, outing)
@@ -402,6 +407,14 @@ export function App() {
     const list = own ? marked.keys : propose(samples, exposures.value, places)
     return { own: !!own, list, located: locateKeys(list, samples) }
   }, [marked, samples, exposures, places])
+  const timetable = useMemo(() => (tab === 'schedule' && settled && !routing ? schedule(samples, sport, start, back) : null), [tab, settled, routing, samples, sport, start, back])
+  const stops = useMemo(
+    () => [
+      ...sightStops(trek?.guide, samples),
+      ...(keyPoints && exposures.state === 'ok' ? keyPoints.located.map((k) => ({ i: k.i, name: k.name || autoName({ ...samples[k.i], ele: null }, exposures.value[k.i], places?.[k.i] ?? null) })) : []),
+    ],
+    [trek, samples, keyPoints, exposures, places],
+  )
   const rose = useMemo(() => [...new Set([...bulletins.values()].flatMap((b) => b.rose))].sort(), [bulletins])
   const dangerTiles = useMemo(() => (danger ? DANGER({ settings, start }) : null), [danger, settings, start])
   const levels = useMemo(() => {
@@ -607,6 +620,7 @@ export function App() {
     setFollow(t.follow)
     setMade(t.trek)
     setMarked(t.marked ?? null)
+    setBack(t.back ?? null)
     const day = t.date ? daysTo(t.date) : 0
     if (day > 0) setOuting((o) => ({ ...o, day }))
     setLinked(id)
@@ -922,7 +936,7 @@ export function App() {
       <div key={tab} className="analysis" id="analysis" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         {tab === 'stages' && trek && <Stages days={trek.days} nights={trek.nights} onNight={(n) => setTarget({ points: n.camp ? [n.at, n.camp.at] : [n.at], close: true })} />}
         {tab === 'guide' && trek?.guide && <GuideView guide={trek.guide} start={points[0]} picked={stepAt} onPick={showStep} />}
-        {(tab === 'hazard' || tab === 'weather') && <OutingPicker outing={outing} onChange={setOuting} />}
+        {(tab === 'hazard' || tab === 'weather' || tab === 'schedule') && <OutingPicker outing={outing} onChange={setOuting} />}
         {tab === 'profile' && profile}
         {tab === 'hazard' && !snowy && (
           <p>
@@ -957,6 +971,10 @@ export function App() {
         {tab === 'weather' && (
           <WeatherTable weather={shownWeather} outing={outing} low={ends.low} high={ends.high} onRetry={again.weather} />
         )}
+        {tab === 'schedule' && <BackPicker back={back} start={start} onChange={setBack} />}
+        {tab === 'schedule' && (timetable ? <ScheduleView plan={timetable} line={samples} stops={stops} /> : (
+          <p className="empty">{!settled || routing ? 'Calcul en cours…' : stats.ready ? 'Trop long pour une seule journée : pas d\'horaire.' : 'Altitudes indisponibles : pas d\'horaire.'}</p>
+        ))}
       </div>
     </>
   )
@@ -1127,7 +1145,7 @@ export function App() {
         />
       )}
       {sending && (
-        <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)), guide: trek?.guide }} onClose={() => setSending(false)} />
+        <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)), guide: trek?.guide, sport, back: back ?? undefined }} onClose={() => setSending(false)} />
       )}
       {layers && (
         <LayersPanel onClose={() => setLayers(false)}>

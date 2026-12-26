@@ -406,6 +406,20 @@ tbody th { font-weight: 600; }
 .choices .sights { font-size: 12.5px; }
 .choices [aria-checked='true'] { background: var(--accent); color: #fff; }
 .origin { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
+.schedule { display: grid; gap: 12px; }
+.schedule .turn { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--soft); }
+.schedule .turn b { font-size: 16px; }
+.schedule ol { display: grid; }
+.schedule li { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; align-items: baseline; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.schedule time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.schedule small, .schedule .caveat { font-size: 13px; color: var(--muted); }
+.schedule .pivot { font-weight: 600; }
+.schedule li small { font-weight: 400; }
+.timing { margin: 18px 0; }
+.timing h3 { flex: 1; }
+.clock { font-size: 15px; line-height: 1.35; }
+.clock.alert { padding: 8px 12px; border-radius: 10px; background: var(--alert-soft); }
+.clock.alert b { color: var(--alert); }
 .guide { display: grid; gap: 18px; }
 .guide section { display: grid; gap: 8px; }
 .guide ul { display: grid; gap: 7px; padding-left: 18px; list-style: disc; }

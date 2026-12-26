@@ -9,6 +9,7 @@ import { judgeAll, type Settings } from './method'
 import { canStore, keepTiles } from './offline'
 import type { Analysis } from './Panels'
 import { avalancheSeason } from './season'
+import type { Sport } from './sport'
 import { summarize } from './summary'
 import { analyse, TooLong, type Exposure } from './terrain'
 import { onFoot, rings, typical } from './typical'
@@ -32,6 +33,10 @@ export type Trip = {
   missing: number
   /** Carnet de route, si le parcours a été créé par Cairn. */
   guide?: Guide
+  /** Inconnu pour un GPX importé, tant qu'il n'a pas été choisi. */
+  sport?: Sport
+  /** Retour au plus tard, HH:MM ; sans lui, une heure avant la nuit. */
+  back?: string
 }
 
 /**
@@ -39,7 +44,7 @@ export type Trip = {
  * qui manque est signalé. Une mise à jour ratée garde l'ancien bulletin, avec sa date.
  */
 export async function prepare(
-  from: { name: string; points: LonLat[]; guide?: Guide } | Trip, start: string, signal: AbortSignal, onStep: (text: string) => void,
+  from: { name: string; points: LonLat[]; guide?: Guide; sport?: Sport; back?: string } | Trip, start: string, signal: AbortSignal, onStep: (text: string) => void,
 ): Promise<Trip> {
   const old = 'line' in from ? from : null
   const attempt = async <T>(run: () => Promise<T>, fallback: T): Promise<T> => {
@@ -83,14 +88,14 @@ export async function prepare(
   onStep('Carte…')
   const missing = await attempt(() => keepTiles(line, signal, (done, all) => onStep(`Carte : ${Math.floor((done / all) * 100)} %`)), 1)
 
-  const trip: Trip = { name: from.name, line, start, exposures, tooLong, known, each, answers, weather: forecast, missing, guide: from.guide }
+  const trip: Trip = { name: from.name, line, start, exposures, tooLong, known, each, answers, weather: forecast, missing, guide: from.guide, sport: from.sport, back: from.back }
   await save(trip)
   return trip
 }
 
 const STORE = 'cairn-trip'
 const FILE = '/sortie.json'
-async function save(trip: Trip) {
+export async function save(trip: Trip) {
   if (!canStore()) return
   await (await caches.open(STORE)).put(FILE, new Response(JSON.stringify(trip)))
   // Demande au navigateur de ne pas faire le ménage tout seul.

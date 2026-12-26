@@ -42,23 +42,33 @@ export type Trip = {
   back?: string
 }
 
-/**
- * Prépare une sortie, ou met à jour `old`. Seule la lecture de la trace peut tout arrêter : le reste est facultatif, et ce
- * qui manque est signalé. Une mise à jour ratée garde l'ancien bulletin, avec sa date.
- */
-export async function prepare(
-  from: { name: string; points: LonLat[]; guide?: Guide; sport?: Sport; back?: string } | Trip, start: string, signal: AbortSignal, onStep: (text: string) => void,
-): Promise<Trip> {
-  const old = 'line' in from ? from : null
-  const attempt = async <T>(run: () => Promise<T>, fallback: T): Promise<T> => {
-    try {
-      return await run()
-    } catch (e) {
-      signal.throwIfAborted()
-      console.error(e)
-      return fallback
-    }
+type Source = { name: string; points: LonLat[]; guide?: Guide; sport?: Sport; back?: string } | Trip
+const attempts = (signal: AbortSignal) => async <T>(run: () => Promise<T>, fallback: T): Promise<T> => {
+  try {
+    return await run()
+  } catch (e) {
+    signal.throwIfAborted()
+    console.error(e)
+    return fallback
   }
+}
+
+/** Prépare une sortie, ou met à jour une ancienne, et la garde sur le téléphone avec sa carte. */
+export async function prepare(from: Source, start: string, signal: AbortSignal, onStep: (text: string) => void): Promise<Trip> {
+  const trip = await gather(from, start, signal, onStep)
+  onStep('Carte…')
+  trip.missing = await attempts(signal)(() => keepTiles(trip.line, signal, (done, all) => onStep(`Carte : ${Math.floor((done / all) * 100)} %`)), 1)
+  await save(trip)
+  return trip
+}
+
+/**
+ * Tout ce qu'il faut pour juger une sortie, carte non comprise. Seule la lecture de la trace peut tout arrêter : le reste est
+ * facultatif, et ce qui manque est signalé. Une mise à jour ratée garde l'ancien bulletin, avec sa date.
+ */
+export async function gather(from: Source, start: string, signal: AbortSignal, onStep: (text: string) => void): Promise<Trip> {
+  const old = 'line' in from ? from : null
+  const attempt = attempts(signal)
   const bare: Sample[] = 'line' in from ? from.line : densify(simplify(from.points)).map((p) => ({ ...p, ele: null }))
 
   onStep('Altitudes…')
@@ -90,12 +100,7 @@ export async function prepare(
   const place = (p: Sample) => ({ lon: p.lon, lat: p.lat, ele: p.ele! })
   const forecast = high.ele === null ? null : await attempt<Weather | null>(() => weather(place(low), place(high)), old?.weather ?? null)
 
-  onStep('Carte…')
-  const missing = await attempt(() => keepTiles(line, signal, (done, all) => onStep(`Carte : ${Math.floor((done / all) * 100)} %`)), 1)
-
-  const trip: Trip = { name: from.name, line, start, exposures, tooLong, known, quiet, each, answers, weather: forecast, missing, guide: from.guide, sport: from.sport, back: from.back }
-  await save(trip)
-  return trip
+  return { name: from.name, line, start, exposures, tooLong, known, quiet, each, answers, weather: forecast, missing: 0, guide: from.guide, sport: from.sport, back: from.back }
 }
 
 const STORE = 'cairn-trip'

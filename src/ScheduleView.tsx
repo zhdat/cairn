@@ -23,7 +23,7 @@ export function BackPicker({ back, start, onChange }: { back: string | null; sta
 }
 
 /** Horaire prévu : l'heure limite d'abord, puis les heures de passage. */
-export function ScheduleView({ plan: p, line, stops }: { plan: Plan; line: Sample[]; stops: Stop[] }) {
+export function ScheduleView({ plan: p, line, stops, paced }: { /** Allure tirée des sorties de la personne. */ paced: boolean; plan: Plan; line: Sample[]; stops: Stop[] }) {
   const place = p.top ? 'point haut' : 'mi-parcours'
   const rows = [
     { i: 0, name: 'Départ' },
@@ -66,7 +66,7 @@ export function ScheduleView({ plan: p, line, stops }: { plan: Plan; line: Sampl
         ))}
       </ol>
       <p className="caveat">
-        Estimation à l'allure moyenne de ton sport, avec un cinquième de pauses. La neige, la météo, la chaleur ou le groupe
+        Estimation {paced ? 'à ton rythme, tiré de tes sorties' : "à l'allure moyenne de ton sport"}, avec un cinquième de pauses. La neige, la météo, la chaleur ou le groupe
         peuvent imposer de rentrer bien plus tôt.
       </p>
     </div>

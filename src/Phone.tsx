@@ -1,4 +1,4 @@
-import { Bike, CircleUserRound, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, UserCheck, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
+import { Bike, ChartNoAxesColumn, CircleUserRound, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, UserCheck, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AccountDialog } from './AccountDialog'
 import { ContactDialog } from './ContactDialog'
@@ -21,6 +21,7 @@ import { PhoneMap } from './PhoneMap'
 import { km, metres, Profile } from './Profile'
 import { active, crossings } from './quiet'
 import { QuietNote } from './QuietNote'
+import { ReviewDialog } from './ReviewDialog'
 import { Rescue } from './Rescue'
 import { Scanner } from './Scanner'
 import { Sheet, type Snap } from './Sheet'
@@ -28,7 +29,7 @@ import { clock, overnight, progress as progressOn, schedule, sightStops, type Pl
 import { BackPicker, ScheduleView } from './ScheduleView'
 import { daysTo, tooFar } from './season'
 import { toWatch } from './share'
-import { hours, SPORTS, type Sport } from './sport'
+import { adopt, hours, paceOf, SPORTS, type Sport } from './sport'
 import { Tour, toured } from './Tour'
 import { SECTORS, sector, TooLong } from './terrain'
 import { assess, forget, inSeason, load, outdated, prepare, save, type Trip } from './trip'
@@ -101,7 +102,9 @@ export function Phone() {
     setScanning(false)
     setNotice('Réception de la trace…')
     try {
-      setDraft(await receiveTrace(code))
+      const trace = await receiveTrace(code)
+      if (trace.sport && trace.pace) adopt(trace.sport, trace.pace)
+      setDraft(trace)
       setNotice(null)
     } catch (e) {
       setNotice(failure(e))
@@ -369,12 +372,13 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
 
   /** Sans sport connu (GPX importé), la saison en propose un, à corriger dans le volet. */
   const sport = trip.sport ?? (inSeason(trip) ? 'ski' : 'hike')
+  const pace = paceOf(sport)
   const nights = overnight(trip.guide)
-  const plan = useMemo(() => (nights ? null : schedule(line, sport, trip.start, trip.back)), [nights, line, sport, trip.start, trip.back])
+  const plan = useMemo(() => (nights ? null : schedule(line, sport, trip.start, trip.back)), [nights, line, sport, trip.start, trip.back, pace])
   // Sortie faite un autre jour que prévu : la nuit est celle d'aujourd'hui, et le retard n'a plus de sens.
   const today = now().slice(0, 10)
   const planned = today === trip.start.slice(0, 10)
-  const live = useMemo(() => (nights ? null : planned ? plan : schedule(line, sport, today + trip.start.slice(10), trip.back)), [nights, planned, plan, line, sport, today, trip.start, trip.back])
+  const live = useMemo(() => (nights ? null : planned ? plan : schedule(line, sport, today + trip.start.slice(10), trip.back)), [nights, planned, plan, line, sport, today, trip.start, trip.back, pace])
   const stops = useMemo(
     () => [
       ...sightStops(trip.guide, line),
@@ -389,6 +393,7 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
   const calm = on && crossed.find((c) => c.spans.some((s) => s.from <= on.i && s.to >= on.i))
   const [rescue, setRescue] = useState(false)
   const [contact, setContact] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
   const [snap, setSnap] = useState<Snap>('peek')
   // Qui s'est déjà situé sur une trace connaît l'application.
   const [tour, setTour] = useState(() => !locate && !toured('field'))
@@ -540,7 +545,7 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
                 </select>
               </div>
               <BackPicker back={trip.back ?? null} start={trip.start} onChange={(b) => onTiming({ back: b ?? undefined })} />
-              {plan ? <ScheduleView plan={plan} line={line} stops={stops} />
+              {plan ? <ScheduleView paced={!!pace} plan={plan} line={line} stops={stops} />
                 : <p>{line.some((p) => p.ele !== null) ? 'Trop long pour une seule journée : pas d\'horaire.' : 'Altitudes indisponibles : pas d\'horaire.'}</p>}
             </section>
           )}
@@ -575,6 +580,10 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
             <Watch size={18} />
             Envoyer vers ma montre
           </button>
+          <button className="watch" onClick={() => setReviewing(true)}>
+            <ChartNoAxesColumn size={18} />
+            Retour de sortie
+          </button>
           <button className="watch" onClick={onAccount}>
             <CircleUserRound size={18} />
             Mes traces
@@ -602,6 +611,7 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
         </div>
       </Sheet>
       {rescue && <Rescue line={line} onClose={() => setRescue(false)} />}
+      {reviewing && <ReviewDialog sport={sport} onPace={() => tick((n) => n + 1)} onClose={() => setReviewing(false)} />}
       {contact && <ContactDialog name={trip.name} sport={sport} line={line} start={trip.start} plan={plan} onClose={() => setContact(false)} />}
       {tour && <Tour id="field" onClose={() => setTour(false)} />}
     </div>

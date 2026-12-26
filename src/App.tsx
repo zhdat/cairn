@@ -1,6 +1,6 @@
 import {
   ArrowLeftRight, Bike, Camera, Check, ChevronLeft, ChevronRight, CircleQuestionMark, CircleUserRound, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
-  PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, Undo2, Upload, WandSparkles, type LucideIcon,
+  PencilLine, Redo2, Scale, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, Undo2, Upload, WandSparkles, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnownZones, useQuiet, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
@@ -38,6 +38,9 @@ import { ShortcutsDialog } from './ShortcutsDialog'
 import { useStable } from './useStable'
 import { useTraces } from './useTraces'
 import { AccountDialog } from './AccountDialog'
+import { CompareDialog } from './CompareDialog'
+import type { Option } from './compare'
+import { ReviewDialog } from './ReviewDialog'
 import { ContactDialog } from './ContactDialog'
 import type { Content } from './account'
 import { active, crossings } from './quiet'
@@ -45,13 +48,14 @@ import { QuietNote } from './QuietNote'
 import { isBack, overnight, schedule, sightStops } from './schedule'
 import { BackPicker, ScheduleView } from './ScheduleView'
 import { SendDialog } from './SendDialog'
+import { isLonLat } from './transfer'
 import { PEEK, PEEK_RISK, Sheet, snapHeight, useMedia, type Snap } from './Sheet'
 import { HINT, Start, START, START_KNOWN } from './Start'
 import { best, passes, type Pass } from './snow'
 import { SNOW_ZOOMS } from './snowTile'
 import { daylight, parisTime } from './sun'
 import { SunBar } from './SunBar'
-import { duration, hours, modeFor, SPORTS, type Sport } from './sport'
+import { duration, hours, modeFor, paceOf, SPORTS, type Sport } from './sport'
 import { pointRisks } from './odds'
 import { summarize } from './summary'
 import { avalancheSeason, daysTo, inDays, LAST_FORECAST } from './season'
@@ -98,6 +102,17 @@ function centreLevel(name: string, b: Extract<Answer, { bulletin: unknown }>['bu
   const at = (z: number | null) => riskBetween(b, z, z)
   if (b.altitude === null) return `${name} : risque ${at(null) ?? 'non chiffré'}${at(null) ? ` (${LEVELS[at(null)!]})` : ''}.`
   return `${name} : risque ${at(b.altitude)} au-dessus de ${b.altitude} m, ${at(b.altitude - 1)} en dessous.`
+}
+
+const PLAN_A = 'cairn.planA'
+type PlanA = { option: Option; content: Content; linked: string | null }
+function savedPlanA(): PlanA | null {
+  try {
+    const a = JSON.parse(localStorage.getItem(PLAN_A) ?? 'null')
+    return a && a.option.sport in SPORTS && a.option.track.length > 1 && a.option.track.every(isLonLat) && restore(a.content) ? a : null
+  } catch {
+    return null
+  }
 }
 
 type Saved = { name: string; plan: Plan; sport: Sport; follow: boolean; trek: Trek | null; date?: string; back?: string | null; marked?: Marked | null; linked?: string | null }
@@ -210,6 +225,16 @@ export function App() {
   const [cams, setCams] = useState(false)
   const [webcams, retryWebcams] = useWebcams(cams)
   const [calm, setCalm] = useState(false)
+  /** Itinéraire mis de côté pour le comparer au suivant. */
+  const [planA, setPlanA] = useState(savedPlanA)
+  useEffect(() => {
+    try {
+      if (planA) localStorage.setItem(PLAN_A, JSON.stringify(planA))
+      else localStorage.removeItem(PLAN_A)
+    } catch {
+      // Trop long pour ce navigateur : il reste gardé jusqu'à la fermeture de la page.
+    }
+  }, [planA])
   /** Bulletin au centre de la carte ; `undefined` tant qu'il charge, null hors des massifs suivis. */
   const [centre, setCentre] = useState<Answer | null | undefined>()
   useEffect(() => {
@@ -415,7 +440,8 @@ export function App() {
     const list = own ? marked.keys : propose(samples, exposures.value, places)
     return { own: !!own, list, located: locateKeys(list, samples) }
   }, [marked, samples, exposures, places])
-  const timetable = useMemo(() => (tab === 'schedule' && settled && !routing ? schedule(samples, sport, start, back) : null), [tab, settled, routing, samples, sport, start, back])
+  const pace = paceOf(sport)
+  const timetable = useMemo(() => (tab === 'schedule' && settled && !routing ? schedule(samples, sport, start, back) : null), [tab, settled, routing, samples, sport, start, back, pace])
   const stops = useMemo(
     () => [
       ...sightStops(trek?.guide, samples),
@@ -599,6 +625,17 @@ export function App() {
     else if (p.guide?.marks.some((m) => m.kind === 'path') && wide) setTab('guide')
   }
 
+  /** Trace affichée, avec de quoi la rouvrir et la comparer. */
+  const asPlan = (): PlanA => {
+    const track = simplify(flatten(points, legs))
+    return { option: { name, sport, track, back }, content: { ...kit(), track, distance: stats.distance, up: stats.ready ? stats.up : null }, linked }
+  }
+  const compare = () => {
+    if (planA && idOf(planA.option.track) !== idOf(simplify(flatten(points, legs)))) return setComparing(true)
+    setPlanA(asPlan())
+    setNotice(`« ${name.trim() || 'Sans nom'} » est gardé comme plan A. Trace, crée ou ouvre un autre itinéraire, puis choisis « Comparer au plan A » dans le même menu.`)
+  }
+
   const importFile = async (f: File) => {
     try {
       const gpx = parseGpx(await f.text())
@@ -619,7 +656,7 @@ export function App() {
       setNotice(e instanceof Error ? e.message : 'Import impossible.')
     }
   }
-  const openSaved = (content: Content, id: string) => {
+  const openSaved = (content: Content, id: string | null) => {
     const t = restore(content)
     if (!t) return setNotice('Cette trace enregistrée est illisible.')
     commit(() => t.plan)
@@ -658,6 +695,9 @@ export function App() {
   }
   const [keys, setKeys] = useState(false)
   const [contact, setContact] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
+  const [, repace] = useState(0)
+  const [comparing, setComparing] = useState(false)
   const [tour, setTour] = useState<TourId | null>(null)
   const guideMe = useStable((id: TourId = enough ? 'trace' : 'start') => {
     setLayers(false)
@@ -772,6 +812,7 @@ export function App() {
             { label: 'Aller-retour', icon: Repeat, run: () => commit(outAndBack) },
             { label: 'Inverser le sens', icon: ArrowLeftRight, run: () => commit(reverse) },
             { label: 'Créer un autre itinéraire', icon: WandSparkles, run: () => (setCreating(true), setSnap('full')) },
+            { label: planA ? 'Comparer au plan A' : 'Garder pour comparer', icon: Scale, run: compare, disabled: routing || !settled },
             { label: 'Tout effacer', icon: Eraser, run: () => (commit(() => EMPTY), setLinked(null), setKept(null), setProposals(null)) },
           ]}
         />
@@ -913,7 +954,7 @@ export function App() {
         {figure('Distance', enough ? `${km(stats.distance)} km` : '–')}
         {figure('Montée', value(stats.up))}
         {figure('Descente', value(stats.down))}
-        {figure('Durée', time === null ? '–' : `≈ ${hours(time)}`, `Estimation sans pause : ${SPORTS[sport].pace}`)}
+        {figure('Durée', time === null ? '–' : `≈ ${hours(time)}`, `Estimation sans pause : ${SPORTS[sport].pace}${pace ? `, × ${pace.factor.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} d'après tes sorties` : ''}`)}
       </dl>
       {proposals && points === proposals.found[proposals.shown].plan.points && (
         <Proposals
@@ -983,10 +1024,11 @@ export function App() {
           <WeatherTable weather={shownWeather} outing={outing} low={ends.low} high={ends.high} onRetry={again.weather} />
         )}
         {tab === 'schedule' && <BackPicker back={back} start={start} onChange={setBack} />}
-        {tab === 'schedule' && (timetable ? <ScheduleView plan={timetable} line={samples} stops={stops} /> : (
+        {tab === 'schedule' && (timetable ? <ScheduleView paced={!!pace} plan={timetable} line={samples} stops={stops} /> : (
           <p className="empty">{!settled || routing ? 'Calcul en cours…' : stats.ready ? 'Trop long pour une seule journée : pas d\'horaire.' : 'Altitudes indisponibles : pas d\'horaire.'}</p>
         ))}
         {tab === 'schedule' && settled && !routing && <button className="link" onClick={() => setContact(true)}>Prévenir un proche</button>}
+        {tab === 'schedule' && <button className="link" onClick={() => setReviewing(true)}>Retour de sortie : adapter à mon rythme</button>}
       </div>
     </>
   )
@@ -1157,9 +1199,25 @@ export function App() {
           onClose={() => setAccount(false)}
         />
       )}
+      {reviewing && <ReviewDialog sport={sport} onPace={() => repace((n) => n + 1)} onClose={() => setReviewing(false)} />}
+      {comparing && planA && (
+        <CompareDialog
+          a={planA.option}
+          b={{ name, sport, track: simplify(flatten(points, legs)), back }}
+          start={start}
+          settings={settings}
+          onSwap={() => {
+            const next = asPlan()
+            openSaved(planA.content, planA.linked)
+            setPlanA(next)
+          }}
+          onForget={() => setPlanA(null)}
+          onClose={() => setComparing(false)}
+        />
+      )}
       {contact && <ContactDialog name={name} sport={sport} line={samples} start={start} plan={timetable} onClose={() => setContact(false)} />}
       {sending && (
-        <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)), guide: trek?.guide, sport, back: back ?? undefined }} onClose={() => setSending(false)} />
+        <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)), guide: trek?.guide, sport, back: back ?? undefined, pace }} onClose={() => setSending(false)} />
       )}
       {layers && (
         <LayersPanel onClose={() => setLayers(false)}>

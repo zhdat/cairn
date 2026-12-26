@@ -15,6 +15,7 @@ test('refuse ce qui n\'est pas une trace', () => {
 test('ignore un sport ou une heure de retour invalides', () => {
   const trace = { name: 'a', points: [[6, 45], [6, 46]] }
   for (const sport of ['toString', 3, null]) expect(clean({ ...trace, sport })).toEqual(trace)
+  for (const pace of [{ factor: 9, hours: 5 }, { factor: 1 }, 1, null]) expect(clean({ ...trace, pace })).toEqual(trace)
   for (const back of ['25:00', '9:00', 9, null]) expect(clean({ ...trace, back })).toEqual(trace)
 })
 
@@ -27,7 +28,7 @@ test('la trace envoyée se retrouve, sans que le serveur puisse la lire', async 
     const r = init?.method === 'POST' ? server.put((seen = String(init.body))) : server.get(url.split('/').at(-1)!)
     return new Response(r.body, { status: r.status })
   })
-  const trace = { sport: 'ski', back: '13:00', name: 'Col secret', points: [[6, 45], [6.1, 45.1]] as [number, number][] }
+  const trace = { sport: 'ski', back: '13:00', pace: { factor: 1.2, hours: 5 }, name: 'Col secret', points: [[6, 45], [6.1, 45.1]] as [number, number][] }
   const url = await sendTrace(trace as Trace, new AbortController().signal)
   expect(Buffer.from(seen, 'base64url').toString('latin1')).not.toContain('Col secret')
   expect(await receiveTrace(codeIn(url)!)).toEqual(trace)

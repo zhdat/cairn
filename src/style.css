@@ -642,3 +642,13 @@ html { background: #14202b; }
 .calm-here { padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, #0f766e 14%, var(--surface)); }
 .layers .calm { font-weight: 600; color: #0f766e; }
 @media (prefers-color-scheme: dark) { .layers .calm { color: #5cc4b8; } }
+
+.versus { width: min(560px, calc(100vw - 24px)); }
+.versus table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.versus :is(th, td) { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.versus thead th { overflow-wrap: anywhere; }
+.versus thead small { display: block; font-weight: 400; color: var(--muted); }
+.versus tbody th { font-weight: 400; color: var(--muted); }
+.versus tbody td { font-variant-numeric: tabular-nums; }
+.versus .outing { margin: 0; }
+.schedule ~ .link { display: block; min-height: 36px; }

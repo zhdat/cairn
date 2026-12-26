@@ -526,8 +526,9 @@ tbody th { font-weight: 600; }
 .phone .others button { flex: auto; padding: 0 8px; font-size: 14px; }
 .welcome .second { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 50px; border: 1px solid var(--line); border-radius: 25px; background: var(--surface); font-size: 16px; font-weight: 600; }
 .phone { position: fixed; inset: 0; height: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
-/* Avec la page sous la barre d'état, iOS retire parfois la hauteur de celle-ci en bas de l'écran. */
-@media (display-mode: standalone) { .phone { bottom: auto; height: 100vh; } }
+/* Avec la page sous la barre d'état, iOS retire parfois la hauteur de celle-ci en bas de l'écran : on la rajoute. Si la barre est
+   opaque (icône ajoutée avant ce réglage), la page commence dessous et 100vh, qui compte tout l'écran, dépasserait en bas. */
+@media (display-mode: standalone) { .phone { bottom: auto; height: min(100vh, 100% + env(safe-area-inset-top)); } }
 /* L'heure et la batterie sont toujours écrites en blanc : un voile sombre les garde lisibles sur la carte. */
 body::before { content: ''; position: fixed; inset: 0 0 auto; z-index: 30; height: env(safe-area-inset-top); background: linear-gradient(rgb(10 20 30 / 0.7), rgb(10 20 30 / 0.35) 70%, transparent); pointer-events: none; }
 /* Le site complet, lui, reste sous la barre d'état. */

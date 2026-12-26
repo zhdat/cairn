@@ -38,6 +38,7 @@ import { ShortcutsDialog } from './ShortcutsDialog'
 import { useStable } from './useStable'
 import { useTraces } from './useTraces'
 import { AccountDialog } from './AccountDialog'
+import { ContactDialog } from './ContactDialog'
 import type { Content } from './account'
 import { isBack, overnight, schedule, sightStops } from './schedule'
 import { BackPicker, ScheduleView } from './ScheduleView'
@@ -649,6 +650,7 @@ export function App() {
     if (SPORTS[next].snow !== SPORTS[sport].snow) setSlopes(SPORTS[next].snow ? 0.5 : 0)
   }
   const [keys, setKeys] = useState(false)
+  const [contact, setContact] = useState(false)
   const [tour, setTour] = useState<TourId | null>(null)
   const guideMe = useStable((id: TourId = enough ? 'trace' : 'start') => {
     setLayers(false)
@@ -975,6 +977,7 @@ export function App() {
         {tab === 'schedule' && (timetable ? <ScheduleView plan={timetable} line={samples} stops={stops} /> : (
           <p className="empty">{!settled || routing ? 'Calcul en cours…' : stats.ready ? 'Trop long pour une seule journée : pas d\'horaire.' : 'Altitudes indisponibles : pas d\'horaire.'}</p>
         ))}
+        {tab === 'schedule' && settled && !routing && <button className="link" onClick={() => setContact(true)}>Prévenir un proche</button>}
       </div>
     </>
   )
@@ -1144,6 +1147,7 @@ export function App() {
           onClose={() => setAccount(false)}
         />
       )}
+      {contact && <ContactDialog name={name} sport={sport} line={samples} start={start} plan={timetable} onClose={() => setContact(false)} />}
       {sending && (
         <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)), guide: trek?.guide, sport, back: back ?? undefined }} onClose={() => setSending(false)} />
       )}

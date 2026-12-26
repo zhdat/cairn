@@ -1,6 +1,7 @@
-import { Bike, CircleUserRound, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
+import { Bike, CircleUserRound, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, UserCheck, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AccountDialog } from './AccountDialog'
+import { ContactDialog } from './ContactDialog'
 import { guideOf, type Content } from './account'
 import { createCursor } from './cursor'
 import { nextOuting, startTime } from './Conditions'
@@ -18,6 +19,7 @@ import { OutingPicker, Vigilance, type Analysis } from './Panels'
 import { JudgedKey } from './JudgedKey'
 import { PhoneMap } from './PhoneMap'
 import { km, metres, Profile } from './Profile'
+import { Rescue } from './Rescue'
 import { Scanner } from './Scanner'
 import { Sheet, type Snap } from './Sheet'
 import { clock, overnight, progress as progressOn, schedule, sightStops, type Plan } from './schedule'
@@ -65,6 +67,7 @@ export function Phone() {
   /** Trace importée, pas encore préparée. */
   const [draft, setDraft] = useState<Trace | null>(null)
   const [scanning, setScanning] = useState(false)
+  const [rescue, setRescue] = useState(false)
   const [creating, setCreating] = useState(false)
   const [account, setAccount] = useState(false)
   const [more, setMore] = useState<More | null>(null)
@@ -285,6 +288,7 @@ export function Phone() {
       ) : (
         <>
           <h1>Cairn</h1>
+          {rescue && <Rescue onClose={() => setRescue(false)} />}
           <p>Importe la trace préparée sur ton ordinateur. Sur le terrain, tu verras où tu en es et les passages à surveiller, même sans réseau.</p>
           <button className="primary" onClick={() => setScanning(true)}>
             <QrCode size={20} />
@@ -304,6 +308,7 @@ export function Phone() {
           </button>
           <p>Le QR code s'affiche sur l'ordinateur avec « Envoyer sur le téléphone », à côté du nom de la trace.</p>
           {elsewhere && <p>Ajoute d'abord Cairn à ton écran d'accueil et ouvre-le de là : une sortie préparée dans le navigateur peut ne pas s'y retrouver.</p>}
+          <button className="link" onClick={() => setRescue(true)}>Secours : appeler et donner ma position</button>
           {!canStore() && <p className="problem">Adresse sans HTTPS : ni la position ni le hors ligne ne fonctionneront ici.</p>}
           <GlassSwitch />
           <a href="/?complet">Ouvrir le site complet</a>
@@ -377,6 +382,8 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
     [trip.guide, line, analysis],
   )
 
+  const [rescue, setRescue] = useState(false)
+  const [contact, setContact] = useState(false)
   const [snap, setSnap] = useState<Snap>('peek')
   // Qui s'est déjà situé sur une trace connaît l'application.
   const [tour, setTour] = useState(() => !locate && !toured('field'))
@@ -448,6 +455,7 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
         >
           <LocateFixed size={22} />
         </button>
+        <button className="sos" onClick={() => setRescue(true)} aria-label="Secours">SOS</button>
       </div>
       {judged.length > 0 && (
         <div className="legend" aria-label="Légende de la trace">
@@ -524,6 +532,10 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
                 : <p>{line.some((p) => p.ele !== null) ? 'Trop long pour une seule journée : pas d\'horaire.' : 'Altitudes indisponibles : pas d\'horaire.'}</p>}
             </section>
           )}
+          <button className="watch" onClick={() => setContact(true)}>
+            <UserCheck size={18} />
+            Prévenir un proche
+          </button>
           {trip.guide && <GuideView guide={trip.guide} start={[line[0].lon, line[0].lat]} here={on ? line[on.i].d : undefined} picked={stage} onPick={showStage} />}
           {later && <p>Le bulletin avalanche paraît la veille : mets à jour à ce moment-là. Rien ici ne dit que le parcours est sûr.</p>}
           {season && !later && <Vigilance
@@ -577,6 +589,8 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
           <button className="link" onClick={() => (setSnap('peek'), setTour(true))}>Revoir le tutoriel</button>
         </div>
       </Sheet>
+      {rescue && <Rescue line={line} onClose={() => setRescue(false)} />}
+      {contact && <ContactDialog name={trip.name} sport={sport} line={line} start={trip.start} plan={plan} onClose={() => setContact(false)} />}
       {tour && <Tour id="field" onClose={() => setTour(false)} />}
     </div>
   )

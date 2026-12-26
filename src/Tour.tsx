@@ -37,6 +37,7 @@ const STEPS: Record<TourId, Step[]> = {
     { at: '.now', title: 'L\'essentiel d\'un coup d\'œil', text: 'Une fois ta position activée : où tu en es, ce qu\'il reste, et le prochain passage à surveiller. Tire ce volet vers le haut pour tout voir.' },
     { at: '.map-buttons [aria-label="Me situer"]', title: 'Me situer', text: 'Recentre la carte sur toi. La position n\'est lue que quand l\'écran est allumé.' },
     { at: '.map-buttons [aria-label="Carte des pentes"]', title: 'Carte des pentes', text: 'Colore les pentes raides, à partir de 30°.' },
+    { at: '.map-buttons .sos', title: 'Secours', text: 'Appelle le 112 et lis ta position aux secours, même sans internet.' },
     { at: '.now .risk-line', title: 'Risque d\'avalanche', text: 'Le résumé de l\'analyse. Avant de partir, ouvre le volet et touche « Mettre à jour » tant que tu as du réseau. C\'est une aide : elle ne dit jamais qu\'un parcours est sûr.' },
   ],
 }

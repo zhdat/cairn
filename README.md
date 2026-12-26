@@ -58,6 +58,9 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/Rescue.tsx`, `src/ContactDialog.tsx`, `src/messages.ts` : fiche de secours (112, position, SMS) et message à un proche ; rien ne passe par le serveur
 - `src/schedule.ts`, `src/ScheduleView.tsx` : horaire (site et téléphone), retard et heure limite de demi-tour, avec un cinquième de pauses et une heure de marge avant la nuit,
   ou l'heure de retour choisie si elle vient plus tôt
+- Jusqu'à trois sorties gardées (`MOST` dans `src/trip.ts`) : objectif, repli ou échappatoire du même jour, ou autres jours. « Mettre à jour » vaut pour toutes celles du même jour
+- `src/decision.ts`, `src/DecisionList.tsx` : points de décision avant les passages les plus sévères (quatre au plus), heure limite, liste à cocher sur place, repères dans le GPX. Seuils choisis ici, sans autre preuve
+- `src/days.ts`, `src/DayCompare.tsx` : les sept prochains jours côte à côte ; aucun n'est conseillé, et le risque reste « inconnu » hors du bulletin
 - `src/offline.ts` : cartes gardées ; `src/sw.js` : application gardée (liste remplie par `vite.config.ts`)
 
 ## Fichiers

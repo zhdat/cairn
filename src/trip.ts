@@ -6,7 +6,7 @@ import { judgedLines, passages } from './hazard'
 import { pointRisks } from './odds'
 import { elevations } from './ign'
 import { judgeAll, type Settings } from './method'
-import { canStore, keepTiles } from './offline'
+import { canStore, dropTiles, keepTiles } from './offline'
 import type { Analysis } from './Panels'
 import { fetchQuiet, near, type Zone } from './quiet'
 import { dangers, fetchReports, meetings, withReports, type Report } from './reports'
@@ -45,6 +45,14 @@ export type Trip = {
   back?: string
 }
 
+/** Place d'une sortie parmi celles du même jour. */
+export type Role = 'goal' | 'fallback' | 'escape'
+export const ROLES: Record<Role, string> = { goal: 'Objectif', fallback: 'Repli', escape: 'Échappatoire' }
+/** Sortie gardée sur le téléphone, à côté d'autres. */
+export type Kept = Trip & { id: string; role: Role }
+/** Chaque sortie garde sa carte, jusqu'à 150 Mo. */
+export const MOST = 3
+
 export type Told = { at: number; list: Report[] }
 /** Seuls les signalements proches de la trace sont gardés, quel que soit leur âge : la date de départ peut changer. */
 export async function hear(line: Sample[]): Promise<Told> {
@@ -67,11 +75,15 @@ const attempts = (signal: AbortSignal) => async <T>(run: () => Promise<T>, fallb
   }
 }
 
-/** Prépare une sortie, ou met à jour une ancienne, et la garde sur le téléphone avec sa carte. */
-export async function prepare(from: Source, start: string, signal: AbortSignal, onStep: (text: string) => void): Promise<Trip> {
-  const trip = await gather(from, start, signal, onStep)
+/**
+ * Prépare une sortie, ou met à jour une ancienne, et la garde sur le téléphone avec sa carte. `others` : traces des autres
+ * sorties gardées, dont la carte doit rester.
+ */
+export async function prepare(from: Source | Kept, role: Role, start: string, others: Sample[][], signal: AbortSignal, onStep: (text: string) => void): Promise<Kept> {
+  const id = 'id' in from ? from.id : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+  const trip: Kept = { ...(await gather(from, start, signal, onStep)), id, role }
   onStep('Carte…')
-  trip.missing = await attempts(signal)(() => keepTiles(trip.line, signal, (done, all) => onStep(`Carte : ${Math.floor((done / all) * 100)} %`)), 1)
+  trip.missing = await attempts(signal)(() => keepTiles(trip.line, others, signal, (done, all) => onStep(`Carte : ${Math.floor((done / all) * 100)} %`)), 1)
   await save(trip)
   return trip
 }
@@ -120,19 +132,56 @@ export async function gather(from: Source, start: string, signal: AbortSignal, o
 }
 
 const STORE = 'cairn-trip'
-const FILE = '/sortie.json'
-export async function save(trip: Trip) {
+/** Avant, une seule sortie était gardée. */
+const OLD = '/sortie.json'
+const DIR = '/sorties/'
+export async function save(trip: Kept) {
   if (!canStore()) return
-  await (await caches.open(STORE)).put(FILE, new Response(JSON.stringify(trip)))
+  await (await caches.open(STORE)).put(`${DIR}${trip.id}.json`, new Response(JSON.stringify(trip)))
   // Demande au navigateur de ne pas faire le ménage tout seul.
   void navigator.storage?.persist?.()
 }
-export async function load(): Promise<Trip | null> {
-  if (!canStore()) return null
-  const res = await (await caches.open(STORE)).match(FILE)
-  return res ? res.json() : null
+export async function loadAll(): Promise<Kept[]> {
+  if (!canStore()) return []
+  const cache = await caches.open(STORE)
+  const old = await cache.match(OLD)
+  if (old) {
+    await save({ ...((await old.json()) as Trip), id: 'ancienne', role: 'goal' })
+    await cache.delete(OLD)
+  }
+  const files = (await cache.keys()).filter((r) => new URL(r.url).pathname.startsWith(DIR))
+  const all = await Promise.all(
+    files.map(async (f): Promise<Kept | null> => {
+      try {
+        return await (await cache.match(f))!.json()
+      } catch (e) {
+        // Une sortie illisible ne doit pas cacher les autres.
+        console.error(e)
+        return null
+      }
+    }),
+  )
+  return ordered(all.filter((t) => t !== null))
 }
-export const forget = async () => void (canStore() && (await caches.delete(STORE)))
+/** Efface une sortie, et la partie de carte dont les autres n'ont pas besoin. */
+export async function forget(id: string, others: Sample[][]) {
+  if (!canStore()) return
+  await (await caches.open(STORE)).delete(`${DIR}${id}.json`)
+  await dropTiles(others)
+}
+
+const dayOf = (t: Pick<Trip, 'start'>) => t.start.slice(0, 10)
+export const sameDay = (a: Pick<Trip, 'start'>, b: Pick<Trip, 'start'>) => dayOf(a) === dayOf(b)
+const RANK = Object.keys(ROLES)
+/** Par jour, l'objectif d'abord. */
+export const ordered = <T extends Pick<Kept, 'id' | 'role' | 'start'>>(all: T[]): T[] =>
+  [...all].sort((a, b) => dayOf(a).localeCompare(dayOf(b)) || RANK.indexOf(a.role) - RANK.indexOf(b.role) || a.id.localeCompare(b.id))
+/** Sortie à montrer à l'ouverture : la dernière regardée, sauf si une autre est prévue aujourd'hui. */
+export function opening<T extends Pick<Kept, 'id' | 'role' | 'start'>>(all: T[], last: string | null, today: string): T | undefined {
+  const known = all.find((t) => t.id === last)
+  if (known && dayOf(known) === today) return known
+  return all.find((t) => dayOf(t) === today) ?? known ?? all.find((t) => dayOf(t) > today) ?? all[0]
+}
 
 /** Hors saison, ni verdict ni passage à surveiller. */
 export const inSeason = ({ line, start }: Pick<Trip, 'line' | 'start'>) =>

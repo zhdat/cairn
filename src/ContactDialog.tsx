@@ -7,14 +7,14 @@ import { fileName } from './share'
 import type { Sport } from './sport'
 
 /** Prévenir un proche : un message à relire, envoyé par ses propres applications. Cairn n'envoie et ne surveille rien. */
-export function ContactDialog({ name, sport, line, start, plan, onClose }: { name: string; sport: Sport; line: Sample[]; start: string; plan: Plan | null; onClose(): void }) {
+export function ContactDialog({ name, sport, line, start, plan, others, onClose }: { name: string; sport: Sport; line: Sample[]; start: string; plan: Plan | null; /** Autres itinéraires prêts pour le même jour. */ others?: { name: string; line: Sample[] }[]; onClose(): void }) {
   const box = useRef<HTMLDialogElement>(null)
   useEffect(() => box.current!.showModal(), [])
   const [alarm, setAlarm] = useState(() => (plan ? field(alarmFor(plan)) : ''))
   const [note, setNote] = useState('')
   const [done, setDone] = useState<string | null>(null)
   const early = alarm !== '' && readField(alarm) <= (plan?.end ?? readField(start))
-  const text = alarm && !early ? outingText({ name, sport, line, start, plan, alarm: readField(alarm), note }) : null
+  const text = alarm && !early ? outingText({ name, sport, line, start, plan, alarm: readField(alarm), note, others }) : null
   const share = async () => {
     const title = name.trim() || 'Trace'
     // Chrome refuse les GPX : le même fichier passe en texte simple.

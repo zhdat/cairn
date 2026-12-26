@@ -28,6 +28,7 @@ export type Weather = {
 export type Place = { lon: number; lat: number; ele: number }
 
 const API = 'https://api.open-meteo.com/v1/forecast?past_days=3&forecast_days=4&timezone=Europe%2FParis'
+const levelAt = (ele: number) => LEVELS.reduce((a, b) => (Math.abs(b[1] - ele) < Math.abs(a[1] - ele) ? b : a))
 const cache = new Map<string, { at: number; data: Promise<Weather> }>()
 
 export function weather(low: Place, high: Place): Promise<Weather> {
@@ -47,7 +48,7 @@ async function get(url: string) {
 }
 
 async function load(low: Place, high: Place): Promise<Weather> {
-  const [level, altitude] = LEVELS.reduce((a, b) => (Math.abs(b[1] - high.ele) < Math.abs(a[1] - high.ele) ? b : a))
+  const [level, altitude] = levelAt(high.ele)
   const list = (f: (p: Place) => string) => [low, high].map(f).join(',')
   const at = `&latitude=${list((p) => p.lat.toFixed(4))}&longitude=${list((p) => p.lon.toFixed(4))}&elevation=${list((p) => p.ele.toFixed(0))}`
   const [[a, b], iso] = await Promise.all([
@@ -77,6 +78,35 @@ async function load(low: Place, high: Place): Promise<Weather> {
       const i = iso ? iso.hourly.time.indexOf(t) : -1
       return i < 0 ? null : iso.hourly.freezing_level_height[i]
     }),
+  }
+}
+
+/** Prévision à une semaine, au point haut sauf la pluie. Autre modèle que `weather` : celui de Météo-France s'arrête plus tôt. */
+export type Outlook = {
+  /** Heures locales, en commençant 3 jours avant aujourd'hui. */
+  time: string[]
+  code: (number | null)[]
+  wind: (number | null)[]
+  gusts: (number | null)[]
+  snow: (number | null)[]
+  /** Précipitations au point bas (mm). */
+  rain: (number | null)[]
+  temperature: (number | null)[]
+  freezing: (number | null)[]
+}
+export async function outlook(low: Place, high: Place): Promise<Outlook> {
+  const level = levelAt(high.ele)[0]
+  const list = (f: (p: Place) => string) => [low, high].map(f).join(',')
+  const [a, b] = await get(
+    'https://api.open-meteo.com/v1/forecast?past_days=3&forecast_days=8&timezone=Europe%2FParis' +
+      `&latitude=${list((p) => p.lat.toFixed(4))}&longitude=${list((p) => p.lon.toFixed(4))}&elevation=${list((p) => p.ele.toFixed(0))}` +
+      `&hourly=temperature_2m,snowfall,precipitation,wind_gusts_10m,weather_code,freezing_level_height,wind_speed_${level}hPa`,
+  )
+  const [l, h] = [a.hourly, b.hourly]
+  if (!h.time?.length) throw new Error('Réponse météo incomplète')
+  return {
+    time: h.time, code: h.weather_code, wind: h[`wind_speed_${level}hPa`], gusts: h.wind_gusts_10m, snow: h.snowfall,
+    rain: l.precipitation, temperature: h.temperature_2m, freezing: h.freezing_level_height,
   }
 }
 

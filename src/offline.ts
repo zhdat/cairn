@@ -53,17 +53,23 @@ export async function download(url: string, signal: AbortSignal): Promise<Respon
   }
 }
 
-/** Télécharge les tuiles manquantes, et renvoie le nombre d'échecs. Les tuiles d'une autre sortie sont effacées. */
-export async function keepTiles(line: { lon: number; lat: number }[], signal: AbortSignal, onProgress: (done: number, all: number) => void): Promise<number> {
+type Line = { lon: number; lat: number }[]
+/** Efface les tuiles dont aucune de ces traces n'a besoin. */
+export async function dropTiles(lines: Line[]) {
+  if (!canStore()) return
+  const cache = await caches.open(STORE)
+  const wanted = new Set(lines.flatMap((l) => tilesAlong(l)).map(address))
+  for (const { url } of await cache.keys()) if (!wanted.has(url)) await cache.delete(url)
+}
+
+/** Télécharge les tuiles manquantes, et renvoie le nombre d'échecs. Seules restent celles de cette trace et des `others`. */
+export async function keepTiles(line: Line, others: Line[], signal: AbortSignal, onProgress: (done: number, all: number) => void): Promise<number> {
   const urls = tilesAlong(line).map(address)
   if (!canStore()) return urls.length
   const cache = await caches.open(STORE)
+  await dropTiles([line, ...others])
   const wanted = new Set(urls)
-  const have = new Set<string>()
-  for (const { url } of await cache.keys()) {
-    if (wanted.has(url)) have.add(url)
-    else await cache.delete(url)
-  }
+  const have = new Set((await cache.keys()).map((r) => r.url).filter((u) => wanted.has(u)))
   let done = have.size
   let failed = 0
   await Promise.all(

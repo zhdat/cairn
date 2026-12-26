@@ -29,6 +29,10 @@ type Props = {
   judged: Judged[]
   /** Passage choisi, à faire ressortir ; vide si aucun. */
   spot: LonLat[]
+  /** Traces des autres sorties du même jour. */
+  others?: LonLat[][]
+  /** Points de décision, numérotés dans l'ordre. */
+  stops?: LonLat[]
   /** Places de tente et parking. */
   asides: { at: LonLat; park: boolean }[]
   slopes: boolean
@@ -83,7 +87,7 @@ export function PhoneMap(props: Props) {
         version: 8,
         sources: {
           plan: raster(KEPT('plan'), 5), slopes: raster(KEPT('slopes'), 11),
-          quiet: geojson(), track: geojson(), spot: geojson(), judged: geojson(), previews: geojson(), ends: geojson(), reports: geojson(), accuracy: geojson(), here: geojson(),
+          quiet: geojson(), others: geojson(), track: geojson(), spot: geojson(), judged: geojson(), previews: geojson(), ends: geojson(), reports: geojson(), accuracy: geojson(), here: geojson(),
         },
         layers: [
           { id: 'blank', type: 'background', paint: { 'background-color': '#dfe5e9' } },
@@ -99,6 +103,8 @@ export function PhoneMap(props: Props) {
             layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: { 'line-color': color as string, 'line-width': width as number },
           })),
+          { id: 'others-casing', type: 'line', source: 'others', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 6 } },
+          { id: 'others', type: 'line', source: 'others', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#6b7c8d', 'line-width': 3.5 } },
           { id: 'casing', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9 } },
           { id: 'line', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1757ac', 'line-width': 5 } },
           JUDGED,
@@ -139,7 +145,7 @@ export function PhoneMap(props: Props) {
     return () => map.remove()
   }, [])
 
-  const { asides, quiet, line, judged, spot, slopes, fix, following, cursor, points, target, bottom, previews, reports, day } = props
+  const { asides, quiet, line, judged, spot, slopes, fix, following, cursor, points, target, bottom, previews, reports, day, others, stops } = props
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
     if (map.getLayer('here')) {
@@ -153,12 +159,22 @@ export function PhoneMap(props: Props) {
   }
   const set = (id: string, features: GeoJSON.Feature[]) => whenReady((m) => (m.getSource(id) as maplibregl.GeoJSONSource).setData(data(features)))
   useEffect(() => set('track', line.length ? [path(line)] : []), [line])
+  useEffect(() => set('others', (others ?? []).map((l) => path(l))), [others])
   useEffect(() => set('ends', line.length ? [point(line.at(-1)!, { start: false }), point(line[0], { start: true }), ...asides.map(({ at, park }) => point(at, { park }))] : []), [line, asides])
   useEffect(() => whenReady((m) => (m.getSource('judged') as maplibregl.GeoJSONSource).setData(judgedData(judged))), [judged])
   useEffect(() => set('quiet', quietData(quiet)), [quiet])
   useEffect(() => set('reports', reportFeatures(reports ?? [], day ?? '')), [reports, day])
   useEffect(() => set('spot', spot.length ? [path(spot)] : []), [spot])
   useEffect(() => whenReady((m) => (m.getSource('previews') as maplibregl.GeoJSONSource).setData(previewData(previews ?? null))), [previews])
+  useEffect(() => {
+    const markers = (stops ?? []).map((at, i) => {
+      const tag = document.createElement('div')
+      tag.className = 'key-mark'
+      tag.textContent = `${i + 1}`
+      return new maplibregl.Marker({ element: tag }).setLngLat(at).addTo(mapRef.current!)
+    })
+    return () => markers.forEach((m) => m.remove())
+  }, [stops])
   useCursorMark(mapRef, cursor, points)
   useEffect(() => set('here', fix ? [point(fix.at)] : []), [fix])
   useEffect(() => set('accuracy', fix && fix.accuracy > 15 ? [circle(fix.at, fix.accuracy)] : []), [fix])

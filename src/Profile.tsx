@@ -96,9 +96,9 @@ function Follow({ chart, samples, grads, cursor, rest, note, w }: Mark) {
   )
 }
 
-type Props = { samples: Sample[]; cursor: Cursor; /** Point montré quand rien n'est parcouru. */ rest?: number | null; message: string; note(i: number): string; bands: Band[]; /** Portion choisie dans le carnet. */ focus?: { from: number; to: number } | null }
+type Props = { samples: Sample[]; cursor: Cursor; /** Point montré quand rien n'est parcouru. */ rest?: number | null; message: string; note(i: number): string; bands: Band[]; /** Portion choisie dans le carnet. */ focus?: { from: number; to: number } | null; /** Points de décision, numérotés dans l'ordre. */ stops?: number[] }
 
-export function Profile({ samples, cursor, rest = null, message, note, bands, focus }: Props) {
+export function Profile({ samples, cursor, rest = null, message, note, bands, focus, stops }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const [{ w, h }, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -193,6 +193,13 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
               <rect className="focus" x={chart.x(samples[focus.from].d)} y={M.top} width={Math.max(3, chart.x(samples[focus.to].d) - chart.x(samples[focus.from].d))} height={h - M.top - M.bottom} />
             )}
             <Drawing chart={chart} samples={samples} bands={bands} w={w} h={h} />
+            {stops?.map((i, k) => samples[i] && (
+              <g key={i} className="stop" transform={`translate(${chart.x(samples[i].d)}, 0)`}>
+                <line y1={M.top} y2={h - M.bottom} />
+                <circle cy={M.top} r={8} />
+                <text y={M.top + 4} textAnchor="middle">{k + 1}</text>
+              </g>
+            ))}
           </svg>
         ) : (
           <p className="empty">{message}</p>

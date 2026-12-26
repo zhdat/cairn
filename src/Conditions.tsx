@@ -1,3 +1,4 @@
+import { fetchReports, type Report } from './reports'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchAvalanches, type Store } from './avalanches'
 import { knownAt } from './clpa'
@@ -71,6 +72,9 @@ export function useAvalanche(line: { lon: number; lat: number }[], active: boole
 }
 
 export const useSeen = (active: boolean) => useAsync<Store>('avalanches', active, fetchAvalanches)
+
+/** Signalements des utilisateurs, relus toutes les dix minutes et quand `round` change. */
+export const useReports = (round: number) => useAsync<Report[]>(`${round}-${Math.floor(Date.now() / 600_000)}`, true, fetchReports)
 
 export const useWebcams = (active: boolean) => useAsync<Webcam[]>('webcams', active, fetchWebcams)
 export const useQuiet = (active: boolean) => useAsync<Zone[]>('quiet', active, fetchQuiet)

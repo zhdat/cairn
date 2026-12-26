@@ -243,7 +243,11 @@ function Privacy({ controller, contact, host }: Legal) {
       <ul>
         <li>un identifiant tiré au hasard, la partie publique de tes passkeys et la date de dernière utilisation ;</li>
         <li>tes traces et leurs noms, chiffrés sur ton appareil, avec leur taille et leur date d'enregistrement ;</li>
-        <li>ta clé de chiffrement, elle-même chiffrée par ta passkey et par ton code de secours, que le serveur ne connaît pas.</li>
+        <li>ta clé de chiffrement, elle-même chiffrée par ta passkey et par ton code de secours, que le serveur ne connaît pas ;</li>
+        <li>
+          tes signalements, qui ne sont pas chiffrés : l'endroit, la date, le type et le texte sont visibles par tous. Ton compte n'est montré à personne, mais
+          le serveur garde le lien, comme pour tes avis sur ceux des autres, afin que tu puisses les supprimer et pour limiter les abus.
+        </li>
       </ul>
       <p>Ces données de compte servent seulement à te rendre le service que tu demandes. Elles ne sont ni vendues, ni communiquées à d'autres que les hébergeurs cités ici, ni utilisées pour des statistiques.</p>
       <h3>Combien de temps</h3>
@@ -253,6 +257,7 @@ function Privacy({ controller, contact, host }: Legal) {
           Des copies de secours, faites chaque nuit, évitent de tout perdre en cas de panne. Elles sont entièrement chiffrées avant d'être déposées sur
           Google Drive, peut-être hors d'Europe : Google ne peut pas les lire. Ce que tu supprimes en disparaît en deux mois environ.
         </li>
+        <li>Tes signalements : 60 jours après la dernière observation, ou jusqu'à ce que tu les supprimes, un par un ou avec ton compte. Un signalement écrit sans réseau attend sur ton appareil.</li>
         <li>Ta connexion : 90 jours sans visite, grâce à un cookie indispensable. Il n'y a aucun cookie de suivi.</li>
         <li>Ton adresse IP : un jour au plus, en mémoire, pour limiter les abus.</li>
         <li>Une trace envoyée par QR code : un jour, chiffrée.</li>
@@ -279,7 +284,7 @@ function Privacy({ controller, contact, host }: Legal) {
       </p>
       <h3>Tes droits</h3>
       <p>
-        Tu peux consulter, exporter et supprimer tes données toi-même, dans « Mon compte ». Pour toute autre demande, écris au contact ci-dessus. Tu
+        Tu peux consulter, exporter et supprimer tes données toi-même, dans « Mon compte », et tes signalements en les touchant sur la carte. Pour faire retirer celui d'un autre, écris au contact ci-dessus. Pour toute autre demande, écris au contact ci-dessus. Tu
         peux aussi saisir la CNIL (cnil.fr). Le site n'ayant ni ton nom ni ton adresse, il ne peut pas retrouver ton compte à ta place.
       </p>
     </div>

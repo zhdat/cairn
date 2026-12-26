@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "start": "node server/main.ts",
     "sentiers": "node server/sentiers.ts",
+    "signalements": "node server/signalements.ts",
     "test": "vitest run",
     "lint": "oxlint --deny-warnings"
   },

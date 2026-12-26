@@ -204,3 +204,57 @@ test('sans responsable déclaré, pas de comptes', async () => {
   expect(legalFrom({ ACCOUNTS_CONTACT: 'a@b.fr' })).toBeNull()
   expect((await accounts(':memory:', { legal: null }).handle({} as IncomingMessage, 'legal')).status).toBe(503)
 })
+
+const report = (more = {}) => ({ kind: 'wet', lat: 45.1234567, lon: 6.1, day: '2001-09-09', text: 'Neige très humide', ...more })
+test('un signalement est public, sans rien dire de son auteur', async () => {
+  const s = site()
+  const { cookie } = await join(s)
+  expect((await s.ask('PUT', `reports/${tid()}`, report())).status).toBe(401)
+  expect((await s.ask('PUT', `reports/${tid()}`, report(), cookie)).status).toBe(200)
+  // Renvoyé après une coupure : pas de doublon.
+  expect((await s.ask('PUT', `reports/${tid()}`, report(), cookie)).status).toBe(200)
+  const seen = (await s.ask('GET', 'reports')).json
+  expect(seen).toEqual([{ id: tid(), kind: 'wet', lat: 45.12346, lon: 6.1, day: '2001-09-09', seen: '2001-09-09', text: 'Neige très humide', yes: 0, gone: 0, mine: false, voted: null }])
+  expect((await s.ask('GET', 'reports', undefined, cookie)).json[0].mine).toBe(true)
+})
+test('refuse un signalement illisible, futur, trop vieux, hors de France ou avec un lien', async () => {
+  const s = site()
+  const { cookie } = await join(s)
+  for (const bad of [{ kind: 'x' }, { day: '2001-09-10' }, { day: '2001-08-30' }, { day: 'hier' }, { lat: 12 }, { lon: '6' }, { text: 'www.pub.fr' }, { text: 'x'.repeat(301) }, { kind: 'other', text: ' ' }])
+    expect((await s.ask('PUT', `reports/${tid()}`, report(bad), cookie)).status).toBe(400)
+  expect((await s.ask('GET', 'reports')).json).toEqual([])
+})
+test('les autres confirment ou démentent, une fois chacun ; seul l\'auteur supprime', async () => {
+  const s = site()
+  const [a, b] = [await join(s), await join(s)]
+  await s.ask('PUT', `reports/${tid()}`, report(), a.cookie)
+  expect((await s.ask('PUT', `reports/${tid()}/vote`, { gone: true }, a.cookie)).status).toBe(403)
+  s.wait(DAY)
+  await s.ask('PUT', `reports/${tid()}/vote`, { gone: true }, b.cookie)
+  expect((await s.ask('GET', 'reports', undefined, b.cookie)).json[0]).toMatchObject({ yes: 0, gone: 1, voted: 'gone', seen: '2001-09-09' })
+  await s.ask('PUT', `reports/${tid()}/vote`, { gone: false }, b.cookie)
+  expect((await s.ask('GET', 'reports', undefined, b.cookie)).json[0]).toMatchObject({ yes: 1, gone: 0, voted: 'yes', seen: '2001-09-10' })
+  expect((await s.ask('DELETE', `reports/${tid()}`, undefined, b.cookie)).status).toBe(404)
+  expect((await s.ask('DELETE', `reports/${tid()}`, undefined, a.cookie)).status).toBe(200)
+  expect((await s.ask('GET', 'reports')).json).toEqual([])
+})
+test('trois comptes masquent un texte abusif, pas le danger', async () => {
+  const s = site()
+  const { cookie } = await join(s)
+  await s.ask('PUT', `reports/${tid()}`, report(), cookie)
+  for (let i = 0; i < 3; i++) await s.ask('PUT', `reports/${tid()}/flag`, {}, (await join(s)).cookie)
+  expect((await s.ask('GET', 'reports')).json).toMatchObject([{ kind: 'wet', text: '' }])
+})
+test('un signalement disparaît avec son compte, ou après 60 jours', async () => {
+  const s = site()
+  const [a, b] = [await join(s), await join(s)]
+  await s.ask('PUT', `reports/${tid('a')}`, report(), a.cookie)
+  await s.ask('PUT', `reports/${tid('b')}`, report(), b.cookie)
+  await s.ask('DELETE', '', undefined, a.cookie)
+  expect((await s.ask('GET', 'reports')).json).toHaveLength(1)
+  s.wait(61 * DAY)
+  expect((await s.ask('GET', 'reports')).json).toEqual([])
+  s.server.clean()
+  s.wait(-61 * DAY)
+  expect((await s.ask('GET', 'reports')).json).toEqual([])
+})

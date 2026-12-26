@@ -1,9 +1,9 @@
 import {
   ArrowLeftRight, Bike, Camera, Check, ChevronLeft, ChevronRight, CircleQuestionMark, CircleUserRound, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
-  PencilLine, Redo2, Scale, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, Undo2, Upload, WandSparkles, type LucideIcon,
+  PencilLine, Redo2, Scale, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, TriangleAlert, Undo2, Upload, WandSparkles, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnownZones, useQuiet, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
+import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnownZones, useQuiet, useReports, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
 import { MethodControls, OutingPicker, SafeDistance, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
 import { cause, CAUSES, type Avalanche, type Cause } from './avalanches'
 import { createCursor } from './cursor'
@@ -41,6 +41,9 @@ import { useTraces } from './useTraces'
 import { AccountDialog } from './AccountDialog'
 import { CompareDialog } from './CompareDialog'
 import type { Option } from './compare'
+import { ReportDialog } from './ReportDialog'
+import { ReportNote } from './ReportNote'
+import { dangers, flush, meetings, withReports, type Report } from './reports'
 import { ReviewDialog } from './ReviewDialog'
 import { ContactDialog } from './ContactDialog'
 import type { Content } from './account'
@@ -82,6 +85,7 @@ const NO_CAMS: Webcam[] = []
 const NO_NIGHTS: Night[] = []
 const NO_KEYS: LonLat[] = []
 const NOTHING: never[] = []
+const NO_REPORTS: Report[] = []
 /** Étapes d'une randonnée créée ici. `points` : la trace qu'elles décrivent. */
 type Trek = { points: string; days: Measure[]; nights: Night[]; guide?: Guide }
 const rgb = (code: number) => `rgb(${COLORS[code].slice(0, 3).join(' ')})`
@@ -226,6 +230,26 @@ export function App() {
   const [seen, setSeen] = useState(false)
   const [reports, retryReports] = useSeen(seen)
   const reported = useMemo(() => (seen && reports.state === 'ok' ? reports.value.avalanches : NONE), [seen, reports])
+  /** Signalements des utilisateurs : toujours chargés, car ils comptent dans l'analyse même calque masqué. */
+  const [told, setTold] = useState(true)
+  const [hearing, setHearing] = useState(0)
+  const [heard, retryHeard] = useReports(hearing)
+  const lastHeard = useSticky(heard)
+  const allReports = lastHeard.state === 'ok' ? lastHeard.value : NO_REPORTS
+  /** `placing` : on choisit l'endroit sur la carte. `reporting` : endroit choisi, ou signalement ouvert. */
+  const [placing, setPlacing] = useState(false)
+  const [reporting, setReporting] = useState<{ at: LonLat } | { id: string } | null>(null)
+  const openReport = reporting && 'id' in reporting ? allReports.find((r) => r.id === reporting.id) : undefined
+  useEffect(() => {
+    // Écrits sans réseau : ils partent dès qu'il revient.
+    const send = () => void flush().then(({ sent, refused }) => {
+      if (sent) setHearing((n) => n + 1)
+      if (refused) setNotice(`Un signalement en attente a été refusé : ${refused}`)
+    })
+    send()
+    addEventListener('online', send)
+    return () => removeEventListener('online', send)
+  }, [])
   const [choice, setChoice] = useState<Choice | null>(null)
   const [danger, setDanger] = useState(false)
   const [dangerState, setDangerState] = useState<PastState>('loading')
@@ -302,7 +326,7 @@ export function App() {
         else undo()
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') (e.preventDefault(), redo())
       else if (e.key === 'Delete' || e.key === 'Backspace') removeSelected()
-      else if (e.key === 'Escape') (setSelected(null), setDrawing(false), setPicked(null), setStep(null))
+      else if (e.key === 'Escape') (setPlacing(false), setSelected(null), setDrawing(false), setPicked(null), setStep(null))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -416,6 +440,7 @@ export function App() {
   const crossed = useMemo(() => (quiet.state === 'ok' && line.length > 1 ? crossings(line, quiet.value, start) : NOTHING), [quiet, line, start])
   // Une zone traversée se voit toujours ; les autres, avec leur calque.
   const calmed = useMemo(() => (calm && quiet.state === 'ok' ? quiet.value.filter((z) => active(z, start)) : crossed.map((c) => c.zone)), [calm, quiet, crossed, start])
+  const met = useMemo(() => (line.length > 1 ? meetings(line, allReports, start) : NOTHING), [line, allReports, start])
   // Un bulletin qui ne couvre pas la sortie n'est appliqué nulle part.
   const bulletins = useMemo(() => {
     const answers = avalanche.state === 'ok' ? avalanche.value.answers : []
@@ -429,8 +454,8 @@ export function App() {
     // Les altitudes décident de la tranche du bulletin : on les attend. En cas d'échec, le niveau le plus haut s'applique.
     if (exposures.state !== 'ok' || !settled) return null
     if (settings.level === null && avalanche.state !== 'ok' && avalanche.state !== 'error') return null
-    return judgeAll(samples, exposures.value, avalanche.state === 'ok' ? avalanche.value.each : null, bulletins, settings)
-  }, [avalanche, exposures, samples, settled, bulletins, settings])
+    return withReports(judgeAll(samples, exposures.value, avalanche.state === 'ok' ? avalanche.value.each : null, bulletins, settings), met)
+  }, [avalanche, exposures, samples, settled, bulletins, settings, met])
   const risks = useMemo(
     () => (verdicts && exposures.state === 'ok' ? pointRisks(samples, exposures.value, avalanche.state === 'ok' ? avalanche.value.each : null, bulletins, settings) : null),
     [avalanche, exposures, samples, verdicts, bulletins, settings],
@@ -866,8 +891,8 @@ export function App() {
       exposures.state === 'ok' ? { exposures: exposures.value, verdicts }
       : exposures.state === 'error' ? (exposures.error instanceof TooLong ? 'too-long' : 'error')
       : 'loading'
-    return summarize(samples, state, settings.method, ground.rings.filter((r) => r.grade >= 2).length)
-  }, [samples, exposures, verdicts, settings.method, ground])
+    return summarize(samples, state, settings.method, ground.rings.filter((r) => r.grade >= 2).length, dangers(met))
+  }, [samples, exposures, verdicts, settings.method, ground, met])
   // Sur ordinateur, l'onglet Vigilance donne déjà le détail juste en dessous.
   const riskLine = !snowy ? (
     SPORTS[sport].snow && stats.ready && !(wide && tab === 'hazard') && (
@@ -999,6 +1024,8 @@ export function App() {
         </div>
       )}
       {riskLine}
+      <ReportNote met={met} line={samples} onPick={(m) => (setTarget({ points: [[m.report.lon, m.report.lat]], close: true }), setReporting({ id: m.report.id }))} />
+      {heard.state === 'error' && <p className="quiet-off">Signalements des utilisateurs non {lastHeard.state === 'ok' ? 'mis à jour' : 'vérifiés'}. <button className="link" onClick={retryHeard}>Réessayer</button></p>}
       <QuietNote found={crossed} line={samples} onPick={(p) => setTarget({ points: p, close: true })} />
       {quiet.state === 'error' && <p className="quiet-off">Zones sensibles pour la faune non vérifiées. <button className="link" onClick={retryQuiet}>Réessayer</button></p>}
       <div className="tabs" role="tablist" aria-label="Analyse de la trace">
@@ -1088,6 +1115,9 @@ export function App() {
         <button aria-expanded={layers} onClick={() => setLayers(!layers)} aria-label="Calques" title="Calques (C)">
           <Layers size={21} />
         </button>
+        <button aria-pressed={placing} onClick={() => setPlacing(!placing)} aria-label="Signaler un endroit" title="Signaler un danger ou l'état de la neige">
+          <TriangleAlert size={21} />
+        </button>
         <button onClick={() => setAccount(true)} aria-label="Mes traces" title="Mes traces enregistrées">
           <CircleUserRound size={21} />
         </button>
@@ -1096,7 +1126,7 @@ export function App() {
         </button>
       </>
     ),
-    [tilted, scenic, layers, tilt, photo, guideMe],
+    [tilted, scenic, layers, placing, tilt, photo, guideMe],
   )
   // Des fonctions qui ne changent jamais : la carte n'est redessinée que si ce qu'elle montre change.
   const onMap = {
@@ -1104,6 +1134,8 @@ export function App() {
     onLook: useStable(look),
     onChoose: useStable(choose),
     onChoice: setChoice,
+    onPlace: useStable((at: LonLat) => (setPlacing(false), setReporting({ at }))),
+    onReport: useStable((id: string) => setReporting({ id })),
     onForget: useStable(() => setSearched(null)),
     onPastState: setPastState,
     onLayerError: useStable(() => setNotice('Itinéraires connus : une partie de la carte ne se charge pas.')),
@@ -1159,6 +1191,9 @@ export function App() {
         past={past && !scenic}
         quiet={scenic || picking ? NOTHING : calmed}
         seen={scenic ? NOTHING : reported}
+        reports={scenic || !told ? NO_REPORTS : allReports}
+        day={start.slice(0, 10)}
+        placing={placing}
         nights={(!scenic && !picking && trek?.nights) || NO_NIGHTS}
         park={scenic || picking ? undefined : trek?.guide?.marks.find((m) => m.kind === 'park')?.aside}
         choice={choice}
@@ -1185,6 +1220,12 @@ export function App() {
       />
 
       <div className="notices">
+        {placing && (
+          <p className="notice" role="status">
+            Touche la carte à l'endroit à signaler.{' '}
+            <button className="link" onClick={() => setPlacing(false)}>Annuler</button>
+          </p>
+        )}
         {routing && <p className="notice" role="status">Calcul de l'itinéraire…</p>}
         {tilted && reliefLoading && <p className="notice" role="status">Chargement du relief…</p>}
         {notice && (
@@ -1233,6 +1274,16 @@ export function App() {
           onOpen={openSaved}
           onSaved={setLinked}
           onClose={() => setAccount(false)}
+        />
+      )}
+      {reporting && ('at' in reporting || openReport) && (
+        <ReportDialog
+          key={'at' in reporting ? 'new' : reporting.id}
+          {...('at' in reporting ? { at: reporting.at, onMove: () => (setReporting(null), setPlacing(true)) } : { report: openReport })}
+          date={start}
+          onAccount={() => setAccount(true)}
+          onChanged={(text) => (setNotice(text), setTold(true), setHearing((n) => n + 1))}
+          onClose={() => setReporting(null)}
         />
       )}
       {reviewing && <ReviewDialog sport={sport} onPace={() => repace((n) => n + 1)} onClose={() => setReviewing(false)} />}
@@ -1416,6 +1467,22 @@ export function App() {
               <p>Hors mode Tracer, touche un parcours pour le charger. Relevés par les contributeurs d'OpenStreetMap et des parcs : la liste n'est pas complète.</p>
             </Overlay>
           ))}
+          <Overlay label="Signalements des utilisateurs" on={told} onChange={setTold}>
+            <p role="status">
+              {heard.state === 'loading' && <b>Chargement… </b>}
+              {heard.state === 'error' && <><b>Le serveur ne répond pas. </b><button className="link" onClick={retryHeard}>Réessayer</button> </>}
+              <b>Triangle brun</b> : danger, qui compte dans l'analyse des traces passant à moins de 100 m. <b>Rond gris</b> : simple information, comme un manque de
+              neige. Estompé : trop ancien pour le jour de ta sortie.
+            </p>
+            <button className="link" onClick={() => (setLayers(false), setPlacing(true))}>Signaler un endroit</button>
+            <More>
+              <p>
+                Écrits par les utilisateurs, sans vérification : un signalement peut être faux ou mal placé, et un endroit sans signalement n'est pas un endroit
+                sûr. L'état de la neige compte 3 à 5 jours, une corniche 14, des chutes de pierres ou un passage coupé 30. Une confirmation relance ce délai.
+                Masquer le calque ne change pas l'analyse.
+              </p>
+            </More>
+          </Overlay>
           <Overlay
             label="Avalanches signalées"
             on={seen}

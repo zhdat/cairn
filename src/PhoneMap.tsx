@@ -7,6 +7,7 @@ import type { Judged } from './hazard'
 import { QUIET_COLOR, quietData, type Zone } from './quiet'
 import { KEPT, keptTile, MAX_ZOOM } from './offline'
 import { addArrows, JUDGED, judgedData, previewData, PREVIEWS, SHOWN_PREVIEW, type Previews } from './trackLayers'
+import { REPORT_LAYER, reportFeatures, reportIcon, type Report } from './reports'
 import type { Fix } from './usePosition'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -33,6 +34,13 @@ type Props = {
   slopes: boolean
   /** Zones sensibles pour la faune. */
   quiet: Zone[]
+  /** Signalements des utilisateurs, et jour de la sortie. */
+  reports?: Report[]
+  day?: string
+  /** Le prochain toucher choisit l'endroit d'un signalement. */
+  placing?: boolean
+  onPlace?(at: LonLat): void
+  onReport?(id: string): void
   fix: Fix | null
   /** La carte reste centrée sur la position. */
   following: boolean
@@ -75,7 +83,7 @@ export function PhoneMap(props: Props) {
         version: 8,
         sources: {
           plan: raster(KEPT('plan'), 5), slopes: raster(KEPT('slopes'), 11),
-          quiet: geojson(), track: geojson(), spot: geojson(), judged: geojson(), previews: geojson(), ends: geojson(), accuracy: geojson(), here: geojson(),
+          quiet: geojson(), track: geojson(), spot: geojson(), judged: geojson(), previews: geojson(), ends: geojson(), reports: geojson(), accuracy: geojson(), here: geojson(),
         },
         layers: [
           { id: 'blank', type: 'background', paint: { 'background-color': '#dfe5e9' } },
@@ -110,10 +118,18 @@ export function PhoneMap(props: Props) {
     map.once('style.load', () => {
       addArrows(map, 'track', ['==', ['geometry-type'], 'LineString'], 'ends')
       addArrows(map, 'previews', SHOWN_PREVIEW, 'previews-start')
+      map.addImage('danger-mark', reportIcon(true), { pixelRatio: 2 })
+      map.addImage('info-mark', reportIcon(false), { pixelRatio: 2 })
+      map.addLayer(REPORT_LAYER as maplibregl.SymbolLayerSpecification, 'accuracy')
     })
     map.on('dragstart', () => latest.current.onDrag())
-    map.on('click', ({ point: { x, y } }) => {
-      const { previews, onPreview } = latest.current
+    map.on('click', ({ point: { x, y }, lngLat }) => {
+      const { previews, onPreview, placing, onPlace, onReport } = latest.current
+      if (placing) return onPlace?.(lngLat.toArray() as LonLat)
+      if (!previews && map.getLayer('reports')) {
+        const [told] = map.queryRenderedFeatures([[x - 12, y - 12], [x + 12, y + 12]], { layers: ['reports'] })
+        if (told) onReport?.(told.properties.id)
+      }
       if (!previews || !map.getLayer('previews-others')) return
       const [other] = map.queryRenderedFeatures([[x - 16, y - 16], [x + 16, y + 16]], { layers: ['previews-others'] })
       if (other) onPreview?.(other.properties.i)
@@ -123,7 +139,7 @@ export function PhoneMap(props: Props) {
     return () => map.remove()
   }, [])
 
-  const { asides, quiet, line, judged, spot, slopes, fix, following, cursor, points, target, bottom, previews } = props
+  const { asides, quiet, line, judged, spot, slopes, fix, following, cursor, points, target, bottom, previews, reports, day } = props
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
     if (map.getLayer('here')) {
@@ -140,6 +156,7 @@ export function PhoneMap(props: Props) {
   useEffect(() => set('ends', line.length ? [point(line.at(-1)!, { start: false }), point(line[0], { start: true }), ...asides.map(({ at, park }) => point(at, { park }))] : []), [line, asides])
   useEffect(() => whenReady((m) => (m.getSource('judged') as maplibregl.GeoJSONSource).setData(judgedData(judged))), [judged])
   useEffect(() => set('quiet', quietData(quiet)), [quiet])
+  useEffect(() => set('reports', reportFeatures(reports ?? [], day ?? '')), [reports, day])
   useEffect(() => set('spot', spot.length ? [path(spot)] : []), [spot])
   useEffect(() => whenReady((m) => (m.getSource('previews') as maplibregl.GeoJSONSource).setData(previewData(previews ?? null))), [previews])
   useCursorMark(mapRef, cursor, points)

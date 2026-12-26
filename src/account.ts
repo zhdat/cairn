@@ -28,7 +28,7 @@ export class Failure extends Error {
     this.status = status
   }
 }
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/account/${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30_000) }).catch(() => {
     throw new Failure('Pas de réseau, ou le serveur ne répond pas.', 0)
   })

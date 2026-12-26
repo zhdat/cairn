@@ -36,4 +36,9 @@ describe('résumé du risque', () => {
     expect(summarize(samples, 'error', 'mrd').tone).toBe('unknown')
     expect(summarize(samples, 'too-long', 'mrd').tone).toBe('unknown')
   })
+  it('annonce les dangers signalés, sans masquer un dépassement', () => {
+    const verdicts: Verdict[] = ['ok', 'reported', 'ok', 'ok', 'ok']
+    expect(summarize(samples, { exposures, verdicts }, 'mrd', 0, 1)).toEqual({ tone: 'unknown', text: '1 danger signalé. Aucun point hors MRD, sans garantie' })
+    expect(summarize(samples, { exposures, verdicts: ['stop', 'ok', 'ok', 'ok', 'ok'] }, 'mrd', 0, 2)).toEqual({ tone: 'over', text: 'MRD : renoncer, 2 dangers signalés' })
+  })
 })

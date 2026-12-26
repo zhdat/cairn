@@ -3,10 +3,11 @@ import { renameSync } from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { read } from './body.ts'
+import { reports } from './reports.ts'
 import { created, isId, signed, type Created, type Signed, type Site } from './webauthn.ts'
 
 /**
- * Comptes et traces enregistrées. Les traces sont chiffrées sur l'appareil : ce serveur n'a ni leur contenu, ni leur nom, ni de
+ * Comptes, traces enregistrées et signalements (reports.ts). Les traces sont chiffrées sur l'appareil : ce serveur n'a ni leur contenu, ni leur nom, ni de
  * quoi les lire. Il ne connaît ni nom ni adresse e-mail, seulement un identifiant au hasard et des clés publiques.
  */
 const DAY = 24 * 3600_000
@@ -96,6 +97,7 @@ export function accounts(file: string, { legal, origin, now = Date.now, limits =
     }
   }
   const allow = limiter(now)
+  const field = reports(db, now, allow)
 
   // Défis à usage unique : une réponse interceptée ne peut pas resservir.
   const challenges = new Map<string, number>()
@@ -185,10 +187,18 @@ export function accounts(file: string, { legal, origin, now = Date.now, limits =
     }
 
     const me = session(req)
-    if (!me) return fail(401, 'Connecte-toi pour retrouver tes traces.')
+    // Les signalements se lisent sans compte ; il en faut un pour écrire.
+    if (path === 'reports' && method === 'GET') return reply(200, field.list(me?.user ?? null), me?.headers)
+    const about = /^reports\/(.+)$/.exec(path)?.[1]
+    if (!me) return fail(401, about ? 'Connecte-toi pour signaler ou donner ton avis.' : 'Connecte-toi pour retrouver tes traces.')
     const { user, headers } = me
     const fresh = now() - me.since < FRESH
 
+    if (about) {
+      if (method === 'PUT' && full()) return fail(507, 'Plus de place sur le serveur.')
+      const { status, value } = field.change(method, about, body, user)
+      return reply(status, value, headers)
+    }
     if (path === '' && method === 'DELETE') {
       run('DELETE FROM users WHERE id = ?', user)
       // Le journal garde sinon une copie de ce qui vient d'être effacé.
@@ -251,6 +261,7 @@ export function accounts(file: string, { legal, origin, now = Date.now, limits =
   const clean = () => {
     run('DELETE FROM sessions WHERE until < ?', now())
     run('DELETE FROM users WHERE seen < ?', now() - UNUSED)
+    field.clean()
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
   }
   /** Une seule copie, remplacée chaque jour : un compte supprimé en disparaît donc en un jour. */

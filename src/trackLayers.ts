@@ -1,4 +1,4 @@
-import type { CircleLayerSpecification, LineLayerSpecification } from 'maplibre-gl'
+import type { CircleLayerSpecification, FilterSpecification, LineLayerSpecification, Map, SymbolLayerSpecification } from 'maplibre-gl'
 import type { LonLat } from './geo'
 import type { Judged } from './hazard'
 
@@ -53,3 +53,43 @@ export const previewData = (p: Previews | null): GeoJSON.FeatureCollection => ({
     return properties.shown ? [line, { type: 'Feature', properties, geometry: { type: 'Point', coordinates: track[0] } }] : [line]
   }),
 })
+
+/** Chevron blanc cerné de bleu nuit : lisible sur la trace bleue comme sur les couleurs du verdict. Il pointe vers la droite, sens de la ligne. */
+function chevron(): ImageData {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 44, height: 44 })
+  const ctx = canvas.getContext('2d')!
+  ctx.lineCap = ctx.lineJoin = 'round'
+  for (const [color, width] of [['#0b2545', 15], ['#fff', 7]] as const) {
+    ctx.strokeStyle = color
+    ctx.lineWidth = width
+    ctx.beginPath()
+    ctx.moveTo(16, 10)
+    ctx.lineTo(29, 22)
+    ctx.lineTo(16, 34)
+    ctx.stroke()
+  }
+  return ctx.getImageData(0, 0, 44, 44)
+}
+
+/** Flèches de direction le long d'une ligne entière : sur des tronçons séparés, les plus courts n'en auraient pas. */
+export function addArrows(map: Map, source: string, filter: FilterSpecification, before: string) {
+  if (!map.hasImage('chevron')) map.addImage('chevron', chevron(), { pixelRatio: 2 })
+  const layer: SymbolLayerSpecification = {
+    id: `${source}-arrows`,
+    type: 'symbol',
+    source,
+    filter,
+    layout: {
+      'symbol-placement': 'line',
+      'symbol-spacing': 90,
+      'icon-image': 'chevron',
+      'icon-size': 0.8,
+      'icon-rotation-alignment': 'map',
+      'icon-keep-upright': false,
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+    },
+  }
+  map.addLayer(layer, before)
+}
+export const SHOWN_PREVIEW: FilterSpecification = ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'shown'], true]]

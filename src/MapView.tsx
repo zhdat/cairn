@@ -16,9 +16,9 @@ import { lightenMoves, refine } from './lightMesh'
 import { PATHS, type Bounds, type Kind, type Parcours } from './parcours'
 import { RELIEF, RELIEF_ZOOM, readRelief, reliefTile, SHADE, SHADE_SIZE, SHADE_ZOOM } from './relief'
 import { DANGER_ZOOMS, dangerTile } from './dangerTile'
-import type { Leg } from './route'
+import { flatten, type Leg } from './route'
 import { SNOW, SNOW_ZOOMS, snowTile, WINTER } from './snowTile'
-import { JUDGED, judgedData, previewData, PREVIEWS, type Previews } from './trackLayers'
+import { addArrows, JUDGED, judgedData, previewData, PREVIEWS, SHOWN_PREVIEW, type Previews } from './trackLayers'
 import { TRACES_ZOOM, type Traces } from './useTraces'
 import { sunAt } from './sun'
 import { SUN, SUN_ZOOMS, sunTile } from './sunTile'
@@ -170,6 +170,8 @@ const trackData = (points: LonLat[], legs: Leg[], selected: number | null): GeoJ
       properties: { leg: i, sure: l.state === 'ok' },
       geometry: { type: 'LineString' as const, coordinates: l.path },
     })),
+    // La trace d'un seul tenant, pour ses flèches.
+    ...(legs.length ? [{ type: 'Feature' as const, properties: { whole: true }, geometry: { type: 'LineString' as const, coordinates: flatten(points, legs) } }] : []),
     ...points.map((p, i) => ({
       type: 'Feature' as const,
       properties: {
@@ -524,6 +526,8 @@ export const MapView = memo(function MapView(props: Props) {
     map.addControl({ onAdd: () => slot, onRemove: () => slot.remove() }, 'bottom-right')
 
     map.once('style.load', () => {
+      addArrows(map, 'track', ['has', 'whole'], 'vertices')
+      addArrows(map, 'previews', SHOWN_PREVIEW, 'previews-start')
       map.addImage('webcam', camIcon(), { pixelRatio: 2 })
       map.addLayer({ id: 'webcams', type: 'symbol', source: 'webcams', layout: { 'icon-image': 'webcam', 'icon-allow-overlap': true } }, 'vertices')
     })

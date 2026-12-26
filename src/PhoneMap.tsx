@@ -6,7 +6,7 @@ import type { LonLat } from './geo'
 import type { Judged } from './hazard'
 import { QUIET_COLOR, quietData, type Zone } from './quiet'
 import { KEPT, keptTile, MAX_ZOOM } from './offline'
-import { JUDGED, judgedData, previewData, PREVIEWS, type Previews } from './trackLayers'
+import { addArrows, JUDGED, judgedData, previewData, PREVIEWS, SHOWN_PREVIEW, type Previews } from './trackLayers'
 import type { Fix } from './usePosition'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -107,6 +107,10 @@ export function PhoneMap(props: Props) {
     })
     mapRef.current = map
     map.touchZoomRotate.disableRotation()
+    map.once('style.load', () => {
+      addArrows(map, 'track', ['==', ['geometry-type'], 'LineString'], 'ends')
+      addArrows(map, 'previews', SHOWN_PREVIEW, 'previews-start')
+    })
     map.on('dragstart', () => latest.current.onDrag())
     map.on('click', ({ point: { x, y } }) => {
       const { previews, onPreview } = latest.current

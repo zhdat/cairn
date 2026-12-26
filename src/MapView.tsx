@@ -85,6 +85,8 @@ type Props = {
   relief: boolean
   /** Vue photo : instant (ms) dont on montre le soleil ; null = lumière ordinaire. */
   sun: number | null
+  /** Vue photo : ombrage du relief sur le fond « Neige ». */
+  shadows: boolean
   /** Vue photo : images, ombrage et relief deux fois plus fins, donc plus longs à charger. */
   hd: boolean
   /** Vue photo, fond « Neige » : détail reconstitué d'après la pente et la photo d'été. */
@@ -302,10 +304,9 @@ export const MapView = memo(function MapView(props: Props) {
       container: box.current!,
       ...savedView(),
       maxZoom: 18.5,
-      // La carte ne tourne et ne s'incline qu'en 3D.
-      dragRotate: false,
+      // À plat, la carte tourne à la souris mais ne s'incline pas : l'inclinaison est réservée à la 3D.
       touchPitch: false,
-      maxPitch: 75,
+      maxPitch: 0,
       attributionControl: { compact: true },
       style: {
         version: 8,
@@ -565,6 +566,10 @@ export const MapView = memo(function MapView(props: Props) {
     let swallowClick = false
     type Pointer = maplibregl.MapMouseEvent | maplibregl.MapTouchEvent
 
+    // MapLibre tourne déjà avec Ctrl : Cmd fait pareil, pour les pavés tactiles sans bouton droit.
+    const turning = (e: MouseEvent) => e.button === 0 && (e.ctrlKey || e.metaKey)
+    map.getCanvasContainer().addEventListener('mousedown', (e) => turning(e) && !e.ctrlKey && Object.defineProperty(e, 'ctrlKey', { value: true }), { capture: true })
+
     const down = (e: Pointer) => {
       const touch = 'touches' in e.originalEvent
       margin = touch ? 16 : 6
@@ -572,6 +577,8 @@ export const MapView = memo(function MapView(props: Props) {
       drag = null
       if (touch && (e.originalEvent as TouchEvent).touches.length > 1) return
       if (!touch && (e.originalEvent as MouseEvent).button !== 0) return
+      // On tourne la vue, même en partant de la trace ; un geste trop court ne pose pas de point.
+      if (!touch && turning(e.originalEvent as MouseEvent)) return void (swallowClick = true)
       const { drawing, selected } = latest.current
       const start = { at: e.lngLat.toArray() as LonLat, from: e.point, moved: false }
       const v = hit(e.point, ['vertices'], margin)
@@ -762,7 +769,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, shadows, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -833,10 +840,6 @@ export const MapView = memo(function MapView(props: Props) {
       if (m.getLayer('snow')) m.removeLayer('snow')
       if (m.getSource('snow')) m.removeSource('snow')
       const shown = base === 'snow' && snowDay !== null
-      for (const id of ['shade', 'shade-hd']) {
-        ;(m.getSource(id) as maplibregl.RasterDEMTileSource).readImageNow = readRelief
-        m.setLayoutProperty(id, 'visibility', shown && hd === (id === 'shade-hd') ? 'visible' : 'none')
-      }
       if (!shown) return
       m.addSource('snow', {
         type: 'raster',
@@ -849,6 +852,17 @@ export const MapView = memo(function MapView(props: Props) {
       m.addLayer({ id: 'snow', type: 'raster', source: 'snow', paint: STEADY }, 'shade')
     })
   }, [base, snowDay, hd, winter])
+  useEffect(
+    () =>
+      whenReady((m) => {
+        const shown = base === 'snow' && snowDay !== null && (shadows || !hd)
+        for (const id of ['shade', 'shade-hd']) {
+          ;(m.getSource(id) as maplibregl.RasterDEMTileSource).readImageNow = readRelief
+          m.setLayoutProperty(id, 'visibility', shown && hd === (id === 'shade-hd') ? 'visible' : 'none')
+        }
+      }),
+    [base, snowDay, hd, shadows],
+  )
   useEffect(() => {
     return whenReady((m) => {
       // Recréé à chaque réglage, comme le fond « Neige » : jamais deux calculs différents côte à côte.
@@ -958,14 +972,13 @@ export const MapView = memo(function MapView(props: Props) {
         tilted.current = relief
         if (relief) {
           // Sans exagération : les pentes se voient telles qu'elles sont.
-          m.dragRotate.enable()
           m.touchZoomRotate.enableRotation()
           m.touchPitch.enable()
           m.keyboard.enableRotation()
           // MapLibre n'affiche la brume des lointains qu'au-delà de 60°.
+          m.setMaxPitch(75)
           m.easeTo({ pitch: 68, duration: 800 })
         } else {
-          m.dragRotate.disable()
           m.touchZoomRotate.disableRotation()
           m.touchPitch.disable()
           m.keyboard.disableRotation()
@@ -973,6 +986,10 @@ export const MapView = memo(function MapView(props: Props) {
           stopLight.current = undefined
           m.setTerrain(null)
           m.easeTo({ pitch: 0, bearing: 0, duration: 500 })
+          // Une fois à plat seulement : plus tôt, la carte se redresserait d'un coup.
+          const flat = () => latest.current.relief || m.setMaxPitch(0)
+          if (m.isMoving()) m.once('moveend', flat)
+          else flat()
         }
       }),
     [relief],
@@ -981,8 +998,9 @@ export const MapView = memo(function MapView(props: Props) {
   useEffect(
     () =>
       whenReady((m) => {
+        if (!relief) return
         m.setMaxPitch(hd ? 85 : 75)
-        if (relief && hd) m.easeTo({ pitch: 80, duration: 1000 })
+        if (hd) m.easeTo({ pitch: 80, duration: 1000 })
       }),
     [relief, hd],
   )

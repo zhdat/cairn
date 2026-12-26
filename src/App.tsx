@@ -34,7 +34,7 @@ import { km, metres, Profile } from './Profile'
 import {
   add, convert, idOf, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
 } from './route'
-import { commandOf, type Command } from './shortcuts'
+import { commandOf, TURN_KEY, type Command } from './shortcuts'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { useStable } from './useStable'
 import { useTraces } from './useTraces'
@@ -76,6 +76,7 @@ const SLOPES = [
 const ICONS: Record<Sport, LucideIcon> = { ski: MountainSnow, hike: Mountain, trail: TreePine, run: Footprints, bike: Bike }
 const WIDTH = 'cairn.panel'
 const TILTED = 'cairn.3d'
+const SHADOWS = 'cairn.shadows'
 const NONE: Avalanche[] = []
 const NO_CAMS: Webcam[] = []
 const NO_NIGHTS: Night[] = []
@@ -172,6 +173,8 @@ export function App() {
   const [before, setBefore] = useState<{ base: Base; tilted: boolean } | null>(null)
   const scenic = before !== null
   const [winter, setWinter] = useState(true)
+  const [shadows, setShadows] = useState(() => localStorage.getItem(SHADOWS) !== 'off')
+  useEffect(() => localStorage.setItem(SHADOWS, shadows ? 'on' : 'off'), [shadows])
   const [sunMinute, setSunMinute] = useState(10 * 60)
   const [reliefLoading, setReliefLoading] = useState(false)
   const [slopeLoading, setSlopeLoading] = useState(true)
@@ -607,7 +610,7 @@ export function App() {
     setNotice(
       matchMedia('(pointer: coarse)').matches
         ? 'Vue 3D : tourne avec deux doigts, incline en les glissant ensemble vers le haut ou le bas.'
-        : 'Vue 3D : glisse avec le bouton droit pour tourner et incliner.',
+        : `Vue 3D : glisse en tenant ${TURN_KEY}, ou avec le bouton droit, pour tourner et incliner.`,
     )
   })
 
@@ -1110,7 +1113,8 @@ export function App() {
         keys={scenic ? NOTHING : keyed}
         webcams={!scenic && cams && webcams.state === 'ok' ? webcams.value : NO_CAMS}
         relief={tilted}
-        sun={sunTime}
+        sun={shadows ? sunTime : null}
+        shadows={shadows}
         hd={scenic}
         winter={winter}
         cursor={cursor}
@@ -1469,7 +1473,7 @@ export function App() {
                 : 'Date inconnue'}
         </p>
       )}
-      {scenic && <SunBar day={sunDay} hours={sunHours} minute={sunAtMinute} image={base === 'snow' && snowPass ? `Neige vue par satellite le ${day(snowPass.day)}. ` : ''} onChange={setSunMinute} winter={base === 'snow' ? winter : null} onWinter={setWinter} />}
+      {scenic && <SunBar day={sunDay} hours={sunHours} minute={sunAtMinute} image={base === 'snow' && snowPass ? `Neige vue par satellite le ${day(snowPass.day)}. ` : ''} onChange={setSunMinute} winter={base === 'snow' ? winter : null} onWinter={setWinter} shadows={shadows} onShadows={setShadows} />}
       {danger && !scenic && (
         <div className="legend" aria-label="Légende du risque">
           {view && view.zoom < DANGER_ZOOMS.minzoom - 0.5 ? (

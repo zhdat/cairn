@@ -36,7 +36,8 @@ Limites : 200 traces et 20 Mo par compte, 10 comptes par jour et par adresse IP,
 
 En production, les comptes restent fermés tant que `accounts_controller`, `accounts_contact` et `accounts_host` manquent dans `deploy/vars.yml` ; relancer
 ensuite le playbook. Changer de nom de domaine rend toutes les passkeys inutilisables : seuls les codes de secours marcheraient encore.
-`comptes.db.copie`, refaite chaque jour, est sur le même disque : prévoir une copie ailleurs, effacée régulièrement elle aussi.
+`comptes.db.copie`, refaite chaque jour, est sur le même disque : le volume `cairn_data` doit aussi être sauvegardé ailleurs, chiffré. La page de
+confidentialité annonce Google Drive et deux mois au plus (30 jours, puis 30 jours de corbeille) : la corriger si la sauvegarde change.
 
 ## Téléphone
 

@@ -243,11 +243,14 @@ function Privacy({ controller, contact, host }: Legal) {
         <li>tes traces et leurs noms, chiffrés sur ton appareil, avec leur taille et leur date d'enregistrement ;</li>
         <li>ta clé de chiffrement, elle-même chiffrée par ta passkey et par ton code de secours, que le serveur ne connaît pas.</li>
       </ul>
-      <p>Ces données servent seulement à te rendre le service que tu demandes. Elles ne sont ni vendues, ni transmises, ni utilisées pour des statistiques.</p>
+      <p>Ces données servent seulement à te rendre le service que tu demandes. Elles ne sont ni vendues, ni communiquées à d'autres que les hébergeurs cités ici, ni utilisées pour des statistiques.</p>
       <h3>Combien de temps</h3>
       <ul>
         <li>Tes traces : jusqu'à ce que tu les supprimes. Un compte inutilisé pendant deux ans est effacé, sans rappel possible faute d'adresse.</li>
-        <li>Une copie de secours est remplacée chaque jour : ce que tu supprimes en disparaît en un jour environ.</li>
+        <li>
+          Des copies de secours, faites chaque nuit, évitent de tout perdre en cas de panne. Elles sont entièrement chiffrées avant d'être déposées sur
+          Google Drive, peut-être hors d'Europe : Google ne peut pas les lire. Ce que tu supprimes en disparaît en deux mois environ.
+        </li>
         <li>Ta connexion : 90 jours sans visite, grâce à un cookie indispensable. Il n'y a aucun cookie de suivi.</li>
         <li>Ton adresse IP : un jour au plus, en mémoire, pour limiter les abus.</li>
         <li>Une trace envoyée par QR code : un jour, chiffrée.</li>

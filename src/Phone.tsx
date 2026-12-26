@@ -1,4 +1,4 @@
-import { Bike, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, TreePine, TriangleAlert, Upload, WandSparkles } from 'lucide-react'
+import { Bike, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createCursor } from './cursor'
 import { nextOuting, startTime } from './Conditions'
@@ -19,6 +19,7 @@ import { km, metres, Profile } from './Profile'
 import { Scanner } from './Scanner'
 import { Sheet, type Snap } from './Sheet'
 import { daysTo, tooFar } from './season'
+import { toWatch } from './share'
 import { SPORTS, type Sport } from './sport'
 import { Tour, toured } from './Tour'
 import { SECTORS, sector, TooLong } from './terrain'
@@ -206,6 +207,9 @@ export function Phone() {
           notice={message}
           outing={<OutingPicker outing={outing} onChange={setOuting} />}
           onUpdate={() => run(trip)}
+          onWatch={async () => {
+            if ((await toWatch(trip)) === 'saved') setNotice('GPX téléchargé : ouvre-le depuis tes téléchargements avec Garmin Connect, Coros ou l\'application de ta montre.')
+          }}
           onImport={() => file.current!.click()}
           onScan={() => setScanning(true)}
           onCreate={() => setCreating(true)}
@@ -271,12 +275,13 @@ export function Phone() {
   )
 }
 
-function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onCreate, onForget }: {
+function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan, onCreate, onForget }: {
   trip: Trip
   step: string | null
   notice: React.ReactNode
   outing: React.ReactNode
   onUpdate(): void
+  onWatch(): void
   onImport(): void
   onScan(): void
   onCreate(): void
@@ -470,6 +475,10 @@ function Field({ trip, step, notice, outing, onUpdate, onImport, onScan, onCreat
             picked={picked}
             onPick={show}
           />}
+          <button className="watch" onClick={onWatch}>
+            <Watch size={18} />
+            Envoyer vers ma montre
+          </button>
           <div className="others">
             <button onClick={onCreate}>
               <WandSparkles size={18} />

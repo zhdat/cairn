@@ -14,6 +14,7 @@ import { bulletinAt, COLORS, DANGER, DANGER_ZOOMS } from './dangerTile'
 import type { Measure, Night, Proposal } from './generate'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
+import { download } from './share'
 import { portions, widen, type Guide } from './guide'
 import { GuideView } from './GuideView'
 import { GlassSwitch } from './theme'
@@ -584,12 +585,7 @@ export function App() {
   }
   const exportFile = () => {
     const title = name.trim() || 'Trace'
-    const url = URL.createObjectURL(new Blob([toGpx(title, samples, trek?.guide ? trek.guide.marks.map((m) => ({ name: m.text, at: m.aside ?? m.at })) : trek?.nights.map((n, i) => ({ name: `Nuit ${i + 1} : ${n.name}`, at: n.at })))], { type: 'application/gpx+xml' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${title.replace(/[\\/:*?"<>|]+/g, '-')}.gpx`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    download(title, toGpx(title, samples, trek?.guide ? trek.guide.marks.map((m) => ({ name: m.text, at: m.aside ?? m.at })) : trek?.nights.map((n, i) => ({ name: `Nuit ${i + 1} : ${n.name}`, at: n.at }))))
   }
 
   const value = (v: number | null) => (stats.ready && v !== null ? `${metres(v)} m` : '–')

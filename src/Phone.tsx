@@ -4,10 +4,13 @@ import { AccountDialog } from './AccountDialog'
 import { ContactDialog } from './ContactDialog'
 import { guideOf, type Content } from './account'
 import { createCursor } from './cursor'
-import { nextOuting, startTime } from './Conditions'
+import { nextOuting, startTime, type Outing } from './Conditions'
+import { DayCompare } from './DayCompare'
+import { decisionMarks, decisions, limitAt, type Check, type Decision } from './decision'
+import { DecisionList } from './DecisionList'
 import { Create, Proposals, type More } from './Create'
 import type { Proposal } from './generate'
-import { climb, simplify, type LonLat } from './geo'
+import { climb, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx } from './gpx'
 import { slopeClass, type Passage } from './hazard'
 import { METHOD, savedMethod, worst } from './method'
@@ -30,13 +33,13 @@ import { Scanner } from './Scanner'
 import { Sheet, type Snap } from './Sheet'
 import { clock, overnight, progress as progressOn, schedule, sightStops, type Plan } from './schedule'
 import { BackPicker, ScheduleView } from './ScheduleView'
-import { daysTo, tooFar } from './season'
+import { daysTo, today as dayNow, tooFar } from './season'
 import { toWatch } from './share'
 import { count } from './stats'
 import { adopt, hours, paceOf, SPORTS, type Sport } from './sport'
 import { Tour, toured } from './Tour'
 import { SECTORS, sector, TooLong } from './terrain'
-import { assess, forget, hear, inSeason, load, outdated, prepare, save, type Trip } from './trip'
+import { assess, forget, hear, inSeason, loadAll, MOST, opening, ordered, outdated, prepare, ROLES, sameDay, save, type Kept, type Role, type Trip } from './trip'
 import { idOf } from './route'
 import { clean, codeIn, receiveTrace, type Trace } from './transfer'
 import { usePosition, type Fix, type Trouble } from './usePosition'
@@ -44,22 +47,39 @@ import { around, follow, LOST, spotsNear, type Spot } from './where'
 
 const LOCATE = 'cairn.locate'
 const REACHED = 'cairn.reached'
+const CHECKED = 'cairn.checked'
+const CURRENT = 'cairn.current'
 const ICONS = { ski: MountainSnow, hike: Mountain, trail: TreePine, run: Footprints, bike: Bike }
 const now = () => new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).replace(' ', 'T').slice(0, 16)
 /** Distance arrondie : le GPS ne justifie pas mieux que 10 m. */
 const far = (m: number) => (m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${km(Math.round(m / 100) * 100)} km`)
 const failure = (e: unknown) => (e instanceof Error ? e.message : 'Préparation impossible.')
 
-/** Distance déjà atteinte sur cette sortie : départage l'aller et le retour. */
-function savedReached(trip: Trip): number {
+/** Ce qu'on garde du terrain pour chaque sortie : perdu si son départ change. */
+function notes(key: string): Record<string, { start: string; value: unknown }> {
   try {
-    const r = JSON.parse(localStorage.getItem(REACHED) ?? '')
-    if (r.trip === `${trip.name}|${trip.start}`) return r.d
+    const all = JSON.parse(localStorage.getItem(key) ?? '{}')
+    return all && typeof all === 'object' ? all : {}
   } catch {
-    // Pas encore parti.
+    return {}
   }
-  return 0
 }
+function noted<T>(key: string, trip: Kept, none: T): T {
+  const n = notes(key)[trip.id]
+  return n?.start === trip.start ? (n.value as T) : none
+}
+const note = (key: string, { id, start }: Kept, value: unknown) => localStorage.setItem(key, JSON.stringify({ ...notes(key), [id]: { start, value } }))
+function forgetNotes(id: string) {
+  for (const key of [REACHED, CHECKED]) {
+    const { [id]: _, ...rest } = notes(key)
+    localStorage.setItem(key, JSON.stringify(rest))
+  }
+}
+
+const weekday = (start: string) => new Date(`${start.slice(0, 10)}T12:00Z`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', timeZone: 'UTC' })
+const called = (t: { name: string }) => t.name.trim() || 'Sans nom'
+/** Le départ déjà choisi pour cette sortie, s'il n'est pas passé. */
+const outingOf = (t: Trip): Outing => (daysTo(t.start.slice(0, 10)) < 0 ? nextOuting() : { day: daysTo(t.start.slice(0, 10)), hour: Number(t.start.slice(11, 13)) })
 
 /** La sortie, telle qu'on l'enregistre dans le compte : elle s'ouvrira aussi sur l'ordinateur. */
 function contentOf({ name, line, guide, sport, back }: Trip): Content {
@@ -94,7 +114,13 @@ function Choose(props: { found: Proposal[]; shown: number; more: More; onShow(i:
 }
 
 export function Phone() {
-  const [trip, setTrip] = useState<Trip | null>(null)
+  /** Sorties gardées : l'objectif, ses replis, et celles d'autres jours. */
+  const [trips, setTrips] = useState<Kept[]>([])
+  const [current, setCurrent] = useState<string | null>(null)
+  const trip = trips.find((t) => t.id === current) ?? trips[0] ?? null
+  /** Place et remplacement choisis pour la trace importée ; null : ceux proposés. */
+  const [role, setRole] = useState<Role | null>(null)
+  const [instead, setInstead] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   /** Trace importée, pas encore préparée. */
   const [draft, setDraft] = useState<Trace | null>(null)
@@ -115,11 +141,36 @@ export function Phone() {
   const file = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (import.meta.env.PROD) navigator.serviceWorker?.register('/sw.js').catch(console.error)
-    load()
-      .catch((e) => (console.error(e), null))
-      .then((t) => (setTrip((old) => old ?? t), setLoaded(true)))
+    loadAll()
+      .catch((e) => (console.error(e), []))
+      .then((all) => {
+        const first = opening(all, localStorage.getItem(CURRENT), dayNow())
+        setTrips((old) => (old.length ? old : all))
+        if (first) (setCurrent((old) => old ?? first.id), setOuting(outingOf(first)))
+        setLoaded(true)
+      })
     return () => abort.current?.abort()
   }, [])
+
+  const show = (t: Kept) => {
+    setCurrent(t.id)
+    localStorage.setItem(CURRENT, t.id)
+    setOuting(outingOf(t))
+  }
+  /** Change une sortie, si elle est encore là, et la garde. */
+  const change = (id: string, patch: Partial<Kept>) =>
+    setTrips((all) => ordered(all.map((t) => {
+      if (t.id !== id) return t
+      const next = { ...t, ...patch }
+      save(next).catch(console.error)
+      return next
+    })))
+  /** `rest` : les sorties qui restent, dont la carte doit être gardée. */
+  const remove = async (id: string, rest: Kept[]) => {
+    setTrips((all) => all.filter((t) => t.id !== id))
+    forgetNotes(id)
+    await forget(id, rest.map((t) => t.line)).catch(console.error)
+  }
 
   // Écrits sans réseau : ils partent dès qu'il revient.
   const [hearing, setHearing] = useState(0)
@@ -134,27 +185,16 @@ export function Phone() {
     return () => removeEventListener('online', send)
     // Se connecter peut débloquer un envoi.
   }, [account])
-  const line = trip?.line
+  const kept = trips.map((t) => t.id).join()
   useEffect(() => {
-    if (!line || !hearing) return
+    if (!kept || !hearing) return
     let stale = false
-    // Sans réseau, ceux gardés avec la sortie restent affichés.
-    hear(line).then(
-      (told) => {
-        if (stale) return
-        setTrip((t) => {
-          if (t?.line !== line) return t
-          const next = { ...t, told }
-          save(next).catch(console.error)
-          return next
-        })
-      },
-      (e) => console.warn(e),
-    )
+    // Sans réseau, ceux gardés avec la sortie restent affichés. Les replis aussi : on peut en avoir besoin sans réseau.
+    for (const { id, line } of trips) hear(line).then((told) => stale || change(id, { told }), (e) => console.warn(e))
     return () => {
       stale = true
     }
-  }, [line, hearing])
+  }, [kept, hearing])
 
   const importFile = async (f: File) => {
     try {
@@ -166,6 +206,8 @@ export function Phone() {
       setNotice(failure(e))
     }
   }
+  // Une autre trace : la place et le remplacement sont à proposer de nouveau.
+  useEffect(() => (setRole(null), setInstead(null)), [draft])
   const receive = async (code: string) => {
     setScanning(false)
     setNotice('Réception de la trace…')
@@ -191,26 +233,46 @@ export function Phone() {
     addEventListener('hashchange', open)
     return () => removeEventListener('hashchange', open)
   }, [])
-  const run = async (from: Trip | Trace) => {
+  // Place proposée pour une nouvelle trace : elle prend celle d'une sortie passée, sinon elle s'ajoute.
+  const past = trips.find((t) => t.start.slice(0, 10) < dayNow())
+  const full = trips.length >= MOST
+  const place = instead ?? past?.id ?? (full ? '' : 'none')
+  const replaced = trips.find((t) => t.id === place)
+  const rival = trips.some((t) => t !== replaced && t.role === 'goal' && sameDay(t, { start: startTime(outing) }))
+  const chosenRole = role ?? (rival ? 'fallback' : 'goal')
+  /** Prépare une nouvelle trace, ou met à jour une sortie avec celles du même jour : un repli périmé ne servirait à rien. */
+  const run = async (from: Kept | Trace) => {
+    const again = 'id' in from
+    const group = again ? [from, ...trips.filter((t) => t.id !== from.id && sameDay(t, from))] : [from]
     const { signal } = (abort.current = new AbortController())
     setNotice(null)
     setStep('Préparation…')
     try {
-      const t = await prepare(from, startTime(outing), signal, setStep)
-      setTrip(t)
-      setDraft(null)
-      setFound(null)
-      // « Mettre à jour » n'est pas une nouvelle sortie.
-      if (from !== trip) count('Sortie préparée')
+      const lacks: string[] = []
+      for (const one of group) {
+        const named = (text: string) => (group.length > 1 ? `${called(one)} : ${text}` : text)
+        const others = trips.filter((o) => !('id' in one) || o.id !== one.id).map((o) => o.line)
+        const t = await prepare(one, 'id' in one ? one.role : chosenRole, startTime(outing), others, signal, (text) => setStep(named(text)))
+        setTrips((all) => ordered([...all.filter((o) => o.id !== t.id), t]))
+        if (!again) {
+          if (replaced) await remove(replaced.id, [...trips.filter((o) => o.id !== replaced.id), t])
+          show(t)
+          setDraft(null)
+          setFound(null)
+          // « Mettre à jour » n'est pas une nouvelle sortie.
+          count('Sortie préparée')
+        }
+        lacks.push(...[
+          !t.exposures && !t.tooLong && "l'analyse du relief",
+          t.line.every((p) => p.ele === null) && 'les altitudes',
+          t.missing > 0 && 'une partie de la carte',
+          t.answers.some((a) => 'reason' in a && a.reason !== 'none') && 'le bulletin avalanche',
+        ].filter((l) => l !== false).map((l) => (group.length > 1 ? `${l} (${called(t)})` : l)))
+      }
       setStep('Vérification hors ligne…')
-      const lacks = [
-        !t.exposures && !t.tooLong && "l'analyse du relief",
-        t.line.every((p) => p.ele === null) && 'les altitudes',
-        t.missing > 0 && 'une partie de la carte',
-        t.answers.some((a) => 'reason' in a && a.reason !== 'none') && 'le bulletin avalanche',
-        !(await appKept()) && "l'application elle-même",
-      ].filter(Boolean)
-      setNotice(lacks.length ? `Pas prêt pour le hors ligne, il manque : ${lacks.join(', ')}. Réessaie avec « Mettre à jour » tant que tu as du réseau.` : 'Prêt : la sortie s\'ouvrira sans réseau.')
+      if (!(await appKept())) lacks.push("l'application elle-même")
+      setNotice(lacks.length ? `Pas prêt pour le hors ligne, il manque : ${lacks.join(', ')}. Réessaie avec « Mettre à jour » tant que tu as du réseau.`
+        : group.length > 1 ? 'Prêt : les sorties de ce jour s\'ouvriront sans réseau.' : 'Prêt : la sortie s\'ouvrira sans réseau.')
     } catch (e) {
       if (signal.aborted) return
       console.error(e)
@@ -304,20 +366,19 @@ export function Phone() {
         {scanner}
         {traces}
         <Field
-          key={`${trip.name}|${trip.line.length}`}
+          key={`${trip.id}|${trip.line.length}`}
           trip={trip}
+          trips={trips}
+          onSwitch={show}
+          days={(answers) => <DayCompare line={trip.line} sport={trip.sport ?? (inSeason(trip) ? 'ski' : 'hike')} back={trip.back} outing={outing} each={trip.each} answers={answers} onPick={setOuting} />}
           step={step}
           notice={message}
           outing={<OutingPicker outing={outing} onChange={setOuting} />}
-          onTiming={(change) => {
-            const next = { ...trip, ...change }
-            setTrip(next)
-            save(next).catch(console.error)
-          }}
+          onChange={(patch) => change(trip.id, patch)}
           onUpdate={() => run(trip)}
           onReported={(text) => (setNotice(text), setHearing((n) => n + 1))}
-          onWatch={async () => {
-            const done = await toWatch(trip)
+          onWatch={async (marks) => {
+            const done = await toWatch(trip, marks)
             if (done !== 'cancelled') count('Export GPX')
             if (done === 'saved') setNotice('GPX téléchargé : ouvre-le depuis tes téléchargements avec Garmin Connect, Coros ou l\'application de ta montre.')
           }}
@@ -327,9 +388,9 @@ export function Phone() {
           onAccount={() => setAccount(true)}
           onForget={() => {
             if (!confirm(`Supprimer « ${trip.name} » de ce téléphone ?`)) return
-            void forget()
-            localStorage.removeItem(REACHED)
-            setTrip(null)
+            const next = trips.find((t) => t.id !== trip.id && sameDay(t, trip)) ?? trips.find((t) => t.id !== trip.id)
+            void remove(trip.id, trips.filter((t) => t.id !== trip.id))
+            if (next) show(next)
           }}
         />
       </>
@@ -346,7 +407,25 @@ export function Phone() {
           <OutingPicker outing={outing} onChange={setOuting} />
           <p>L'analyse, le bulletin et la carte autour de la trace vont être gardés sur ce téléphone. Compte quelques dizaines de Mo, de préférence en Wi-Fi.</p>
           {elsewhere && <p className="problem">Tu es dans le navigateur. Si Cairn est sur ton écran d'accueil, ouvre-le et scanne le code depuis là : la sortie préparée ici ne s'y retrouvera peut-être pas.</p>}
-          <button className="primary" disabled={step !== null} onClick={() => run(draft)}>
+          {trips.length > 0 && (
+            <>
+              <label className="outing">
+                <span>Place</span>
+                <select value={chosenRole} onChange={(e) => setRole(e.target.value as Role)}>
+                  {(Object.keys(ROLES) as Role[]).map((r) => <option key={r} value={r}>{ROLES[r]}</option>)}
+                </select>
+              </label>
+              <label className="outing">
+                <span>Remplacer</span>
+                <select value={place} onChange={(e) => setInstead(e.target.value)}>
+                  {full ? <option value="" disabled>Choisir…</option> : <option value="none">Rien, garder les autres</option>}
+                  {trips.map((t) => <option key={t.id} value={t.id}>{called(t)}, {weekday(t.start)}</option>)}
+                </select>
+              </label>
+              {full && <p>{MOST} sorties au plus sur ce téléphone : celle que tu remplaces sera effacée.</p>}
+            </>
+          )}
+          <button className="primary" disabled={step !== null || !place} onClick={() => run(draft)}>
             {step ?? 'Préparer la sortie'}
           </button>
           <button
@@ -394,15 +473,19 @@ export function Phone() {
   )
 }
 
-function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onWatch, onImport, onScan, onCreate, onAccount, onForget }: {
-  trip: Trip
+function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, onUpdate, onReported, onWatch, onImport, onScan, onCreate, onAccount, onForget }: {
+  trip: Kept
+  /** Toutes les sorties gardées, celle-ci comprise. */
+  trips: Kept[]
   step: string | null
   notice: React.ReactNode
   outing: React.ReactNode
-  onTiming(change: Pick<Trip, 'sport' | 'back'>): void
+  days(answers: Trip['answers']): React.ReactNode
+  onSwitch(t: Kept): void
+  onChange(patch: Partial<Pick<Kept, 'sport' | 'back' | 'role'>>): void
   onUpdate(): void
   onReported(notice: string | null): void
-  onWatch(): void
+  onWatch(marks: { name: string; at: LonLat }[]): void
   onImport(): void
   onScan(): void
   onCreate(): void
@@ -429,13 +512,13 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
     return () => clearInterval(t)
   }, [])
 
-  const [reached, setReached] = useState(() => savedReached(trip))
+  const [reached, setReached] = useState(() => noted(REACHED, trip, 0))
   const spots = useMemo(() => (fix ? spotsNear(line, fix.at) : []), [fix, line])
   const spot = follow(line, spots, reached)
   const on = spot && spot.away <= LOST ? spot : undefined
   const progress = (d: number) => {
     setReached(d)
-    localStorage.setItem(REACHED, JSON.stringify({ trip: `${trip.name}|${trip.start}`, d }))
+    note(REACHED, trip, d)
   }
   useEffect(() => {
     if (on) progress(line[on.i].d)
@@ -458,6 +541,22 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
     ],
     [trip.guide, line, analysis],
   )
+
+  const decided = useMemo(
+    () => (analysis && inSeason(trip) ? decisions(line, analysis.exposures, analysis.passages, analysis.verdicts) : []),
+    [analysis, line, trip.start],
+  )
+  const stands = useMemo(() => decided.map((d): LonLat => [line[d.i].lon, line[d.i].lat]), [decided, line])
+  const [checked, setChecked] = useState(() => noted<Record<number, Check[]>>(CHECKED, trip, {}))
+  const toggle = (d: Decision, c: Check) => {
+    const old = checked[d.i] ?? []
+    const next = { ...checked, [d.i]: old.includes(c) ? old.filter((x) => x !== c) : [...old, c] }
+    setChecked(next)
+    note(CHECKED, trip, next)
+  }
+  const rivals = useMemo(() => trips.filter((t) => t.id !== trip.id && sameDay(t, trip)), [trips, trip.id, trip.start])
+  const otherLines = useMemo(() => rivals.map((t) => t.line.map((p): LonLat => [p.lon, p.lat])), [rivals])
+  const [comparing, setComparing] = useState(false)
 
   const quiet = useMemo(() => (trip.quiet ?? []).filter((z) => active(z, trip.start)), [trip.quiet, trip.start])
   const crossed = useMemo(() => crossings(line, quiet, trip.start), [line, quiet, trip.start])
@@ -484,7 +583,7 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
   const card = useRef<HTMLDivElement>(null)
   const [peek, setPeek] = useState(190)
   useEffect(() => {
-    const o = new ResizeObserver(() => setPeek(card.current!.offsetHeight + 22))
+    const o = new ResizeObserver(() => card.current && setPeek(card.current.offsetHeight + 22))
     o.observe(card.current!)
     return () => o.disconnect()
   }, [])
@@ -524,7 +623,7 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
     <div className="app narrow phone">
       <PhoneMap
         asides={asides} quiet={quiet} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
-        cursor={cursor} points={line}
+        cursor={cursor} points={line} others={otherLines} stops={stands}
         reports={trip.told?.list} day={trip.start.slice(0, 10)} placing={placing}
         onPlace={(at) => (setPlacing(false), setReporting({ at }))} onReport={(id) => setReporting({ id })}
         bottom={snap === 'peek' ? peek : innerHeight * 0.5}
@@ -572,6 +671,16 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
       </div>
       <Sheet snap={snap} peek={peek} onSnap={setSnap}>
         <div ref={card} className="now" data-grab>
+          {trips.length > 1 && (
+            <div className="plans" role="group" aria-label="Sorties gardées">
+              {trips.map((t) => (
+                <button key={t.id} aria-pressed={t.id === trip.id} onClick={() => t.id !== trip.id && onSwitch(t)}>
+                  <small>{ROLES[t.role]}{trips.some((o) => !sameDay(o, t)) && `, ${weekday(t.start)}`}</small>
+                  <span>{called(t)}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {!locate ? (
             <button className="primary" onClick={() => (localStorage.setItem(LOCATE, '1'), setLocate(true))}>
               <LocateFixed size={20} />
@@ -580,7 +689,16 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
           ) : (
             <Now trip={trip} analysis={analysis} fix={fix} trouble={trouble} spot={spot} onShow={show} method={settings.method.toUpperCase()} />
           )}
-          {on && fix && live && <Clock plan={live} i={on.i} seen={fix.time} planned={planned} away={line[on.i].d} left={line.at(-1)!.d - line[on.i].d} />}
+          {on && fix && live && <Clock plan={live} i={on.i} seen={fix.time} planned={planned && trip.role === 'goal'} away={line[on.i].d} left={line.at(-1)!.d - line[on.i].d} />}
+          {on && <Ahead list={decided} line={line} plan={live} i={on.i} onOpen={(k) => {
+            setSnap('full')
+            // Le volet doit être ouvert avant de défiler dedans.
+            setTimeout(() => {
+              const item = document.querySelectorAll('#decisions li')[k]
+              item?.querySelector('details')?.setAttribute('open', '')
+              item?.scrollIntoView({ block: 'start' })
+            }, 250)
+          }} />}
           {calm && <p className={`calm-here ${calm.zone.closed ? 'closed' : ''}`} role="status"><b>{calm.zone.closed ? 'Zone interdite à pied' : 'Zone sensible'}</b> {calm.zone.name}</p>}
           {on && spots.length > 1 && (
             <button className="again" onClick={() => progress(line[spots[(spots.indexOf(on) + 1) % spots.length].i].d)}>
@@ -602,7 +720,16 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
         </div>
         <div className="analysis">
           <h2>{trip.name}</h2>
+          {trips.length > 1 && (
+            <label className="outing">
+              <span>Place</span>
+              <select value={trip.role} onChange={(e) => onChange({ role: e.target.value as Role })}>
+                {(Object.keys(ROLES) as Role[]).map((r) => <option key={r} value={r}>{ROLES[r]}</option>)}
+              </select>
+            </label>
+          )}
           <Profile
+            stops={decided.map((d) => d.i)}
             samples={line}
             cursor={cursor}
             rest={on?.i}
@@ -621,6 +748,8 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
               {step ? 'En cours…' : 'Mettre à jour'}
             </button>
           </div>
+          {rivals.length > 0 && <p>« Mettre à jour » vaut aussi pour {rivals.map((t) => `« ${called(t)} »`).join(' et ')}, le même jour.</p>}
+          {!nights && (comparing ? days(trip.answers) : <button className="link" onClick={() => setComparing(true)}>Comparer les prochains jours</button>)}
           <ReportNote met={met} line={line} onPick={(m) => {
             setFollowing(false)
             if (snap === 'full') setSnap('half')
@@ -643,15 +772,27 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
             <section className="timing">
               <div className="outing">
                 <h3>Horaire</h3>
-                <select value={sport} onChange={(e) => onTiming({ sport: e.target.value as Sport })} aria-label="Sport, pour l'allure">
+                <select value={sport} onChange={(e) => onChange({ sport: e.target.value as Sport })} aria-label="Sport, pour l'allure">
                   {(Object.keys(SPORTS) as Sport[]).map((id) => <option key={id} value={id}>{SPORTS[id].label}</option>)}
                 </select>
               </div>
-              <BackPicker back={trip.back ?? null} start={trip.start} onChange={(b) => onTiming({ back: b ?? undefined })} />
+              <BackPicker back={trip.back ?? null} start={trip.start} onChange={(b) => onChange({ back: b ?? undefined })} />
               {plan ? <ScheduleView paced={!!pace} plan={plan} line={line} stops={stops} />
                 : <p>{line.some((p) => p.ele !== null) ? 'Trop long pour une seule journée : pas d\'horaire.' : 'Altitudes indisponibles : pas d\'horaire.'}</p>}
             </section>
           )}
+          <DecisionList
+            list={decided} line={line} plan={plan} method={settings.method.toUpperCase()}
+            onPick={(d) => {
+              setFollowing(false)
+              setStage(null)
+              setPicked(d.passage.from)
+              if (snap === 'full') setSnap('half')
+              setTarget({ points: path.slice(d.i, d.passage.to + 1) })
+            }}
+            done={(d) => checked[d.i] ?? []} onToggle={toggle}
+            onSwitch={rivals.filter((t) => t.role !== 'goal').map((t) => ({ name: called(t), go: () => onSwitch(t) }))}
+          />
           <button className="watch" onClick={() => setContact(true)}>
             <UserCheck size={18} />
             Prévenir un proche
@@ -679,7 +820,7 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
             picked={picked}
             onPick={show}
           />}
-          <button className="watch" onClick={onWatch}>
+          <button className="watch" onClick={() => onWatch(decisionMarks(decided, line, plan))}>
             <Watch size={18} />
             Envoyer vers ma montre
           </button>
@@ -691,6 +832,7 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
             <CircleUserRound size={18} />
             Mes traces
           </button>
+          <h3>Ajouter un repli ou une autre sortie</h3>
           <div className="others">
             <button onClick={onCreate}>
               <WandSparkles size={18} />
@@ -704,7 +846,7 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
               <Upload size={18} />
               GPX
             </button>
-            <button onClick={onForget}>
+            <button onClick={onForget} disabled={step !== null}>
               <Trash2 size={18} />
               Supprimer
             </button>
@@ -725,9 +867,27 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onW
       )}
       {rescue && <Rescue line={line} onClose={() => setRescue(false)} />}
       {reviewing && <ReviewDialog sport={sport} onPace={() => tick((n) => n + 1)} onClose={() => setReviewing(false)} />}
-      {contact && <ContactDialog name={trip.name} sport={sport} line={line} start={trip.start} plan={plan} onClose={() => setContact(false)} />}
+      {contact && <ContactDialog name={trip.name} sport={sport} line={line} start={trip.start} plan={plan} others={rivals} onClose={() => setContact(false)} />}
       {tour && <Tour id="field" onClose={() => setTour(false)} />}
     </div>
+  )
+}
+
+/** Point de décision tout proche : l'heure limite, et la liste à ouvrir. */
+function Ahead({ list, line, plan, i, onOpen }: { list: Decision[]; line: Sample[]; plan: Plan | null; i: number; onOpen(k: number): void }) {
+  const k = list.findIndex((d) => line[d.i].d - line[i].d > -60 && line[d.i].d - line[i].d < 300)
+  if (k < 0) return null
+  const limit = limitAt(plan, list[k].i)
+  const gap = line[list[k].i].d - line[i].d
+  const over = limit !== null && Date.now() > limit
+  return (
+    <button className={`ahead ${over ? 'over' : ''}`} onClick={() => onOpen(k)}>
+      <i>{k + 1}</i>
+      <span>
+        <b>{gap < 60 ? 'Point de décision' : `Décision dans ${far(gap)}`}</b>
+        <small>{limit === null ? 'À vérifier avant de continuer' : over ? `Heure limite dépassée (${clock(limit, true)}) : rentre` : `À quitter avant ${clock(limit, true)}`}</small>
+      </span>
+    </button>
   )
 }
 

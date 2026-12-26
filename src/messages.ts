@@ -32,7 +32,7 @@ export const readField = (v: string) => parisTime(v.slice(0, 10), Number(v.slice
 /** Deux heures après l'arrivée prévue, à la demi-heure suivante. */
 export const alarmFor = (p: Plan) => Math.ceil((p.end + 2 * 3600_000) / 1800_000) * 1800_000
 
-export function outingText({ name, sport, line, start, plan, alarm, note }: { name: string; sport: Sport; line: Sample[]; /** AAAA-MM-JJTHH:MM. */ start: string; plan: Plan | null; alarm: number; note: string }): string {
+export function outingText({ name, sport, line, start, plan, alarm, note, others = [] }: { name: string; sport: Sport; line: Sample[]; /** AAAA-MM-JJTHH:MM. */ start: string; plan: Plan | null; alarm: number; note: string; /** Autres itinéraires prêts pour le même jour. */ others?: { name: string; line: Sample[] }[] }): string {
   const begin = readField(start)
   const high = line.reduce((a, b) => ((b.ele ?? -Infinity) > (a.ele ?? -Infinity) ? b : a))
   return [
@@ -40,6 +40,7 @@ export function outingText({ name, sport, line, start, plan, alarm, note }: { na
     `Départ : ${date(begin)} vers ${clock(begin)}, ici : ${link([line[0].lon, line[0].lat])}`,
     high.ele !== null && `Point haut : ${link([high.lon, high.lat])}`,
     plan && `Retour prévu vers ${clock(plan.end)}.`,
+    ...others.map((o) => `Si je change de plan : ${o.name.trim() || 'sans nom'}, au départ de ${link([o.line[0].lon, o.line[0].lat])}`),
     note.trim(),
     `Sans nouvelles de moi ${date(alarm)} à ${clock(alarm)}, essaie de m'appeler, puis appelle le 112 et donne ce message.`,
   ].filter(Boolean).join('\n').replaceAll('\u00a0', ' ')

@@ -49,6 +49,9 @@ import { ContactDialog } from './ContactDialog'
 import type { Content } from './account'
 import { active, crossings } from './quiet'
 import { QuietNote } from './QuietNote'
+import { DayCompare } from './DayCompare'
+import { decisionMarks, decisions } from './decision'
+import { DecisionList } from './DecisionList'
 import { isBack, overnight, schedule, sightStops } from './schedule'
 import { BackPicker, ScheduleView } from './ScheduleView'
 import { SendDialog } from './SendDialog'
@@ -434,7 +437,7 @@ export function App() {
     () => (exposures.state === 'ok' ? passages(samples, exposures.value, loading?.sectors ?? []) : []),
     [samples, exposures, loading],
   )
-  const [avalanche, retryAvalanche] = useAvalanche(line, snowy)
+  const [avalanche, retryAvalanche] = useAvalanche(line, snowy || (risky && tab === 'weather'))
   const start = startTime(outing)
   const [quiet, retryQuiet] = useQuiet(calm || line.length > 1)
   const crossed = useMemo(() => (quiet.state === 'ok' && line.length > 1 ? crossings(line, quiet.value, start) : NOTHING), [quiet, line, start])
@@ -499,6 +502,7 @@ export function App() {
     () => (exposures.state === 'ok' ? { line, samples, exposures: exposures.value, passages: found, ratings, verdicts, risks, ...ground, zones: zones.state === 'ok' ? true : zones.state === 'error' ? false : null } : null),
     [exposures, line, samples, found, ratings, verdicts, risks, ground, zones],
   )
+  const decided = useMemo(() => (fresh && !routing ? decisions(samples, fresh.exposures, fresh.passages, fresh.verdicts) : []), [fresh, routing, samples])
   const [kept, setKept] = useState<{ now: Analysis; before: Totals | null } | null>(null)
   useEffect(() => {
     if (fresh) setKept((k) => ({ now: fresh, before: !k ? null : k.now.line === fresh.line ? k.before : totals(k.now) }))
@@ -533,7 +537,7 @@ export function App() {
     setTarget({ points: aside ? [...spots[i], aside] : spots[i], close: true })
   }
 
-  const keyed = useMemo(() => (tab === 'hazard' && snowy && keyPoints ? keyPoints.located.map((k): LonLat => [line[k.i].lon, line[k.i].lat]) : NO_KEYS), [tab, snowy, keyPoints, line])
+  const keyed = useMemo(() => (tab === 'hazard' && snowy && keyPoints ? keyPoints.located.map((k): LonLat => [line[k.i].lon, line[k.i].lat]) : tab === 'schedule' && decided.length ? decided.map((d): LonLat => [line[d.i].lon, line[d.i].lat]) : NO_KEYS), [tab, snowy, keyPoints, line, decided])
   // Gardé tel quel entre deux analyses : suivre le profil du doigt ne doit pas tout redessiner.
   const keyChart = useMemo(() => {
     if (!keyPoints || !places || exposures.state !== 'ok' || !line.length) return null
@@ -726,7 +730,9 @@ export function App() {
   }
   const exportFile = () => {
     const title = name.trim() || 'Trace'
-    download(title, toGpx(title, samples, trek?.guide ? trek.guide.marks.map((m) => ({ name: m.text, at: m.aside ?? m.at })) : trek?.nights.map((n, i) => ({ name: `Nuit ${i + 1} : ${n.name}`, at: n.at }))))
+    const places = trek?.guide ? trek.guide.marks.map((m) => ({ name: m.text, at: m.aside ?? m.at })) : (trek?.nights.map((n, i) => ({ name: `Nuit ${i + 1} : ${n.name}`, at: n.at })) ?? [])
+    const plan = trek?.nights.length || overnight(trek?.guide) ? null : schedule(samples, sport, start, back)
+    download(title, toGpx(title, samples, [...places, ...decisionMarks(decided, samples, plan)]))
     count('Export GPX')
   }
 
@@ -821,6 +827,7 @@ export function App() {
       cursor={cursor}
       message={message}
       bands={bands}
+      stops={tab === 'schedule' ? decided.map((d) => d.i) : undefined}
       focus={stepAt === null ? null : parts?.[stepAt]}
       note={(i) => {
         const e = exposures.state === 'ok' ? exposures.value[i] : undefined
@@ -1083,10 +1090,16 @@ export function App() {
         {tab === 'weather' && (
           <WeatherTable weather={shownWeather} outing={outing} low={ends.low} high={ends.high} onRetry={again.weather} />
         )}
+        {tab === 'weather' && ends.high && settled && !routing && !(trek?.nights.length || overnight(trek?.guide)) && (
+          <DayCompare line={samples} sport={sport} back={back} outing={outing} each={avalanche.state === 'ok' ? avalanche.value.each : NOTHING} answers={avalanche.state === 'ok' ? avalanche.value.answers : NOTHING} onPick={setOuting} />
+        )}
         {tab === 'schedule' && <BackPicker back={back} start={start} onChange={setBack} />}
         {tab === 'schedule' && (timetable ? <ScheduleView paced={!!pace} plan={timetable} line={samples} stops={stops} /> : (
           <p className="empty">{!settled || routing ? 'Calcul en cours…' : stats.ready ? 'Trop long pour une seule journée : pas d\'horaire.' : 'Altitudes indisponibles : pas d\'horaire.'}</p>
         ))}
+        {tab === 'schedule' && settled && !routing && (
+          <DecisionList list={decided} line={samples} plan={timetable} method={settings.method.toUpperCase()} onPick={(d) => setTarget({ points: line.slice(d.i, d.passage.to + 1).map((p): LonLat => [p.lon, p.lat]), close: true })} />
+        )}
         {tab === 'schedule' && settled && !routing && <button className="link" onClick={() => setContact(true)}>Prévenir un proche</button>}
         {tab === 'schedule' && <button className="link" onClick={() => setReviewing(true)}>Retour de sortie : adapter à mon rythme</button>}
       </div>

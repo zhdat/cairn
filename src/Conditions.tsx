@@ -7,7 +7,7 @@ import { fetchWebcams, type Webcam } from './webcams'
 import { fetchBulletin, locate, type Answer } from './bra'
 import { inDays, LAST_FORECAST } from './season'
 import { analyse, type Exposure } from './terrain'
-import { weather, type Place, type Weather } from './weather'
+import { outlook, weather, type Outlook, type Place, type Weather } from './weather'
 
 export type Async<T> = { state: 'idle' | 'loading' } | { state: 'error'; error: unknown } | { state: 'ok'; value: T }
 
@@ -51,6 +51,9 @@ export function useWeather(low: Place | null, high: Place | null, active: boolea
   const key = low && high ? JSON.stringify([low, high]) : null
   return useAsync<Weather>(key, active && key !== null, () => weather(low!, high!))
 }
+
+export const useOutlook = (low: Place | null, high: Place | null) =>
+  useAsync<Outlook>(low && high ? JSON.stringify([low, high]) : null, low !== null && high !== null, () => outlook(low!, high!))
 
 export type Avalanche = { each: (number | null)[]; answers: Answer[] }
 export function useAvalanche(line: { lon: number; lat: number }[], active: boolean): [Async<Avalanche>, () => void] {

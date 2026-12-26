@@ -28,6 +28,7 @@ test('le message à un proche dit où, quand, et quand s\'inquiéter', () => {
   expect(text).toContain('Col, 8 km, point haut 2000 m')
   expect(text).toContain('Départ : vendredi 15 janvier vers 8 h 00, ici : https://www.google.com/maps?q=45.00000,6.00000')
   expect(text).toMatch(/\nAvec Lou\.\nSans nouvelles de moi vendredi 15 janvier à 14 h 30/)
+  expect(outingText({ name: 'Col', sport: 'ski', line, start, plan, alarm, note: '', others: [{ name: 'Forêt', line }] })).toContain('Si je change de plan : Forêt, au départ de https://')
   // Plusieurs jours : pas d'heure de retour inventée.
   expect(outingText({ name: '', sport: 'hike', line, start, plan: null, alarm, note: '' })).not.toContain('Retour prévu')
 })

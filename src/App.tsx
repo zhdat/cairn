@@ -3,7 +3,7 @@ import {
   PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, Undo2, Upload, WandSparkles, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnownZones, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
+import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnownZones, useQuiet, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
 import { MethodControls, OutingPicker, SafeDistance, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
 import { cause, CAUSES, type Avalanche, type Cause } from './avalanches'
 import { createCursor } from './cursor'
@@ -40,6 +40,8 @@ import { useTraces } from './useTraces'
 import { AccountDialog } from './AccountDialog'
 import { ContactDialog } from './ContactDialog'
 import type { Content } from './account'
+import { active, crossings } from './quiet'
+import { QuietNote } from './QuietNote'
 import { isBack, overnight, schedule, sightStops } from './schedule'
 import { BackPicker, ScheduleView } from './ScheduleView'
 import { SendDialog } from './SendDialog'
@@ -207,6 +209,7 @@ export function App() {
   const [dangerState, setDangerState] = useState<PastState>('loading')
   const [cams, setCams] = useState(false)
   const [webcams, retryWebcams] = useWebcams(cams)
+  const [calm, setCalm] = useState(false)
   /** Bulletin au centre de la carte ; `undefined` tant qu'il charge, null hors des massifs suivis. */
   const [centre, setCentre] = useState<Answer | null | undefined>()
   useEffect(() => {
@@ -375,6 +378,10 @@ export function App() {
   )
   const [avalanche, retryAvalanche] = useAvalanche(line, snowy)
   const start = startTime(outing)
+  const [quiet, retryQuiet] = useQuiet(calm || line.length > 1)
+  const crossed = useMemo(() => (quiet.state === 'ok' && line.length > 1 ? crossings(line, quiet.value, start) : NOTHING), [quiet, line, start])
+  // Une zone traversée se voit toujours ; les autres, avec leur calque.
+  const calmed = useMemo(() => (calm && quiet.state === 'ok' ? quiet.value.filter((z) => active(z, start)) : crossed.map((c) => c.zone)), [calm, quiet, crossed, start])
   // Un bulletin qui ne couvre pas la sortie n'est appliqué nulle part.
   const bulletins = useMemo(() => {
     const answers = avalanche.state === 'ok' ? avalanche.value.answers : []
@@ -918,6 +925,8 @@ export function App() {
         />
       )}
       {riskLine}
+      <QuietNote found={crossed} line={samples} onPick={(p) => setTarget({ points: p, close: true })} />
+      {quiet.state === 'error' && <p className="quiet-off">Zones sensibles pour la faune non vérifiées. <button className="link" onClick={retryQuiet}>Réessayer</button></p>}
       <div className="tabs" role="tablist" aria-label="Analyse de la trace">
         {tabs.map(([id, label]) => (
           <button
@@ -1070,6 +1079,7 @@ export function App() {
         known={known && !scenic}
         traces={traces}
         past={past && !scenic}
+        quiet={scenic ? NOTHING : calmed}
         seen={scenic ? NOTHING : reported}
         nights={(!scenic && trek?.nights) || NO_NIGHTS}
         park={scenic ? undefined : trek?.guide?.marks.find((m) => m.kind === 'park')?.aside}
@@ -1358,6 +1368,16 @@ export function App() {
             </p>
             <More>
               <p>D'après les témoignages, photos et traces au sol de la carte CLPA.</p>
+            </More>
+          </Overlay>
+          <Overlay label="Zones sensibles pour la faune" on={calm} onChange={setCalm}>
+            <p>
+              {quiet.state === 'loading' && <b>Chargement… </b>}
+              {quiet.state === 'error' && <><b>Biodiv'Sports ne répond pas. </b><button className="link" onClick={retryQuiet}>Réessayer</button> </>}
+              <span className="calm">En vert sombre</span> : zones de quiétude et espaces réglementés le jour de ta sortie. Touche une zone pour en savoir plus.
+            </p>
+            <More>
+              <p>D'après Biodiv'Sports (LPO et gestionnaires d'espaces naturels). Une zone absente de la carte peut quand même être protégée.</p>
             </More>
           </Overlay>
           <Overlay label="Webcams" on={cams} onChange={(on) => (setCams(on), on && setDrawing(false))}>

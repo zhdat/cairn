@@ -625,3 +625,20 @@ html { background: #14202b; }
 .contact label { display: grid; gap: 4px; width: 100%; font-weight: 600; text-align: left; }
 .contact :is(input, textarea) { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; font: inherit; font-size: 16px; font-weight: 400; resize: vertical; }
 .contact pre { width: 100%; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--soft); font: inherit; font-size: 14px; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.quiet { flex: none; margin-top: 8px; padding: 0 12px; border-radius: 10px; background: color-mix(in srgb, #0f766e 14%, var(--surface)); font-size: 14px; }
+.quiet summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; font-weight: 600; }
+.quiet summary::after { content: '›'; margin-left: auto; transform: rotate(90deg); }
+.quiet[open] { max-height: 45dvh; overflow: auto; padding-bottom: 12px; }
+.quiet[open] summary::after { transform: rotate(-90deg); }
+.quiet ul { display: grid; gap: 10px; margin-bottom: 10px; }
+.quiet li { display: grid; gap: 2px; }
+.quiet li button { display: grid; text-align: left; }
+.quiet small { font-size: 13px; color: var(--muted); }
+.quiet a { color: inherit; }
+.quiet.closed, .calm-here.closed { background: var(--alert-soft); }
+.quiet-off { flex: none; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.phone .quiet { margin: 12px 0; }
+.calm-here { padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, #0f766e 14%, var(--surface)); }
+.layers .calm { font-weight: 600; color: #0f766e; }
+@media (prefers-color-scheme: dark) { .layers .calm { color: #5cc4b8; } }

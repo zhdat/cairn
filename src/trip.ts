@@ -8,6 +8,7 @@ import { elevations } from './ign'
 import { judgeAll, type Settings } from './method'
 import { canStore, keepTiles } from './offline'
 import type { Analysis } from './Panels'
+import { fetchQuiet, near, type Zone } from './quiet'
 import { avalancheSeason } from './season'
 import type { Sport } from './sport'
 import { summarize } from './summary'
@@ -25,6 +26,8 @@ export type Trip = {
   tooLong: boolean
   /** Points situés dans une zone d'avalanche connue ; null si elles n'ont pas pu être lues. */
   known: boolean[] | null
+  /** Zones sensibles autour de la trace, toutes saisons ; null si elles n'ont pas pu être lues. */
+  quiet?: Zone[] | null
   /** Massif de chaque point, et bulletins. */
   each: (number | null)[]
   answers: Answer[]
@@ -76,6 +79,8 @@ export async function prepare(
     ))
   const known = old?.known ?? (await attempt<boolean[] | null>(() => knownAt(line), null))
 
+  const quiet = await attempt<Zone[] | null>(async () => near(line, await fetchQuiet()), old?.quiet ?? null)
+
   onStep('Bulletin avalanche et météo…')
   const { each, massifs } = await locate(line)
   const fetched = await Promise.all(massifs.map((m) => fetchBulletin(m, signal)))
@@ -88,7 +93,7 @@ export async function prepare(
   onStep('Carte…')
   const missing = await attempt(() => keepTiles(line, signal, (done, all) => onStep(`Carte : ${Math.floor((done / all) * 100)} %`)), 1)
 
-  const trip: Trip = { name: from.name, line, start, exposures, tooLong, known, each, answers, weather: forecast, missing, guide: from.guide, sport: from.sport, back: from.back }
+  const trip: Trip = { name: from.name, line, start, exposures, tooLong, known, quiet, each, answers, weather: forecast, missing, guide: from.guide, sport: from.sport, back: from.back }
   await save(trip)
   return trip
 }

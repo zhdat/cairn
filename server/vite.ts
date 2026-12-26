@@ -6,6 +6,7 @@ import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
 import { parcours } from './parcours.ts'
+import { quiet } from './quiet.ts'
 import { transfers } from './transfer.ts'
 import { webcams } from './webcams.ts'
 
@@ -36,6 +37,11 @@ export function bra(): Plugin {
     middlewares.use('/api/webcams', async (_, res) => {
       const r = await cams()
       res.writeHead(r.status, { 'Content-Type': r.type }).end(r.body)
+    })
+    const calm = quiet(join(dir, 'data/quietude.json.gz'))
+    middlewares.use('/api/quietude', async (_, res) => {
+      const r = await calm()
+      res.writeHead(r.status, { 'Content-Type': r.type, ...(r.encoding && { 'Content-Encoding': r.encoding }) }).end(r.body)
     })
     const clpa = zones(join(dir, 'data/clpa'))
     middlewares.use('/api/clpa/', async (req, res) => {

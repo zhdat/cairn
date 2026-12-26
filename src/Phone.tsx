@@ -19,6 +19,8 @@ import { OutingPicker, Vigilance, type Analysis } from './Panels'
 import { JudgedKey } from './JudgedKey'
 import { PhoneMap } from './PhoneMap'
 import { km, metres, Profile } from './Profile'
+import { active, crossings } from './quiet'
+import { QuietNote } from './QuietNote'
 import { Rescue } from './Rescue'
 import { Scanner } from './Scanner'
 import { Sheet, type Snap } from './Sheet'
@@ -382,6 +384,9 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
     [trip.guide, line, analysis],
   )
 
+  const quiet = useMemo(() => (trip.quiet ?? []).filter((z) => active(z, trip.start)), [trip.quiet, trip.start])
+  const crossed = useMemo(() => crossings(line, quiet, trip.start), [line, quiet, trip.start])
+  const calm = on && crossed.find((c) => c.spans.some((s) => s.from <= on.i && s.to >= on.i))
   const [rescue, setRescue] = useState(false)
   const [contact, setContact] = useState(false)
   const [snap, setSnap] = useState<Snap>('peek')
@@ -433,7 +438,7 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
   return (
     <div className="app narrow phone">
       <PhoneMap
-        asides={asides} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
+        asides={asides} quiet={quiet} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
         cursor={cursor} points={line}
         bottom={snap === 'peek' ? peek : innerHeight * 0.5}
         onDrag={() => setFollowing(false)}
@@ -480,6 +485,7 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
             <Now trip={trip} analysis={analysis} fix={fix} trouble={trouble} spot={spot} onShow={show} method={settings.method.toUpperCase()} />
           )}
           {on && fix && live && <Clock plan={live} i={on.i} seen={fix.time} planned={planned} away={line[on.i].d} left={line.at(-1)!.d - line[on.i].d} />}
+          {calm && <p className={`calm-here ${calm.zone.closed ? 'closed' : ''}`} role="status"><b>{calm.zone.closed ? 'Zone interdite à pied' : 'Zone sensible'}</b> {calm.zone.name}</p>}
           {on && spots.length > 1 && (
             <button className="again" onClick={() => progress(line[spots[(spots.indexOf(on) + 1) % spots.length].i].d)}>
               La trace passe {spots.length} fois ici, tu es au km {km(line[on.i].d)}. <u>Changer</u>
@@ -519,6 +525,12 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
               {step ? 'En cours…' : 'Mettre à jour'}
             </button>
           </div>
+          <QuietNote found={crossed} line={line} onPick={(points) => {
+            setFollowing(false)
+            if (snap === 'full') setSnap('half')
+            setTarget({ points })
+          }} />
+          {!trip.quiet && <p>Zones sensibles pour la faune non vérifiées : touche « Mettre à jour » avec du réseau.</p>}
           {!nights && (
             <section className="timing">
               <div className="outing">

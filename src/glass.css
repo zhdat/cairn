@@ -34,6 +34,8 @@
 }
 .glass :is(.side, .strip, .layers, .legend, .sun-bar, .notice, .snow-date, .show-strip) { background-color: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 .glass :is(.search, .toolbar, .reopen, .map-buttons button), .glass .map .maplibregl-ctrl-group { background-color: var(--glass-thin); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+/* Le secours reste rouge et opaque : il doit se voir sur toutes les cartes. */
+.glass .map-buttons .sos { background-color: #c4002f; }
 /* Une liste ouverte cache ce qu'elle recouvre : on y lit, on n'y regarde pas la carte. */
 .glass .search:has(ul) { background-color: var(--glass-thick); }
 .glass :is(.menu ul, .maplibregl-popup-content, .pin span) { background-color: var(--glass-thick); }

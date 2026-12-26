@@ -1,6 +1,7 @@
-import { Bike, CircleUserRound, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
+import { Bike, ChartNoAxesColumn, CircleUserRound, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, UserCheck, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AccountDialog } from './AccountDialog'
+import { ContactDialog } from './ContactDialog'
 import { guideOf, type Content } from './account'
 import { createCursor } from './cursor'
 import { nextOuting, startTime } from './Conditions'
@@ -18,14 +19,20 @@ import { OutingPicker, Vigilance, type Analysis } from './Panels'
 import { JudgedKey } from './JudgedKey'
 import { PhoneMap } from './PhoneMap'
 import { km, metres, Profile } from './Profile'
+import { active, crossings } from './quiet'
+import { QuietNote } from './QuietNote'
+import { ReviewDialog } from './ReviewDialog'
+import { Rescue } from './Rescue'
 import { Scanner } from './Scanner'
 import { Sheet, type Snap } from './Sheet'
+import { clock, overnight, progress as progressOn, schedule, sightStops, type Plan } from './schedule'
+import { BackPicker, ScheduleView } from './ScheduleView'
 import { daysTo, tooFar } from './season'
 import { toWatch } from './share'
-import { SPORTS, type Sport } from './sport'
+import { adopt, hours, paceOf, SPORTS, type Sport } from './sport'
 import { Tour, toured } from './Tour'
 import { SECTORS, sector, TooLong } from './terrain'
-import { assess, forget, inSeason, load, outdated, prepare, type Trip } from './trip'
+import { assess, forget, inSeason, load, outdated, prepare, save, type Trip } from './trip'
 import { idOf } from './route'
 import { clean, codeIn, receiveTrace, type Trace } from './transfer'
 import { usePosition, type Fix, type Trouble } from './usePosition'
@@ -51,10 +58,10 @@ function savedReached(trip: Trip): number {
 }
 
 /** La sortie, telle qu'on l'enregistre dans le compte : elle s'ouvrira aussi sur l'ordinateur. */
-function contentOf({ name, line, guide }: Trip): Content {
+function contentOf({ name, line, guide, sport, back }: Trip): Content {
   const points = simplify(line.map((p): LonLat => [p.lon, p.lat]))
   const known = line.flatMap((p) => (p.ele === null ? [] : [p.ele]))
-  return { name, points, track: points, distance: line.at(-1)!.d, up: known.length > 1 ? climb(known).up : null, trek: guide ? { points: idOf(points), days: [], nights: [], guide } : null }
+  return { name, ...(sport && { sport }), ...(back && { back }), points, track: points, distance: line.at(-1)!.d, up: known.length > 1 ? climb(known).up : null, trek: guide ? { points: idOf(points), days: [], nights: [], guide } : null }
 }
 
 export function Phone() {
@@ -63,6 +70,7 @@ export function Phone() {
   /** Trace importée, pas encore préparée. */
   const [draft, setDraft] = useState<Trace | null>(null)
   const [scanning, setScanning] = useState(false)
+  const [rescue, setRescue] = useState(false)
   const [creating, setCreating] = useState(false)
   const [account, setAccount] = useState(false)
   const [more, setMore] = useState<More | null>(null)
@@ -94,7 +102,9 @@ export function Phone() {
     setScanning(false)
     setNotice('Réception de la trace…')
     try {
-      setDraft(await receiveTrace(code))
+      const trace = await receiveTrace(code)
+      if (trace.sport && trace.pace) adopt(trace.sport, trace.pace)
+      setDraft(trace)
       setNotice(null)
     } catch (e) {
       setNotice(failure(e))
@@ -166,7 +176,7 @@ export function Phone() {
       current={trip && !draft ? () => contentOf(trip) : null}
       linked={null}
       onOpen={(c) => {
-        const t = clean({ name: c.name, points: c.track, guide: guideOf(c) })
+        const t = clean({ name: c.name, points: c.track, guide: guideOf(c), sport: c.sport, back: c.back })
         if (t) (setDraft(t), setNotice(null))
         else setNotice('Cette trace enregistrée est illisible.')
       }}
@@ -207,7 +217,7 @@ export function Phone() {
       <main className="welcome short">
         <h1>Choisis un itinéraire</h1>
         {found.map((p, i) => (
-          <button key={i} className="second option" onClick={() => (setOuting({ day: Math.max(0, daysTo(p.date)), hour: 8 }), setDraft({ name: p.name, points: p.track, guide: p.guide }), setFound(null))}>
+          <button key={i} className="second option" onClick={() => (setOuting({ day: Math.max(0, daysTo(p.date)), hour: 8 }), setDraft({ name: p.name, points: p.track, guide: p.guide, sport }), setFound(null))}>
             <b>{p.name}</b>
             <Origin p={p} />
             <span>{brief(p)}</span>
@@ -232,6 +242,11 @@ export function Phone() {
           step={step}
           notice={message}
           outing={<OutingPicker outing={outing} onChange={setOuting} />}
+          onTiming={(change) => {
+            const next = { ...trip, ...change }
+            setTrip(next)
+            save(next).catch(console.error)
+          }}
           onUpdate={() => run(trip)}
           onWatch={async () => {
             if ((await toWatch(trip)) === 'saved') setNotice('GPX téléchargé : ouvre-le depuis tes téléchargements avec Garmin Connect, Coros ou l\'application de ta montre.')
@@ -278,6 +293,7 @@ export function Phone() {
       ) : (
         <>
           <h1>Cairn</h1>
+          {rescue && <Rescue onClose={() => setRescue(false)} />}
           <p>Importe la trace préparée sur ton ordinateur. Sur le terrain, tu verras où tu en es et les passages à surveiller, même sans réseau.</p>
           <button className="primary" onClick={() => setScanning(true)}>
             <QrCode size={20} />
@@ -297,6 +313,7 @@ export function Phone() {
           </button>
           <p>Le QR code s'affiche sur l'ordinateur avec « Envoyer sur le téléphone », à côté du nom de la trace.</p>
           {elsewhere && <p>Ajoute d'abord Cairn à ton écran d'accueil et ouvre-le de là : une sortie préparée dans le navigateur peut ne pas s'y retrouver.</p>}
+          <button className="link" onClick={() => setRescue(true)}>Secours : appeler et donner ma position</button>
           {!canStore() && <p className="problem">Adresse sans HTTPS : ni la position ni le hors ligne ne fonctionneront ici.</p>}
           <GlassSwitch />
           <a href="/?complet">Ouvrir le site complet</a>
@@ -307,11 +324,12 @@ export function Phone() {
   )
 }
 
-function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan, onCreate, onAccount, onForget }: {
+function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImport, onScan, onCreate, onAccount, onForget }: {
   trip: Trip
   step: string | null
   notice: React.ReactNode
   outing: React.ReactNode
+  onTiming(change: Pick<Trip, 'sport' | 'back'>): void
   onUpdate(): void
   onWatch(): void
   onImport(): void
@@ -352,6 +370,30 @@ function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan
     if (on) progress(line[on.i].d)
   }, [fix])
 
+  /** Sans sport connu (GPX importé), la saison en propose un, à corriger dans le volet. */
+  const sport = trip.sport ?? (inSeason(trip) ? 'ski' : 'hike')
+  const pace = paceOf(sport)
+  const nights = overnight(trip.guide)
+  const plan = useMemo(() => (nights ? null : schedule(line, sport, trip.start, trip.back)), [nights, line, sport, trip.start, trip.back, pace])
+  // Sortie faite un autre jour que prévu : la nuit est celle d'aujourd'hui, et le retard n'a plus de sens.
+  const today = now().slice(0, 10)
+  const planned = today === trip.start.slice(0, 10)
+  const live = useMemo(() => (nights ? null : planned ? plan : schedule(line, sport, today + trip.start.slice(10), trip.back)), [nights, planned, plan, line, sport, today, trip.start, trip.back, pace])
+  const stops = useMemo(
+    () => [
+      ...sightStops(trip.guide, line),
+      ...[...(analysis?.passages ?? [])].sort((a, b) => b.slope - a.slope).slice(0, 5)
+        .map((p) => ({ i: p.from, name: p.kind === 'steep' ? `Pente raide, ${Math.round(p.slope)}°` : 'Sous une pente raide' })),
+    ],
+    [trip.guide, line, analysis],
+  )
+
+  const quiet = useMemo(() => (trip.quiet ?? []).filter((z) => active(z, trip.start)), [trip.quiet, trip.start])
+  const crossed = useMemo(() => crossings(line, quiet, trip.start), [line, quiet, trip.start])
+  const calm = on && crossed.find((c) => c.spans.some((s) => s.from <= on.i && s.to >= on.i))
+  const [rescue, setRescue] = useState(false)
+  const [contact, setContact] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
   const [snap, setSnap] = useState<Snap>('peek')
   // Qui s'est déjà situé sur une trace connaît l'application.
   const [tour, setTour] = useState(() => !locate && !toured('field'))
@@ -401,7 +443,7 @@ function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan
   return (
     <div className="app narrow phone">
       <PhoneMap
-        asides={asides} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
+        asides={asides} quiet={quiet} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
         cursor={cursor} points={line}
         bottom={snap === 'peek' ? peek : innerHeight * 0.5}
         onDrag={() => setFollowing(false)}
@@ -423,6 +465,7 @@ function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan
         >
           <LocateFixed size={22} />
         </button>
+        <button className="sos" onClick={() => setRescue(true)} aria-label="Secours">SOS</button>
       </div>
       {judged.length > 0 && (
         <div className="legend" aria-label="Légende de la trace">
@@ -446,6 +489,8 @@ function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan
           ) : (
             <Now trip={trip} analysis={analysis} fix={fix} trouble={trouble} spot={spot} onShow={show} method={settings.method.toUpperCase()} />
           )}
+          {on && fix && live && <Clock plan={live} i={on.i} seen={fix.time} planned={planned} away={line[on.i].d} left={line.at(-1)!.d - line[on.i].d} />}
+          {calm && <p className={`calm-here ${calm.zone.closed ? 'closed' : ''}`} role="status"><b>{calm.zone.closed ? 'Zone interdite à pied' : 'Zone sensible'}</b> {calm.zone.name}</p>}
           {on && spots.length > 1 && (
             <button className="again" onClick={() => progress(line[spots[(spots.indexOf(on) + 1) % spots.length].i].d)}>
               La trace passe {spots.length} fois ici, tu es au km {km(line[on.i].d)}. <u>Changer</u>
@@ -485,6 +530,29 @@ function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan
               {step ? 'En cours…' : 'Mettre à jour'}
             </button>
           </div>
+          <QuietNote found={crossed} line={line} onPick={(points) => {
+            setFollowing(false)
+            if (snap === 'full') setSnap('half')
+            setTarget({ points })
+          }} />
+          {!trip.quiet && <p>Zones sensibles pour la faune non vérifiées : touche « Mettre à jour » avec du réseau.</p>}
+          {!nights && (
+            <section className="timing">
+              <div className="outing">
+                <h3>Horaire</h3>
+                <select value={sport} onChange={(e) => onTiming({ sport: e.target.value as Sport })} aria-label="Sport, pour l'allure">
+                  {(Object.keys(SPORTS) as Sport[]).map((id) => <option key={id} value={id}>{SPORTS[id].label}</option>)}
+                </select>
+              </div>
+              <BackPicker back={trip.back ?? null} start={trip.start} onChange={(b) => onTiming({ back: b ?? undefined })} />
+              {plan ? <ScheduleView paced={!!pace} plan={plan} line={line} stops={stops} />
+                : <p>{line.some((p) => p.ele !== null) ? 'Trop long pour une seule journée : pas d\'horaire.' : 'Altitudes indisponibles : pas d\'horaire.'}</p>}
+            </section>
+          )}
+          <button className="watch" onClick={() => setContact(true)}>
+            <UserCheck size={18} />
+            Prévenir un proche
+          </button>
           {trip.guide && <GuideView guide={trip.guide} start={[line[0].lon, line[0].lat]} here={on ? line[on.i].d : undefined} picked={stage} onPick={showStage} />}
           {later && <p>Le bulletin avalanche paraît la veille : mets à jour à ce moment-là. Rien ici ne dit que le parcours est sûr.</p>}
           {season && !later && <Vigilance
@@ -512,6 +580,10 @@ function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan
             <Watch size={18} />
             Envoyer vers ma montre
           </button>
+          <button className="watch" onClick={() => setReviewing(true)}>
+            <ChartNoAxesColumn size={18} />
+            Retour de sortie
+          </button>
           <button className="watch" onClick={onAccount}>
             <CircleUserRound size={18} />
             Mes traces
@@ -538,7 +610,31 @@ function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan
           <button className="link" onClick={() => (setSnap('peek'), setTour(true))}>Revoir le tutoriel</button>
         </div>
       </Sheet>
+      {rescue && <Rescue line={line} onClose={() => setRescue(false)} />}
+      {reviewing && <ReviewDialog sport={sport} onPace={() => tick((n) => n + 1)} onClose={() => setReviewing(false)} />}
+      {contact && <ContactDialog name={trip.name} sport={sport} line={line} start={trip.start} plan={plan} onClose={() => setContact(false)} />}
       {tour && <Tour id="field" onClose={() => setTour(false)} />}
+    </div>
+  )
+}
+
+/** L'heure sur le terrain : point haut, arrivée, retard et demi-tour. */
+function Clock({ plan, i, seen, planned, away, left }: { plan: Plan; i: number; seen: number; planned: boolean; /** Mètres depuis le départ. */ away: number; /** Mètres jusqu'à l'arrivée. */ left: number }) {
+  // Au départ avant l'heure prévue, ou déjà arrivé : rien à annoncer.
+  if (left < 100 || (away < 200 && Date.now() < plan.begin)) return null
+  const { delay, end, pivot, alert } = progressOn(plan, i, seen, Date.now())
+  const place = plan.top ? 'Point haut' : 'Mi-parcours'
+  const gap = Math.abs(delay) >= 10 * 60_000 && `${hours(Math.abs(delay) / 3600_000)} ${delay > 0 ? 'de retard' : 'd\'avance'}`
+  const limit = plan.turn !== null && clock(plan.turn, true)
+  return (
+    <div className={`clock ${alert ? 'alert' : ''}`} role="status">
+      <p>
+        {[pivot !== null && `${place} vers ${clock(pivot)}`, `${pivot === null ? 'Arrivée' : 'arrivée'} vers ${clock(end)}`, planned && gap].filter(Boolean).join(' · ')}
+      </p>
+      {alert === 'over' ? <b>Heure limite de demi-tour dépassée ({limit}) : rentre.</b>
+        : alert === 'late' ? <b>Tu n'y seras pas avant l'heure limite : demi-tour à {limit} au plus tard.</b>
+        : alert === 'end' ? <b>{plan.dusk !== null && end > plan.dusk ? `Arrivée après le coucher du soleil (${clock(plan.dusk)}).` : plan.chosen ? `Arrivée après ton heure de retour (${clock(plan.limit!)}).` : `Arrivée moins d'une heure avant le coucher du soleil (${clock(plan.dusk!)}).`}</b>
+        : pivot !== null && limit && <p>Demi-tour au plus tard à {limit}</p>}
     </div>
   )
 }

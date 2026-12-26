@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { age, cause, CAUSES, type Avalanche } from './avalanches'
 import { CLPA, drawTile } from './clpa'
+import { period, QUIET_COLOR, quietData, type Zone } from './quiet'
 import { Compass } from './compass'
 import { useCursorMark, type Cursor } from './cursor'
 import type { Night } from './generate'
@@ -107,6 +108,8 @@ type Props = {
   /** Les mêmes itinéraires en lignes, vus de près. */
   traces: Traces
   past: boolean
+  /** Zones sensibles pour la faune à montrer. */
+  quiet: Zone[]
   /** Avalanches signalées à afficher. */
   seen: Avalanche[]
   /** Parcours de trail et de vélo à afficher. */
@@ -185,6 +188,22 @@ const seenData = (seen: Avalanche[]): GeoJSON.FeatureCollection => {
       geometry: { type: 'Point', coordinates: [a.lon, a.lat] },
     })),
   }
+}
+
+function quietCard(zones: Zone[]): HTMLElement {
+  const box = document.createElement('div')
+  box.className = 'seen-card'
+  for (const z of zones) {
+    const [name, text] = [document.createElement('b'), document.createElement('p')]
+    name.textContent = z.name
+    text.textContent = `Sensible ${period(z.months)}.${z.rules.length ? ` ${z.rules.join(', ')}.` : ''}`
+    box.append(name, text)
+    if (!z.url) continue
+    const a = document.createElement('a')
+    Object.assign(a, { href: z.url, target: '_blank', rel: 'noreferrer', textContent: "Ce qu'il faut savoir" })
+    box.append(a)
+  }
+  return box
 }
 
 function describe(a: Avalanche): HTMLElement {
@@ -317,6 +336,7 @@ export const MapView = memo(function MapView(props: Props) {
             maxzoom: 15,
             attribution: 'CLPA © <a href="https://www.avalanches.fr">INRAE</a>, <a href="https://www.georisques.gouv.fr">Géorisques</a>',
           },
+          quiet: { type: 'geojson', data: NOTHING, attribution: 'Zones sensibles © <a href="https://biodiv-sports.fr">Biodiv\'Sports</a> (LPO)' },
           relief: {
             type: 'raster-dem',
             tiles: [RELIEF],
@@ -370,6 +390,8 @@ export const MapView = memo(function MapView(props: Props) {
           })),
           { id: 'slopes', type: 'raster', source: 'slopes', paint: STEADY },
           { id: 'past', type: 'raster', source: 'past', layout: { visibility: 'none' }, paint: { ...STEADY, 'raster-opacity': 0.45 } },
+          { id: 'quiet', type: 'fill', source: 'quiet', filter: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false], paint: { 'fill-color': QUIET_COLOR, 'fill-opacity': 0.25 } },
+          { id: 'quiet-edge', type: 'line', source: 'quiet', paint: { 'line-color': QUIET_COLOR, 'line-width': 2, 'line-dasharray': [3, 1.5] } },
           { id: 'known', type: 'raster', source: 'known', layout: { visibility: 'none' }, paint: STEADY },
           // Comme sur l'image de l'IGN : même bleu, passages délicats en pointillés.
           ...[false, true].map((tricky): maplibregl.LineLayerSpecification => ({
@@ -663,6 +685,12 @@ export const MapView = memo(function MapView(props: Props) {
       // Plusieurs parcours suivent souvent le même chemin : on les propose tous.
       const near = p.parcours.length ? pathsAt(e.point) : []
       if (near.length) return p.onChoice({ at, routes: near })
+      const calm = p.known || !p.quiet.length ? [] : map.queryRenderedFeatures(e.point, { layers: ['quiet', 'quiet-edge'] }).map((f) => f.properties.id)
+      const zones = p.quiet.filter((z) => calm.includes(z.id))
+      if (zones.length) {
+        new maplibregl.Popup({ closeButton: false, maxWidth: '300px', focusAfterOpen: false }).setLngLat(at).setDOMContent(quietCard(zones)).addTo(map)
+        return
+      }
       if (p.known) p.onLook(at, ((2 * margin * 360) / (512 * 2 ** map.getZoom())) * Math.cos((at[1] * Math.PI) / 180))
     })
     map.doubleClickZoom.disable()
@@ -734,7 +762,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -841,6 +869,10 @@ export const MapView = memo(function MapView(props: Props) {
         set('webcams', webcams.map((w) => point([w.lon, w.lat], { id: w.id })))
       }),
     [rings, walks, webcams],
+  )
+  useEffect(
+    () => whenReady((m) => (m.getSource('quiet') as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features: quietData(quiet) })),
+    [quiet],
   )
   useEffect(
     () =>

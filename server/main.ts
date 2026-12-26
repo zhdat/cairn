@@ -9,6 +9,7 @@ import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
 import { GEOTREK, parcours } from './parcours.ts'
+import { quiet } from './quiet.ts'
 import { transfers } from './transfer.ts'
 import { webcams } from './webcams.ts'
 
@@ -49,6 +50,7 @@ setInterval(() => void avalanches(), 61 * 60_000).unref()
 
 const clpa = zones(join(DATA, 'clpa'))
 const cams = webcams(join(DATA, 'webcams.json'))
+const calm = quiet(join(DATA, 'quietude.json.gz'))
 
 const paths = parcours(join(DATA, 'parcours'))
 // Les listes nationales prennent près d'une minute : prêtes d'avance, et renouvelées une fois par mois.
@@ -126,6 +128,10 @@ const server = createServer(async (req, res) => {
   if (path === '/api/webcams') {
     const r = await cams()
     return send(r.status, r.type, r.body, r.status === 200 ? 'public, max-age=86400' : 'no-store')
+  }
+  if (path === '/api/quietude') {
+    const r = await calm()
+    return send(r.status, r.type, r.body, r.status === 200 ? 'public, max-age=86400' : 'no-store', r.encoding)
   }
   if (path.startsWith('/api/clpa/')) {
     const r = await clpa(path.slice('/api/clpa/'.length))

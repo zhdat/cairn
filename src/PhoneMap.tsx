@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { useCursorMark, type Cursor } from './cursor'
 import type { LonLat } from './geo'
 import type { Judged } from './hazard'
+import { QUIET_COLOR, quietData, type Zone } from './quiet'
 import { KEPT, keptTile, MAX_ZOOM } from './offline'
 import { JUDGED, judgedData } from './trackLayers'
 import type { Fix } from './usePosition'
@@ -30,6 +31,8 @@ type Props = {
   /** Places de tente et parking. */
   asides: { at: LonLat; park: boolean }[]
   slopes: boolean
+  /** Zones sensibles pour la faune. */
+  quiet: Zone[]
   fix: Fix | null
   /** La carte reste centrée sur la position. */
   following: boolean
@@ -69,12 +72,14 @@ export function PhoneMap(props: Props) {
         version: 8,
         sources: {
           plan: raster(KEPT('plan'), 5), slopes: raster(KEPT('slopes'), 11),
-          track: geojson(), spot: geojson(), judged: geojson(), ends: geojson(), accuracy: geojson(), here: geojson(),
+          quiet: geojson(), track: geojson(), spot: geojson(), judged: geojson(), ends: geojson(), accuracy: geojson(), here: geojson(),
         },
         layers: [
           { id: 'blank', type: 'background', paint: { 'background-color': '#dfe5e9' } },
           { id: 'plan', type: 'raster', source: 'plan', paint: steady },
           { id: 'slopes', type: 'raster', source: 'slopes', layout: { visibility: 'none' }, paint: { ...steady, 'raster-opacity': 0.45 } },
+          { id: 'quiet', type: 'fill', source: 'quiet', filter: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false], paint: { 'fill-color': QUIET_COLOR, 'fill-opacity': 0.25 } },
+          { id: 'quiet-edge', type: 'line', source: 'quiet', paint: { 'line-color': QUIET_COLOR, 'line-width': 2, 'line-dasharray': [3, 1.5] } },
           // Même halo que sur ordinateur, sous la trace et ses couleurs.
           ...[['#fff', 38], ['#00b0f0', 30]].map(([color, width], i): maplibregl.LineLayerSpecification => ({
             id: `spot-${i}`,
@@ -104,7 +109,7 @@ export function PhoneMap(props: Props) {
     return () => map.remove()
   }, [])
 
-  const { asides, line, judged, spot, slopes, fix, following, cursor, points, target, bottom } = props
+  const { asides, quiet, line, judged, spot, slopes, fix, following, cursor, points, target, bottom } = props
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
     if (map.getLayer('here')) {
@@ -120,6 +125,7 @@ export function PhoneMap(props: Props) {
   useEffect(() => set('track', line.length ? [path(line)] : []), [line])
   useEffect(() => set('ends', line.length ? [point(line.at(-1)!, { start: false }), point(line[0], { start: true }), ...asides.map(({ at, park }) => point(at, { park }))] : []), [line, asides])
   useEffect(() => whenReady((m) => (m.getSource('judged') as maplibregl.GeoJSONSource).setData(judgedData(judged))), [judged])
+  useEffect(() => set('quiet', quietData(quiet)), [quiet])
   useEffect(() => set('spot', spot.length ? [path(spot)] : []), [spot])
   useCursorMark(mapRef, cursor, points)
   useEffect(() => set('here', fix ? [point(fix.at)] : []), [fix])

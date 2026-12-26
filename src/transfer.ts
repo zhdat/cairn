@@ -1,8 +1,10 @@
 import type { LonLat } from './geo'
 import type { Guide } from './guide'
+import { isBack } from './schedule'
+import { isPace, SPORTS, type Pace, type Sport } from './sport'
 import { newKey, open, seal } from './vault'
 
-export type Trace = { name: string; points: LonLat[]; guide?: Guide }
+export type Trace = { name: string; points: LonLat[]; guide?: Guide; sport?: Sport; /** Retour au plus tard, HH:MM. */ back?: string; /** Rythme de la personne pour ce sport. */ pace?: Pace }
 
 export const isLonLat = (p: unknown): p is LonLat => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 85
 /** Carnet de route ; ignoré s'il n'a pas la forme attendue. */
@@ -12,22 +14,22 @@ function cleanGuide(g: Partial<Guide> | undefined): Guide | undefined {
   return ok ? { marks: g.marks.map(({ d, at, kind, text, aside }) => ({ d, at, kind, text: text.slice(0, 300), ...(isLonLat(aside) && { aside }) })), tips: g.tips.map((t) => t.slice(0, 500)) } : undefined
 }
 
-/** Ne garde que ce qui est attendu : le nom, des coordonnées valides et le carnet de route. */
+/** Ne garde que ce qui est attendu : le nom, des coordonnées valides, le sport, l'heure de retour et le carnet de route. */
 export function clean(value: unknown): Trace | null {
   try {
-    const { name, points, guide } = value as Trace
+    const { name, points, guide, sport, back, pace } = value as Trace
     if (typeof name !== 'string' || !Array.isArray(points) || points.length < 2) return null
     const extra = cleanGuide(guide)
-    return points.every(isLonLat) ? { name: name.slice(0, 200), points, ...(extra && { guide: extra }) } : null
+    return points.every(isLonLat) ? { name: name.slice(0, 200), points, ...(extra && { guide: extra }), ...(typeof sport === 'string' && Object.hasOwn(SPORTS, sport) && { sport }), ...(isBack(back) && { back }), ...(isPace(pace) && { pace: { factor: pace.factor, hours: pace.hours } }) } : null
   } catch {
     return null
   }
 }
 
 /** Dépose la trace chiffrée sur le serveur, pour une journée, et renvoie l'adresse à mettre dans le QR code, clé comprise. */
-export async function sendTrace({ name, points, guide }: Trace, signal: AbortSignal): Promise<string> {
+export async function sendTrace({ name, points, guide, sport, back, pace }: Trace, signal: AbortSignal): Promise<string> {
   const key = newKey()
-  const body = await seal(key, { name, points: points.map((p) => p.map((v) => Number(v.toFixed(6)))), guide }, 'transfert')
+  const body = await seal(key, { name, points: points.map((p) => p.map((v) => Number(v.toFixed(6)))), guide, sport, back, pace }, 'transfert')
   const res = await fetch('/api/transfer', { method: 'POST', body, signal })
   if (!res.ok) throw new Error(res.status === 413 ? 'Trace trop longue pour être envoyée ainsi : exporte-la en GPX.' : "La trace n'a pas pu être envoyée.")
   // Après le « # », rien n'est envoyé au serveur par le navigateur.

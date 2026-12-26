@@ -44,3 +44,18 @@ export function parseGpx(xml: string): { name: string | null; points: LonLat[]; 
   const segments = all('trkseg').filter((s) => s.getElementsByTagNameNS('*', 'trkpt').length).length
   return { name: name || null, points, segments: Math.max(1, segments) }
 }
+
+export type Recorded = { at: LonLat; time: number }
+/** Trace enregistrée par une montre : les points qui ont une heure, dans l'ordre. */
+export function parseRecord(xml: string): Recorded[] {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml')
+  if (doc.getElementsByTagName('parsererror').length) throw new Error("Ce fichier n'est pas un GPX valide.")
+  const points = [...doc.getElementsByTagNameNS('*', 'trkpt')].flatMap((n): Recorded[] => {
+    const [lon, lat] = [parseFloat(n.getAttribute('lon') ?? ''), parseFloat(n.getAttribute('lat') ?? '')]
+    const time = Date.parse([...n.children].find((c) => c.localName === 'time')?.textContent?.trim() ?? '')
+    return Math.abs(lon) <= 180 && Math.abs(lat) <= 85 && Number.isFinite(time) ? [{ at: [lon, lat], time }] : []
+  })
+  const ordered = points.filter((p, i) => !i || p.time > points[i - 1].time)
+  if (ordered.length < 10) throw new Error("Ce GPX ne contient pas d'heures : prends celui enregistré par ta montre, pas celui de l'itinéraire.")
+  return ordered
+}

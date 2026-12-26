@@ -8,7 +8,9 @@ import { elevations } from './ign'
 import { judgeAll, type Settings } from './method'
 import { canStore, keepTiles } from './offline'
 import type { Analysis } from './Panels'
+import { fetchQuiet, near, type Zone } from './quiet'
 import { avalancheSeason } from './season'
+import type { Sport } from './sport'
 import { summarize } from './summary'
 import { analyse, TooLong, type Exposure } from './terrain'
 import { onFoot, rings, typical } from './typical'
@@ -24,6 +26,8 @@ export type Trip = {
   tooLong: boolean
   /** Points situés dans une zone d'avalanche connue ; null si elles n'ont pas pu être lues. */
   known: boolean[] | null
+  /** Zones sensibles autour de la trace, toutes saisons ; null si elles n'ont pas pu être lues. */
+  quiet?: Zone[] | null
   /** Massif de chaque point, et bulletins. */
   each: (number | null)[]
   answers: Answer[]
@@ -32,25 +36,39 @@ export type Trip = {
   missing: number
   /** Carnet de route, si le parcours a été créé par Cairn. */
   guide?: Guide
+  /** Inconnu pour un GPX importé, tant qu'il n'a pas été choisi. */
+  sport?: Sport
+  /** Retour au plus tard, HH:MM ; sans lui, une heure avant la nuit. */
+  back?: string
+}
+
+type Source = { name: string; points: LonLat[]; guide?: Guide; sport?: Sport; back?: string } | Trip
+const attempts = (signal: AbortSignal) => async <T>(run: () => Promise<T>, fallback: T): Promise<T> => {
+  try {
+    return await run()
+  } catch (e) {
+    signal.throwIfAborted()
+    console.error(e)
+    return fallback
+  }
+}
+
+/** Prépare une sortie, ou met à jour une ancienne, et la garde sur le téléphone avec sa carte. */
+export async function prepare(from: Source, start: string, signal: AbortSignal, onStep: (text: string) => void): Promise<Trip> {
+  const trip = await gather(from, start, signal, onStep)
+  onStep('Carte…')
+  trip.missing = await attempts(signal)(() => keepTiles(trip.line, signal, (done, all) => onStep(`Carte : ${Math.floor((done / all) * 100)} %`)), 1)
+  await save(trip)
+  return trip
 }
 
 /**
- * Prépare une sortie, ou met à jour `old`. Seule la lecture de la trace peut tout arrêter : le reste est facultatif, et ce
- * qui manque est signalé. Une mise à jour ratée garde l'ancien bulletin, avec sa date.
+ * Tout ce qu'il faut pour juger une sortie, carte non comprise. Seule la lecture de la trace peut tout arrêter : le reste est
+ * facultatif, et ce qui manque est signalé. Une mise à jour ratée garde l'ancien bulletin, avec sa date.
  */
-export async function prepare(
-  from: { name: string; points: LonLat[]; guide?: Guide } | Trip, start: string, signal: AbortSignal, onStep: (text: string) => void,
-): Promise<Trip> {
+export async function gather(from: Source, start: string, signal: AbortSignal, onStep: (text: string) => void): Promise<Trip> {
   const old = 'line' in from ? from : null
-  const attempt = async <T>(run: () => Promise<T>, fallback: T): Promise<T> => {
-    try {
-      return await run()
-    } catch (e) {
-      signal.throwIfAborted()
-      console.error(e)
-      return fallback
-    }
-  }
+  const attempt = attempts(signal)
   const bare: Sample[] = 'line' in from ? from.line : densify(simplify(from.points)).map((p) => ({ ...p, ele: null }))
 
   onStep('Altitudes…')
@@ -71,6 +89,8 @@ export async function prepare(
     ))
   const known = old?.known ?? (await attempt<boolean[] | null>(() => knownAt(line), null))
 
+  const quiet = await attempt<Zone[] | null>(async () => near(line, await fetchQuiet()), old?.quiet ?? null)
+
   onStep('Bulletin avalanche et météo…')
   const { each, massifs } = await locate(line)
   const fetched = await Promise.all(massifs.map((m) => fetchBulletin(m, signal)))
@@ -80,17 +100,12 @@ export async function prepare(
   const place = (p: Sample) => ({ lon: p.lon, lat: p.lat, ele: p.ele! })
   const forecast = high.ele === null ? null : await attempt<Weather | null>(() => weather(place(low), place(high)), old?.weather ?? null)
 
-  onStep('Carte…')
-  const missing = await attempt(() => keepTiles(line, signal, (done, all) => onStep(`Carte : ${Math.floor((done / all) * 100)} %`)), 1)
-
-  const trip: Trip = { name: from.name, line, start, exposures, tooLong, known, each, answers, weather: forecast, missing, guide: from.guide }
-  await save(trip)
-  return trip
+  return { name: from.name, line, start, exposures, tooLong, known, quiet, each, answers, weather: forecast, missing: 0, guide: from.guide, sport: from.sport, back: from.back }
 }
 
 const STORE = 'cairn-trip'
 const FILE = '/sortie.json'
-async function save(trip: Trip) {
+export async function save(trip: Trip) {
   if (!canStore()) return
   await (await caches.open(STORE)).put(FILE, new Response(JSON.stringify(trip)))
   // Demande au navigateur de ne pas faire le ménage tout seul.

@@ -52,6 +52,12 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/share.ts` : GPX vers l'application de la montre par le partage du téléphone, ou téléchargé quand le navigateur refuse (Chrome)
 - `src/where.ts` : endroit de la trace où l'on se trouve, aller ou retour
 - `src/usePosition.ts` : GPS
+- `src/compare.ts`, `src/CompareDialog.tsx` : deux itinéraires côte à côte, le premier gardé dans le navigateur
+- `src/review.ts`, `src/ReviewDialog.tsx` : GPX de la montre face à l'estimation ; le rythme appris reste dans le navigateur, et suit la trace vers le téléphone
+- `src/quiet.ts`, `src/QuietNote.tsx`, `server/quiet.ts` : zones sensibles pour la faune et espaces réglementés (Biodiv'Sports), renouvelés chaque semaine
+- `src/Rescue.tsx`, `src/ContactDialog.tsx`, `src/messages.ts` : fiche de secours (112, position, SMS) et message à un proche ; rien ne passe par le serveur
+- `src/schedule.ts`, `src/ScheduleView.tsx` : horaire (site et téléphone), retard et heure limite de demi-tour, avec un cinquième de pauses et une heure de marge avant la nuit,
+  ou l'heure de retour choisie si elle vient plus tôt
 - `src/offline.ts` : cartes gardées ; `src/sw.js` : application gardée (liste remplie par `vite.config.ts`)
 
 ## Fichiers

@@ -1,9 +1,9 @@
 import {
   ArrowLeftRight, Bike, Camera, Check, ChevronLeft, ChevronRight, CircleQuestionMark, CircleUserRound, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
-  PencilLine, Redo2, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, Undo2, Upload, WandSparkles, type LucideIcon,
+  PencilLine, Redo2, Scale, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, Undo2, Upload, WandSparkles, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnownZones, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
+import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnownZones, useQuiet, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
 import { MethodControls, OutingPicker, SafeDistance, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
 import { cause, CAUSES, type Avalanche, type Cause } from './avalanches'
 import { createCursor } from './cursor'
@@ -21,7 +21,7 @@ import { GlassSwitch } from './theme'
 import { judgedLines, passages, slopeClass } from './hazard'
 import { JudgedKey } from './JudgedKey'
 import { KeyChart } from './KeyChart'
-import { applies, locateKeys, placeOf, propose, type KeyPoint, type Marked } from './keyPoints'
+import { autoName, applies, locateKeys, placeOf, propose, type KeyPoint, type Marked } from './keyPoints'
 import { elevations, searchPlaces, type Place } from './ign'
 import { loadRoute, routesNear } from './known'
 import { BaseChoice, LayersPanel, More, Overlay } from './Layers'
@@ -38,15 +38,24 @@ import { ShortcutsDialog } from './ShortcutsDialog'
 import { useStable } from './useStable'
 import { useTraces } from './useTraces'
 import { AccountDialog } from './AccountDialog'
+import { CompareDialog } from './CompareDialog'
+import type { Option } from './compare'
+import { ReviewDialog } from './ReviewDialog'
+import { ContactDialog } from './ContactDialog'
 import type { Content } from './account'
+import { active, crossings } from './quiet'
+import { QuietNote } from './QuietNote'
+import { isBack, overnight, schedule, sightStops } from './schedule'
+import { BackPicker, ScheduleView } from './ScheduleView'
 import { SendDialog } from './SendDialog'
+import { isLonLat } from './transfer'
 import { PEEK, PEEK_RISK, Sheet, snapHeight, useMedia, type Snap } from './Sheet'
 import { HINT, Start, START, START_KNOWN } from './Start'
 import { best, passes, type Pass } from './snow'
 import { SNOW_ZOOMS } from './snowTile'
 import { daylight, parisTime } from './sun'
 import { SunBar } from './SunBar'
-import { duration, hours, modeFor, SPORTS, type Sport } from './sport'
+import { duration, hours, modeFor, paceOf, SPORTS, type Sport } from './sport'
 import { pointRisks } from './odds'
 import { summarize } from './summary'
 import { avalancheSeason, daysTo, inDays, LAST_FORECAST } from './season'
@@ -83,6 +92,7 @@ const TABS = [
   ['profile', 'Trace'],
   ['hazard', 'Vigilance neige'],
   ['weather', 'Météo'],
+  ['schedule', 'Horaire'],
 ] as const
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Europe/Paris' })
@@ -94,7 +104,18 @@ function centreLevel(name: string, b: Extract<Answer, { bulletin: unknown }>['bu
   return `${name} : risque ${at(b.altitude)} au-dessus de ${b.altitude} m, ${at(b.altitude - 1)} en dessous.`
 }
 
-type Saved = { name: string; plan: Plan; sport: Sport; follow: boolean; trek: Trek | null; date?: string; marked?: Marked | null; linked?: string | null }
+const PLAN_A = 'cairn.planA'
+type PlanA = { option: Option; content: Content; linked: string | null }
+function savedPlanA(): PlanA | null {
+  try {
+    const a = JSON.parse(localStorage.getItem(PLAN_A) ?? 'null')
+    return a && a.option.sport in SPORTS && a.option.track.length > 1 && a.option.track.every(isLonLat) && restore(a.content) ? a : null
+  } catch {
+    return null
+  }
+}
+
+type Saved = { name: string; plan: Plan; sport: Sport; follow: boolean; trek: Trek | null; date?: string; back?: string | null; marked?: Marked | null; linked?: string | null }
 function saved(): Saved {
   try {
     const t = restore(JSON.parse(localStorage.getItem(STORE) ?? ''))
@@ -110,7 +131,7 @@ function restore(t: any): Saved | null {
     const sport: Sport = t.sport in SPORTS ? t.sport : 'ski'
     if (Array.isArray(t.routes)) remember(t.routes)
     const plan = t.modes?.length === Math.max(0, t.points.length - 1) ? { points: t.points, modes: t.modes } : straight(t.points)
-    return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow, trek: Array.isArray(t.trek?.nights) && Array.isArray(t.trek.days) ? t.trek : null, date: t.date, marked: Array.isArray(t.marked?.keys) && Array.isArray(t.marked.anchor) ? t.marked : null, linked: typeof t.linked === 'string' ? t.linked : null }
+    return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow, trek: Array.isArray(t.trek?.nights) && Array.isArray(t.trek.days) ? t.trek : null, date: t.date, back: isBack(t.back) ? t.back : null, marked: Array.isArray(t.marked?.keys) && Array.isArray(t.marked.anchor) ? t.marked : null, linked: typeof t.linked === 'string' ? t.linked : null }
   }
   return null
 }
@@ -183,6 +204,8 @@ export function App() {
     const day = initial.date ? daysTo(initial.date) : 0
     return day > 0 ? { day, hour: 8 } : nextOuting()
   })
+  /** Retour au plus tard, HH:MM ; null : une heure avant la nuit. */
+  const [back, setBack] = useState(initial.back ?? null)
   const [settings, setSettings] = useState(savedMethod)
   useEffect(() => localStorage.setItem(METHOD, JSON.stringify(settings)), [settings])
   const [known, setKnown] = useState(false)
@@ -201,6 +224,17 @@ export function App() {
   const [dangerState, setDangerState] = useState<PastState>('loading')
   const [cams, setCams] = useState(false)
   const [webcams, retryWebcams] = useWebcams(cams)
+  const [calm, setCalm] = useState(false)
+  /** Itinéraire mis de côté pour le comparer au suivant. */
+  const [planA, setPlanA] = useState(savedPlanA)
+  useEffect(() => {
+    try {
+      if (planA) localStorage.setItem(PLAN_A, JSON.stringify(planA))
+      else localStorage.removeItem(PLAN_A)
+    } catch {
+      // Trop long pour ce navigateur : il reste gardé jusqu'à la fermeture de la page.
+    }
+  }, [planA])
   /** Bulletin au centre de la carte ; `undefined` tant qu'il charge, null hors des massifs suivis. */
   const [centre, setCentre] = useState<Answer | null | undefined>()
   useEffect(() => {
@@ -216,14 +250,14 @@ export function App() {
   }, [danger, view])
 
   /** Tout ce qu'il faut pour rouvrir et modifier cette trace. */
-  const kit = () => ({ name, ...plan, sport, follow, trek: made, marked, date: startTime(outing).slice(0, 10), routes: recall(plan) })
+  const kit = () => ({ name, ...plan, sport, follow, trek: made, marked, date: startTime(outing).slice(0, 10), back, routes: recall(plan) })
   useEffect(() => {
     try {
       localStorage.setItem(STORE, JSON.stringify({ ...kit(), linked }))
     } catch {
       setNotice("La trace n'a pas pu être enregistrée dans ce navigateur. Exporte-la en GPX pour la garder.")
     }
-  }, [name, plan, legs, sport, follow, made, marked, outing, linked])
+  }, [name, plan, legs, sport, follow, made, marked, outing, back, linked])
 
   const commit = useCallback((change: (p: Plan) => Plan) => {
     setHistory((h) => ({ past: [...h.past.slice(-99), h.plan], plan: change(h.plan), future: [] }))
@@ -336,7 +370,7 @@ export function App() {
   const risky = SPORTS[sport].snow && (sport === 'ski' || avalancheSeason(inDays(outing.day), stats.max))
   /** Trop loin pour un bulletin : celui de demain ne dit rien d'un départ dans des semaines. Un niveau choisi à la main reste possible. */
   const later = outing.day > LAST_FORECAST && settings.level === null
-  const tabs = TABS.filter(([id]) => (id !== 'stages' || trek?.nights.length) && (id !== 'guide' || trek?.guide) && (id !== 'profile' || !wide) && (id !== 'hazard' || risky))
+  const tabs = TABS.filter(([id]) => (id !== 'stages' || trek?.nights.length) && (id !== 'guide' || trek?.guide) && (id !== 'profile' || !wide) && (id !== 'hazard' || risky) && (id !== 'schedule' || !(trek?.nights.length || overnight(trek?.guide))))
   const tab = tabs.some(([id]) => id === chosen) ? chosen : tabs[0][0]
   useEffect(() => {
     if (stats.ready) setSlopes(risky && !danger ? 0.5 : 0)
@@ -348,7 +382,7 @@ export function App() {
     if (known.length < 2) return { low: null, high: null }
     return { low: known.reduce((a, b) => (b.ele < a.ele ? b : a)), high: known.reduce((a, b) => (b.ele > a.ele ? b : a)) }
   }, [samples])
-  const [forecast, retryForecast] = useWeather(ends.low, ends.high, tab !== 'profile' && tab !== 'stages' && tab !== 'guide' && outing.day <= LAST_FORECAST)
+  const [forecast, retryForecast] = useWeather(ends.low, ends.high, tab !== 'profile' && tab !== 'stages' && tab !== 'guide' && tab !== 'schedule' && outing.day <= LAST_FORECAST)
   const loading = useMemo(() => {
     if (forecast.state !== 'ok') return null
     const start = startIndex(forecast.value, outing)
@@ -369,6 +403,10 @@ export function App() {
   )
   const [avalanche, retryAvalanche] = useAvalanche(line, snowy)
   const start = startTime(outing)
+  const [quiet, retryQuiet] = useQuiet(calm || line.length > 1)
+  const crossed = useMemo(() => (quiet.state === 'ok' && line.length > 1 ? crossings(line, quiet.value, start) : NOTHING), [quiet, line, start])
+  // Une zone traversée se voit toujours ; les autres, avec leur calque.
+  const calmed = useMemo(() => (calm && quiet.state === 'ok' ? quiet.value.filter((z) => active(z, start)) : crossed.map((c) => c.zone)), [calm, quiet, crossed, start])
   // Un bulletin qui ne couvre pas la sortie n'est appliqué nulle part.
   const bulletins = useMemo(() => {
     const answers = avalanche.state === 'ok' ? avalanche.value.answers : []
@@ -402,6 +440,15 @@ export function App() {
     const list = own ? marked.keys : propose(samples, exposures.value, places)
     return { own: !!own, list, located: locateKeys(list, samples) }
   }, [marked, samples, exposures, places])
+  const pace = paceOf(sport)
+  const timetable = useMemo(() => (tab === 'schedule' && settled && !routing ? schedule(samples, sport, start, back) : null), [tab, settled, routing, samples, sport, start, back, pace])
+  const stops = useMemo(
+    () => [
+      ...sightStops(trek?.guide, samples),
+      ...(keyPoints && exposures.state === 'ok' ? keyPoints.located.map((k) => ({ i: k.i, name: k.name || autoName({ ...samples[k.i], ele: null }, exposures.value[k.i], places?.[k.i] ?? null) })) : []),
+    ],
+    [trek, samples, keyPoints, exposures, places],
+  )
   const rose = useMemo(() => [...new Set([...bulletins.values()].flatMap((b) => b.rose))].sort(), [bulletins])
   const dangerTiles = useMemo(() => (danger ? DANGER({ settings, start }) : null), [danger, settings, start])
   const levels = useMemo(() => {
@@ -578,6 +625,17 @@ export function App() {
     else if (p.guide?.marks.some((m) => m.kind === 'path') && wide) setTab('guide')
   }
 
+  /** Trace affichée, avec de quoi la rouvrir et la comparer. */
+  const asPlan = (): PlanA => {
+    const track = simplify(flatten(points, legs))
+    return { option: { name, sport, track, back }, content: { ...kit(), track, distance: stats.distance, up: stats.ready ? stats.up : null }, linked }
+  }
+  const compare = () => {
+    if (planA && idOf(planA.option.track) !== idOf(simplify(flatten(points, legs)))) return setComparing(true)
+    setPlanA(asPlan())
+    setNotice(`« ${name.trim() || 'Sans nom'} » est gardé comme plan A. Trace, crée ou ouvre un autre itinéraire, puis choisis « Comparer au plan A » dans le même menu.`)
+  }
+
   const importFile = async (f: File) => {
     try {
       const gpx = parseGpx(await f.text())
@@ -598,7 +656,7 @@ export function App() {
       setNotice(e instanceof Error ? e.message : 'Import impossible.')
     }
   }
-  const openSaved = (content: Content, id: string) => {
+  const openSaved = (content: Content, id: string | null) => {
     const t = restore(content)
     if (!t) return setNotice('Cette trace enregistrée est illisible.')
     commit(() => t.plan)
@@ -607,6 +665,7 @@ export function App() {
     setFollow(t.follow)
     setMade(t.trek)
     setMarked(t.marked ?? null)
+    setBack(t.back ?? null)
     const day = t.date ? daysTo(t.date) : 0
     if (day > 0) setOuting((o) => ({ ...o, day }))
     setLinked(id)
@@ -635,6 +694,10 @@ export function App() {
     if (SPORTS[next].snow !== SPORTS[sport].snow) setSlopes(SPORTS[next].snow ? 0.5 : 0)
   }
   const [keys, setKeys] = useState(false)
+  const [contact, setContact] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
+  const [, repace] = useState(0)
+  const [comparing, setComparing] = useState(false)
   const [tour, setTour] = useState<TourId | null>(null)
   const guideMe = useStable((id: TourId = enough ? 'trace' : 'start') => {
     setLayers(false)
@@ -749,6 +812,7 @@ export function App() {
             { label: 'Aller-retour', icon: Repeat, run: () => commit(outAndBack) },
             { label: 'Inverser le sens', icon: ArrowLeftRight, run: () => commit(reverse) },
             { label: 'Créer un autre itinéraire', icon: WandSparkles, run: () => (setCreating(true), setSnap('full')) },
+            { label: planA ? 'Comparer au plan A' : 'Garder pour comparer', icon: Scale, run: compare, disabled: routing || !settled },
             { label: 'Tout effacer', icon: Eraser, run: () => (commit(() => EMPTY), setLinked(null), setKept(null), setProposals(null)) },
           ]}
         />
@@ -890,7 +954,7 @@ export function App() {
         {figure('Distance', enough ? `${km(stats.distance)} km` : '–')}
         {figure('Montée', value(stats.up))}
         {figure('Descente', value(stats.down))}
-        {figure('Durée', time === null ? '–' : `≈ ${hours(time)}`, `Estimation sans pause : ${SPORTS[sport].pace}`)}
+        {figure('Durée', time === null ? '–' : `≈ ${hours(time)}`, `Estimation sans pause : ${SPORTS[sport].pace}${pace ? `, × ${pace.factor.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} d'après tes sorties` : ''}`)}
       </dl>
       {proposals && points === proposals.found[proposals.shown].plan.points && (
         <Proposals
@@ -902,6 +966,8 @@ export function App() {
         />
       )}
       {riskLine}
+      <QuietNote found={crossed} line={samples} onPick={(p) => setTarget({ points: p, close: true })} />
+      {quiet.state === 'error' && <p className="quiet-off">Zones sensibles pour la faune non vérifiées. <button className="link" onClick={retryQuiet}>Réessayer</button></p>}
       <div className="tabs" role="tablist" aria-label="Analyse de la trace">
         {tabs.map(([id, label]) => (
           <button
@@ -922,7 +988,7 @@ export function App() {
       <div key={tab} className="analysis" id="analysis" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         {tab === 'stages' && trek && <Stages days={trek.days} nights={trek.nights} onNight={(n) => setTarget({ points: n.camp ? [n.at, n.camp.at] : [n.at], close: true })} />}
         {tab === 'guide' && trek?.guide && <GuideView guide={trek.guide} start={points[0]} picked={stepAt} onPick={showStep} />}
-        {(tab === 'hazard' || tab === 'weather') && <OutingPicker outing={outing} onChange={setOuting} />}
+        {(tab === 'hazard' || tab === 'weather' || tab === 'schedule') && <OutingPicker outing={outing} onChange={setOuting} />}
         {tab === 'profile' && profile}
         {tab === 'hazard' && !snowy && (
           <p>
@@ -957,6 +1023,12 @@ export function App() {
         {tab === 'weather' && (
           <WeatherTable weather={shownWeather} outing={outing} low={ends.low} high={ends.high} onRetry={again.weather} />
         )}
+        {tab === 'schedule' && <BackPicker back={back} start={start} onChange={setBack} />}
+        {tab === 'schedule' && (timetable ? <ScheduleView paced={!!pace} plan={timetable} line={samples} stops={stops} /> : (
+          <p className="empty">{!settled || routing ? 'Calcul en cours…' : stats.ready ? 'Trop long pour une seule journée : pas d\'horaire.' : 'Altitudes indisponibles : pas d\'horaire.'}</p>
+        ))}
+        {tab === 'schedule' && settled && !routing && <button className="link" onClick={() => setContact(true)}>Prévenir un proche</button>}
+        {tab === 'schedule' && <button className="link" onClick={() => setReviewing(true)}>Retour de sortie : adapter à mon rythme</button>}
       </div>
     </>
   )
@@ -1049,6 +1121,7 @@ export function App() {
         known={known && !scenic}
         traces={traces}
         past={past && !scenic}
+        quiet={scenic ? NOTHING : calmed}
         seen={scenic ? NOTHING : reported}
         nights={(!scenic && trek?.nights) || NO_NIGHTS}
         park={scenic ? undefined : trek?.guide?.marks.find((m) => m.kind === 'park')?.aside}
@@ -1126,8 +1199,25 @@ export function App() {
           onClose={() => setAccount(false)}
         />
       )}
+      {reviewing && <ReviewDialog sport={sport} onPace={() => repace((n) => n + 1)} onClose={() => setReviewing(false)} />}
+      {comparing && planA && (
+        <CompareDialog
+          a={planA.option}
+          b={{ name, sport, track: simplify(flatten(points, legs)), back }}
+          start={start}
+          settings={settings}
+          onSwap={() => {
+            const next = asPlan()
+            openSaved(planA.content, planA.linked)
+            setPlanA(next)
+          }}
+          onForget={() => setPlanA(null)}
+          onClose={() => setComparing(false)}
+        />
+      )}
+      {contact && <ContactDialog name={name} sport={sport} line={samples} start={start} plan={timetable} onClose={() => setContact(false)} />}
       {sending && (
-        <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)), guide: trek?.guide }} onClose={() => setSending(false)} />
+        <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)), guide: trek?.guide, sport, back: back ?? undefined, pace }} onClose={() => setSending(false)} />
       )}
       {layers && (
         <LayersPanel onClose={() => setLayers(false)}>
@@ -1336,6 +1426,16 @@ export function App() {
             </p>
             <More>
               <p>D'après les témoignages, photos et traces au sol de la carte CLPA.</p>
+            </More>
+          </Overlay>
+          <Overlay label="Zones sensibles pour la faune" on={calm} onChange={setCalm}>
+            <p>
+              {quiet.state === 'loading' && <b>Chargement… </b>}
+              {quiet.state === 'error' && <><b>Biodiv'Sports ne répond pas. </b><button className="link" onClick={retryQuiet}>Réessayer</button> </>}
+              <span className="calm">En vert sombre</span> : zones de quiétude et espaces réglementés le jour de ta sortie. Touche une zone pour en savoir plus.
+            </p>
+            <More>
+              <p>D'après Biodiv'Sports (LPO et gestionnaires d'espaces naturels). Une zone absente de la carte peut quand même être protégée.</p>
             </More>
           </Overlay>
           <Overlay label="Webcams" on={cams} onChange={(on) => (setCams(on), on && setDrawing(false))}>

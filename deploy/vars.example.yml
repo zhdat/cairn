@@ -20,3 +20,9 @@ caddyfile_in_container: /etc/caddy/Caddyfile
 # accounts_controller: Nom du responsable ou de la structure
 # accounts_contact: contact@example.fr
 # accounts_host: Nom et pays de l'hébergeur
+
+# Statistiques de visite avec Umami (facultatif) : rien n'est mesuré tant que les deux dernières lignes manquent.
+# Adresse du tableau de bord, seulement pour installer Umami avec umami.yml.
+# umami_domain: stats.example.fr
+# umami_script: https://stats.example.fr/script.js
+# umami_website_id: 00000000-0000-0000-0000-000000000000

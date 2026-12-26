@@ -15,6 +15,7 @@ import type { Measure, Night, Proposal } from './generate'
 import { climb, densify, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
 import { download } from './share'
+import { count } from './stats'
 import { portions, widen, type Guide } from './guide'
 import { GuideView } from './GuideView'
 import { GlassSwitch } from './theme'
@@ -642,6 +643,7 @@ export function App() {
       const light = simplify(gpx.points)
       commit(() => straight(light))
       setName(gpx.name ?? f.name.replace(/\.gpx$/i, ''))
+      count('Import GPX')
       setDrawing(false)
       setProposals(null)
       setLinked(null)
@@ -678,6 +680,7 @@ export function App() {
   const exportFile = () => {
     const title = name.trim() || 'Trace'
     download(title, toGpx(title, samples, trek?.guide ? trek.guide.marks.map((m) => ({ name: m.text, at: m.aside ?? m.at })) : trek?.nights.map((n, i) => ({ name: `Nuit ${i + 1} : ${n.name}`, at: n.at }))))
+    count('Export GPX')
   }
 
   const value = (v: number | null) => (stats.ready && v !== null ? `${metres(v)} m` : '–')

@@ -29,6 +29,7 @@ import { clock, overnight, progress as progressOn, schedule, sightStops, type Pl
 import { BackPicker, ScheduleView } from './ScheduleView'
 import { daysTo, tooFar } from './season'
 import { toWatch } from './share'
+import { count } from './stats'
 import { adopt, hours, paceOf, SPORTS, type Sport } from './sport'
 import { Tour, toured } from './Tour'
 import { SECTORS, sector, TooLong } from './terrain'
@@ -93,6 +94,7 @@ export function Phone() {
     try {
       const { name, points } = parseGpx(await f.text())
       setDraft({ name: name ?? f.name.replace(/\.gpx$/i, ''), points })
+      count('Import GPX')
       setNotice(null)
     } catch (e) {
       setNotice(failure(e))
@@ -105,6 +107,7 @@ export function Phone() {
       const trace = await receiveTrace(code)
       if (trace.sport && trace.pace) adopt(trace.sport, trace.pace)
       setDraft(trace)
+      count('Réception sur le téléphone')
       setNotice(null)
     } catch (e) {
       setNotice(failure(e))
@@ -130,6 +133,8 @@ export function Phone() {
       const t = await prepare(from, startTime(outing), signal, setStep)
       setTrip(t)
       setDraft(null)
+      // « Mettre à jour » n'est pas une nouvelle sortie.
+      if (from !== trip) count('Sortie préparée')
       setStep('Vérification hors ligne…')
       const lacks = [
         !t.exposures && !t.tooLong && "l'analyse du relief",
@@ -249,7 +254,9 @@ export function Phone() {
           }}
           onUpdate={() => run(trip)}
           onWatch={async () => {
-            if ((await toWatch(trip)) === 'saved') setNotice('GPX téléchargé : ouvre-le depuis tes téléchargements avec Garmin Connect, Coros ou l\'application de ta montre.')
+            const done = await toWatch(trip)
+            if (done !== 'cancelled') count('Export GPX')
+            if (done === 'saved') setNotice('GPX téléchargé : ouvre-le depuis tes téléchargements avec Garmin Connect, Coros ou l\'application de ta montre.')
           }}
           onImport={() => file.current!.click()}
           onScan={() => setScanning(true)}

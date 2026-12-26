@@ -80,30 +80,12 @@
         state: absent
       changed_when: false
 
-    - name: Lire le Caddyfile
+    - name: Ouvrir le site dans Caddy
       tags: caddy
-      ansible.builtin.slurp:
-        src: '{{ caddyfile }}'
-      register: current_caddyfile
-
-    # Le Caddyfile est souvent monté seul dans le conteneur : il faut le modifier sur place
-    # (>>), car un remplacement de fichier serait invisible pour Caddy. On valide avant.
-    - name: Déclarer le sous-domaine dans Caddy
-      tags: caddy
-      when: domain not in (current_caddyfile.content | b64decode)
-      ansible.builtin.shell:
-        executable: /bin/bash
-        cmd: |
-          set -euo pipefail
-          tmp=$(mktemp)
-          trap 'rm -f "$tmp"; docker exec -u 0 "{{ caddy_container }}" rm -f "{{ caddyfile_in_container }}.candidat"' EXIT
-          block=$'\n{{ domain }} {\n\tencode\n\treverse_proxy cairn:3000\n}\n'
-          { cat '{{ caddyfile }}'; printf '%s' "$block"; } > "$tmp"
-          docker cp "$tmp" '{{ caddy_container }}:{{ caddyfile_in_container }}.candidat'
-          docker exec '{{ caddy_container }}' caddy validate --adapter caddyfile --config '{{ caddyfile_in_container }}.candidat'
-          cp '{{ caddyfile }}' '{{ caddyfile }}.avant-cairn'
-          printf '%s' "$block" >> '{{ caddyfile }}'
-          docker exec '{{ caddy_container }}' caddy reload --adapter caddyfile --config '{{ caddyfile_in_container }}'
+      ansible.builtin.import_tasks: caddy.yml
+      vars:
+        site_domain: '{{ domain }}'
+        site_target: cairn:3000
 
     - name: Terminé
       ansible.builtin.debug:

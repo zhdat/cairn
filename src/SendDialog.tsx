@@ -1,5 +1,6 @@
 import qrcode from 'qrcode-generator'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { count } from './stats'
 import { sendTrace, type Trace } from './transfer'
 
 /** Fenêtre de l'ordinateur : le QR code qui envoie la trace au téléphone. */
@@ -10,7 +11,7 @@ export function SendDialog({ trace, onClose }: { trace: Trace; onClose(): void }
   useEffect(() => {
     box.current!.showModal()
     const abort = new AbortController()
-    sendTrace(trace, abort.signal).then(setUrl, (e) => abort.signal.aborted || (console.error(e), setError(e instanceof Error ? e.message : 'Envoi impossible.')))
+    sendTrace(trace, abort.signal).then((u) => (count('Envoi au téléphone'), setUrl(u)), (e) => abort.signal.aborted || (console.error(e), setError(e instanceof Error ? e.message : 'Envoi impossible.')))
     return () => abort.abort()
   }, [])
   return (

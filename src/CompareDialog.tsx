@@ -3,6 +3,7 @@ import { rows, type Option } from './compare'
 import type { Settings } from './method'
 import { tooFar } from './season'
 import { SPORTS } from './sport'
+import { count } from './stats'
 import { gather, type Trip } from './trip'
 
 const failure = (e: unknown) => (e instanceof Error ? e.message : 'Analyse impossible.')
@@ -18,7 +19,7 @@ export function CompareDialog({ a, b, start, settings, onSwap, onForget, onClose
     const abort = new AbortController()
     setError(null)
     Promise.all([a, b].map((o) => gather({ name: o.name, points: o.track, sport: o.sport }, start, abort.signal, () => {}))).then(
-      (t) => abort.signal.aborted || setTrips(t),
+      (t) => abort.signal.aborted || (count('Comparaison'), setTrips(t)),
       (e) => abort.signal.aborted || (console.error(e), setError(failure(e))),
     )
     return () => abort.abort()

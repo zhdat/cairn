@@ -11,6 +11,7 @@ import { CHECKED } from './rules'
 import { today } from './season'
 import { summary, type Mood } from './sights'
 import { hours, type Sport } from './sport'
+import { count } from './stats'
 
 type Start = 'me' | 'map' | 'place'
 const TIMES = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8]
@@ -156,6 +157,7 @@ export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
       if (signal.aborted) return
       // La carte va se recentrer sur le résultat : on garde le point demandé.
       if (start === 'map') localStorage.setItem(ASKED, JSON.stringify({ ...ask, start: 'place', place: { label: 'Point choisi sur la carte', at: from } }))
+      count('Création automatique', { sport })
       onDone(found, search)
     } catch (e) {
       if (signal.aborted) return

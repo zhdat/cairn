@@ -10,6 +10,7 @@ import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
 import { GEOTREK, parcours } from './parcours.ts'
 import { quiet } from './quiet.ts'
+import { umamiTag } from './stats.ts'
 import { transfers } from './transfer.ts'
 import { webcams } from './webcams.ts'
 
@@ -30,12 +31,14 @@ const pack = (body: Buffer) => ({
   br: brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }),
   gzip: gzipSync(body),
 })
+const head = umamiTag(process.env)
 // Tout est lu au démarrage : seuls ces chemins exacts peuvent être servis.
 const files = new Map(
   readdirSync(DIST, { recursive: true, encoding: 'utf8' })
     .filter((f) => statSync(join(DIST, f)).isFile())
     .map((f) => {
-      const body = readFileSync(join(DIST, f))
+      const raw = readFileSync(join(DIST, f))
+      const body = f === 'index.html' ? Buffer.from(raw.toString().replace('</head>', () => `${head}</head>`)) : raw
       const packed = /\.(html|js|css|svg|json|webmanifest)$/.test(f) ? pack(body) : undefined
       return ['/' + f, { type: TYPES[extname(f)] ?? 'application/octet-stream', body, packed }]
     }),

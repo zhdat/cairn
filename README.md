@@ -143,6 +143,22 @@ Le playbook reste nécessaire pour la première installation, et quand changent 
 
 La clé Météo-France est lue dans le `.env` local. Quand elle change, relancer la même commande. Le site n'a pas de mot de passe.
 
+### Statistiques de visite
+
+Facultatives, avec [Umami](https://umami.is), sans cookie : visites, provenance, appareil et fonctions utilisées. Rien n'est mesuré en développement, ni tant
+que `umami_script` et `umami_website_id` manquent dans `deploy/vars.yml`.
+
+1. Pointer le DNS de `umami_domain` vers le serveur, puis `ansible-playbook -i deploy/inventory.ini deploy/umami.yml`. Si un Umami tourne déjà, y déclarer
+   plutôt le site à la main.
+2. Copier les deux lignes affichées dans `deploy/vars.yml`, puis relancer `playbook.yml`.
+
+- `src/stats.ts` : tout ce qui est envoyé. Le suivi automatique d'Umami reste coupé, car l'adresse de la page peut contenir la clé d'une trace. Ne jamais y
+  ajouter de trace, de nom ni de lieu ; relire la page de confidentialité quand la liste change
+- `server/stats.ts` : réglage écrit dans la page au démarrage
+- Les visites hors ligne ne sont pas comptées. La case « Compter mes visites » de la page de confidentialité permet de refuser
+- `deploy/umami-entretien.sh` : chaque nuit à 3 h 30, efface les visites de plus de 25 mois et exporte la base dans `umami.dump`, dans le dossier de la
+  stack. La sauvegarde du serveur, à 4 h, doit emporter ce dossier. Journal : `entretien.log` ; restauration : en tête du script
+
 ## Itinéraires
 
 Calculés par le serveur public Valhalla de FOSSGIS (données OpenStreetMap), à raison d'une requête par seconde au plus :

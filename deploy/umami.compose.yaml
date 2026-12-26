@@ -1,0 +1,45 @@
+# Statistiques de visite. Installé par umami.yml ; les secrets, tirés au hasard sur le serveur, sont dans .env.
+services:
+  umami:
+    image: ghcr.io/umami-software/umami:3.5.1
+    container_name: cairn-umami
+    restart: unless-stopped
+    init: true
+    environment:
+      DATABASE_URL: postgresql://umami:${POSTGRES_PASSWORD:?}@db:5432/umami
+      APP_SECRET: ${APP_SECRET:?}
+      # Derrière Caddy, sur un réseau Docker : sans cela, un visiteur pourrait mentir sur son adresse.
+      TRUSTED_PROXIES: private
+      DISABLE_TELEMETRY: 1
+      PRIVATE_MODE: 1
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, curl -fsS http://localhost:3000/api/heartbeat]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [default, caddy]
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: umami
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U umami -d umami]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  db:
+
+networks:
+  caddy:
+    external: true
+    name: ${CADDY_NETWORK:?}

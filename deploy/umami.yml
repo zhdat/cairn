@@ -1,0 +1,90 @@
+# ansible-playbook -i deploy/inventory.ini deploy/umami.yml
+# Installe Umami à côté de Cairn. Inutile si un Umami tourne déjà : y déclarer le site suffit.
+- name: Installer Umami
+  hosts: cairn
+  become: true
+  gather_facts: false
+  vars_files: [vars.yml]
+  vars:
+    stack_dir: '{{ stacks_dir }}/cairn-umami'
+
+  tasks:
+    - name: Créer le dossier de la stack
+      ansible.builtin.file:
+        path: '{{ stack_dir }}'
+        state: directory
+        mode: '0700'
+
+    # Une seule fois : changer ces secrets rendrait la base illisible.
+    - name: Tirer les secrets au hasard
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          umask 077
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
+            echo "APP_SECRET=$(openssl rand -hex 32)"
+            echo "ADMIN_PASSWORD=$(openssl rand -hex 16)"
+            echo "CADDY_NETWORK={{ caddy_network }}"
+          } > .env.new
+          mv .env.new .env
+        chdir: '{{ stack_dir }}'
+        creates: '{{ stack_dir }}/.env'
+
+    - name: Copier la stack et ses scripts
+      ansible.builtin.copy:
+        src: '{{ item.src }}'
+        dest: '{{ stack_dir }}/{{ item.dest }}'
+        mode: '0600'
+      loop:
+        - { src: umami.compose.yaml, dest: compose.yaml }
+        - { src: umami-init.sh, dest: init.sh }
+        - { src: umami-entretien.sh, dest: entretien.sh }
+
+    - name: Démarrer Umami et attendre qu'il réponde
+      ansible.builtin.command:
+        cmd: docker compose up -d --wait --wait-timeout 300
+        chdir: '{{ stack_dir }}'
+      changed_when: false
+
+    # Avant Caddy : le tableau de bord n'est jamais public avec le mot de passe d'usine.
+    - name: Changer le mot de passe d'usine et déclarer Cairn
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -euo pipefail
+          sed -n 's/^ADMIN_PASSWORD=//p' .env | bash init.sh '{{ domain }}' > website-id.new
+          mv website-id.new website-id
+        chdir: '{{ stack_dir }}'
+        creates: '{{ stack_dir }}/website-id'
+
+    # Avant la sauvegarde du serveur, lancée à 4 h.
+    - name: Programmer l'entretien de chaque nuit
+      ansible.builtin.copy:
+        content: "30 3 * * * root /bin/bash '{{ stack_dir }}/entretien.sh' >> '{{ stack_dir }}/entretien.log' 2>&1\n"
+        dest: /etc/cron.d/cairn-umami
+        mode: '0644'
+
+    - name: Vérifier l'entretien en le lançant une fois
+      ansible.builtin.command: /bin/bash '{{ stack_dir }}/entretien.sh'
+      changed_when: false
+
+    - name: Lire l'identifiant du site
+      ansible.builtin.command: cat '{{ stack_dir }}/website-id'
+      register: website
+      changed_when: false
+
+    - name: Ouvrir le tableau de bord dans Caddy
+      tags: caddy
+      ansible.builtin.import_tasks: caddy.yml
+      vars:
+        site_domain: '{{ umami_domain }}'
+        site_target: cairn-umami:3000
+
+    - name: Terminé
+      ansible.builtin.debug:
+        msg:
+          - 'Tableau de bord : https://{{ umami_domain }} (compte « admin », mot de passe ADMIN_PASSWORD dans {{ stack_dir }}/.env)'
+          - 'À mettre dans deploy/vars.yml, puis relancer playbook.yml :'
+          - 'umami_script: https://{{ umami_domain }}/script.js'
+          - 'umami_website_id: {{ website.stdout }}'

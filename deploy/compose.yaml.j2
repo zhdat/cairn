@@ -15,6 +15,11 @@ services:
       ACCOUNTS_CONTACT: {{ accounts_contact | replace('$', '$$') | to_json }}
       ACCOUNTS_HOST: {{ accounts_host | replace('$', '$$') | to_json }}
 {% endif %}
+{% if umami_script is defined and umami_website_id is defined %}
+      # Statistiques de visite.
+      UMAMI_SCRIPT: {{ umami_script | to_json }}
+      UMAMI_WEBSITE_ID: {{ umami_website_id | to_json }}
+{% endif %}
     # Comptes et traces chiffrées, historique des avalanches signalées : à garder d'une version à l'autre.
     volumes:
       - data:/data

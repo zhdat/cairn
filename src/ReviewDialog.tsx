@@ -3,6 +3,7 @@ import { parseRecord, type Recorded } from './gpx'
 import type { Sample } from './geo'
 import { elevations } from './ign'
 import { cleaned, review } from './review'
+import { count } from './stats'
 import { forgetPace, hours, learn, paceOf, SPORTS, usable, type Sport } from './sport'
 
 const HOUR = 3600_000
@@ -31,6 +32,7 @@ export function ReviewDialog({ sport: first, onPace, onClose }: { sport: Sport; 
       const ele = await elevations(bare, signal)
       signal.throwIfAborted()
       setRecord({ points, line: bare.map((p, i) => ({ ...p, ele: ele[i] })) })
+      count('Retour de sortie')
       setMessage(null)
     } catch (e) {
       if (signal.aborted) return

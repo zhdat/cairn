@@ -9,6 +9,7 @@ import { judgeAll, type Settings } from './method'
 import { canStore, keepTiles } from './offline'
 import type { Analysis } from './Panels'
 import { fetchQuiet, near, type Zone } from './quiet'
+import { dangers, fetchReports, meetings, withReports, type Report } from './reports'
 import { avalancheSeason } from './season'
 import type { Sport } from './sport'
 import { summarize } from './summary'
@@ -28,6 +29,8 @@ export type Trip = {
   known: boolean[] | null
   /** Zones sensibles autour de la trace, toutes saisons ; null si elles n'ont pas pu être lues. */
   quiet?: Zone[] | null
+  /** Signalements autour de la trace, et heure du relevé (ms) ; null s'ils n'ont jamais pu être lus. */
+  told?: Told | null
   /** Massif de chaque point, et bulletins. */
   each: (number | null)[]
   answers: Answer[]
@@ -40,6 +43,17 @@ export type Trip = {
   sport?: Sport
   /** Retour au plus tard, HH:MM ; sans lui, une heure avant la nuit. */
   back?: string
+}
+
+export type Told = { at: number; list: Report[] }
+/** Seuls les signalements proches de la trace sont gardés, quel que soit leur âge : la date de départ peut changer. */
+export async function hear(line: Sample[]): Promise<Told> {
+  const all = await fetchReports()
+  const [lons, lats] = [line.map((p) => p.lon), line.map((p) => p.lat)]
+  const edge = (v: number[]) => v.reduce(([a, b], x) => [Math.min(a, x), Math.max(b, x)], [Infinity, -Infinity])
+  const [[w, e], [s, n]] = [edge(lons), edge(lats)]
+  const pad = 0.02
+  return { at: Date.now(), list: all.filter((r) => r.lon > w - pad && r.lon < e + pad && r.lat > s - pad && r.lat < n + pad) }
 }
 
 type Source = { name: string; points: LonLat[]; guide?: Guide; sport?: Sport; back?: string } | Trip
@@ -91,6 +105,8 @@ export async function gather(from: Source, start: string, signal: AbortSignal, o
 
   const quiet = await attempt<Zone[] | null>(async () => near(line, await fetchQuiet()), old?.quiet ?? null)
 
+  const told = await attempt<Told | null>(() => hear(line), old?.told ?? null)
+
   onStep('Bulletin avalanche et météo…')
   const { each, massifs } = await locate(line)
   const fetched = await Promise.all(massifs.map((m) => fetchBulletin(m, signal)))
@@ -100,7 +116,7 @@ export async function gather(from: Source, start: string, signal: AbortSignal, o
   const place = (p: Sample) => ({ lon: p.lon, lat: p.lat, ele: p.ele! })
   const forecast = high.ele === null ? null : await attempt<Weather | null>(() => weather(place(low), place(high)), old?.weather ?? null)
 
-  return { name: from.name, line, start, exposures, tooLong, known, quiet, each, answers, weather: forecast, missing: 0, guide: from.guide, sport: from.sport, back: from.back }
+  return { name: from.name, line, start, exposures, tooLong, known, quiet, told, each, answers, weather: forecast, missing: 0, guide: from.guide, sport: from.sport, back: from.back }
 }
 
 const STORE = 'cairn-trip'
@@ -134,10 +150,11 @@ export function assess(trip: Trip, settings: Settings) {
     return settings.level ?? (b ? riskBetween(b, p.ele, p.ele) : null)
   })
   const levels = [...new Set(all)].filter((l) => l !== null).sort()
+  const met = meetings(line, trip.told?.list ?? [], start)
   if (!inSeason(trip))
     return {
       analysis: exposures && { line, samples: line, exposures, passages: [], ratings: null, verdicts: null, risks: null, rings: [], walks: [], zones: known !== null } as Analysis | null,
-      loading, rose: [], levels: [], judged: [],
+      loading, rose: [], levels: [], judged: [], met,
       summary: { tone: 'neutral' as const, text: 'Avalanches : hors saison à cette date et cette altitude' },
     }
   let analysis: Analysis | null = null
@@ -147,7 +164,7 @@ export function assess(trip: Trip, settings: Settings) {
     analysis = {
       line, samples: line, exposures, passages: found,
       ratings: found.map((p) => rate(p, line, exposures, each, bulletins)),
-      verdicts: judgeAll(line, exposures, each, bulletins, settings),
+      verdicts: withReports(judgeAll(line, exposures, each, bulletins, settings), met),
       risks: pointRisks(line, exposures, each, bulletins, settings),
       rings: rings(line, grades, exposures.map((e) => e.slope ?? 0)),
       walks: onFoot(line, exposures),
@@ -159,9 +176,10 @@ export function assess(trip: Trip, settings: Settings) {
     analysis ? { exposures: analysis.exposures, verdicts: analysis.verdicts } : trip.tooLong ? 'too-long' : 'error',
     settings.method,
     analysis?.rings.filter((r) => r.grade >= 2).length,
+    dangers(met),
   )
   return {
-    analysis, loading, rose, levels, summary,
+    analysis, loading, rose, levels, summary, met,
     judged: analysis ? judgedLines(line, analysis.verdicts!) : [],
   }
 }

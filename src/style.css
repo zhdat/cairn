@@ -656,3 +656,13 @@ html { background: #14202b; }
 .versus tbody td { font-variant-numeric: tabular-nums; }
 .versus .outing { margin: 0; }
 .schedule ~ .link { display: block; min-height: 36px; }
+
+/* Signalements des utilisateurs */
+.told form { display: grid; gap: 14px; }
+.told select { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; font: inherit; font-size: 16px; font-weight: 400; }
+.told .second[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.told .told-text { padding: 10px 12px; border-radius: 10px; background: var(--soft); overflow-wrap: anywhere; }
+.told-note { background: var(--soft); }
+.told-note small { overflow-wrap: anywhere; }
+/* Une couleur de plus sur la trace : la légende passe à la ligne au lieu d'être coupée par les boutons de carte. */
+.wide .legend { flex-wrap: wrap; gap: 2px 10px; max-width: calc(100% - var(--left) - 80px); }

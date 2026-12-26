@@ -105,6 +105,10 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/sun.ts` : vue photo, position du soleil, creux et crêtes et ombres portées par le relief (`sun.worker.ts` : relief et calcul hors du fil principal, `sunTile.ts` : tuiles, `SunBar.tsx` : choix de l'heure, ombres affichées ou non) ; images, ombrage et relief y sont deux fois plus fins (`photo-hd`, `shade-hd`, `relief-hd` dans `src/MapView.tsx`)
 - `src/snow.ts` : fond « Neige », images Sentinel-2 récentes (Copernicus, via Microsoft Planetary Computer, sans clé)
 - `src/snowTile.ts` : dessin de ce fond, neige du satellite et détails de la photo IGN, nuages en rose (infrarouge), hachures sans image ; en vue photo, essai d'hiver reconstitué (part de neige du satellite, répartie selon la pente et la photo)
+- `src/reports.ts`, `src/ReportDialog.tsx`, `src/ReportNote.tsx`, `server/reports.ts` : signalements des utilisateurs, publics et sans nom, écrits avec un compte
+  (table à part dans `data/comptes.db`). Un danger à moins de 100 m de la trace aggrave le verdict (`reported`), jamais l'inverse ; il ne touche ni l'indice
+  de 0 à 3 ni la carte du risque. Durées par type dans `REPORTS`, choisies ici sans autre preuve. Sans réseau, le signalement attend sur l'appareil.
+  Modération : `npm run signalements`, puis `npm run signalements effacer <id>` ; en production, `docker exec cairn node server/signalements.ts`
 - `src/hazard.ts` : regroupement en passages à surveiller
 - `src/weather.ts` : météo Open-Meteo et versants sous le vent
 - `src/bra.ts` : lecture du bulletin, massif de chaque point, niveau par passage

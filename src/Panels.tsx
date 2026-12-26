@@ -428,13 +428,18 @@ function Reduction({ settings: s, onChange, analysis: a, levels, rose }: {
                 trouves : ces portions restent dans ses limites, mais une avalanche partie de plus haut pourrait y arriver.
               </p>
             )}
+            {has('reported') && (
+              <p className="over">
+                <b>{km(long('reported'))} km près d'un danger signalé par un utilisateur</b> (en brun). La {name} seule laisserait ces portions dans ses limites.
+              </p>
+            )}
             {has('unknown') && (
               <p className="problem">
                 Non évalué sur {km(unknown)} km : niveau de risque ou relief inconnu.
                 {s.level === null && ' Tu peux choisir un niveau à la main.'}
               </p>
             )}
-            {a.verdicts.every((v) => v === 'ok' || v === 'far') && (
+            {a.verdicts.every((v) => v === 'ok' || v === 'far' || v === 'reported') && (
               <p>Aucun point hors des limites de la {name}, ce qui ne veut pas dire que l'itinéraire est sûr.</p>
             )}
           </>
@@ -645,6 +650,7 @@ function PassageItem({ passage: p, analysis: a, rating: r, method, uncovered, cu
             {verdict === 'stop' && <em className="over">{method} : renoncer</em>}
             {verdict === 'slope' && <em className="over">Hors {method} : pente trop raide</em>}
             {verdict === 'above' && <em className="over">Hors {method} : pente dominante</em>}
+            {verdict === 'reported' && <em>Danger signalé</em>}
             {verdict === 'far' && <em>Petite pente, à distance</em>}
             {wooded && <em>Forêt dense, neige mieux ancrée</em>}
             {grade > 0 && <em>{GRADES[grade]}</em>}

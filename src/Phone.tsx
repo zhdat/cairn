@@ -21,6 +21,9 @@ import { PhoneMap } from './PhoneMap'
 import { km, metres, Profile } from './Profile'
 import { active, crossings } from './quiet'
 import { QuietNote } from './QuietNote'
+import { ReportDialog } from './ReportDialog'
+import { ReportNote } from './ReportNote'
+import { flush, waiting } from './reports'
 import { ReviewDialog } from './ReviewDialog'
 import { Rescue } from './Rescue'
 import { Scanner } from './Scanner'
@@ -33,7 +36,7 @@ import { count } from './stats'
 import { adopt, hours, paceOf, SPORTS, type Sport } from './sport'
 import { Tour, toured } from './Tour'
 import { SECTORS, sector, TooLong } from './terrain'
-import { assess, forget, inSeason, load, outdated, prepare, save, type Trip } from './trip'
+import { assess, forget, hear, inSeason, load, outdated, prepare, save, type Trip } from './trip'
 import { idOf } from './route'
 import { clean, codeIn, receiveTrace, type Trace } from './transfer'
 import { usePosition, type Fix, type Trouble } from './usePosition'
@@ -117,6 +120,41 @@ export function Phone() {
       .then((t) => (setTrip((old) => old ?? t), setLoaded(true)))
     return () => abort.current?.abort()
   }, [])
+
+  // Écrits sans réseau : ils partent dès qu'il revient.
+  const [hearing, setHearing] = useState(0)
+  useEffect(() => {
+    const send = () => void flush().then(({ sent, refused }) => {
+      if (refused) setNotice(`Un signalement en attente a été refusé : ${refused}`)
+      else if (sent) setNotice(sent > 1 ? 'Tes signalements en attente sont publiés.' : 'Ton signalement en attente est publié.')
+      setHearing((n) => n + 1)
+    })
+    send()
+    addEventListener('online', send)
+    return () => removeEventListener('online', send)
+    // Se connecter peut débloquer un envoi.
+  }, [account])
+  const line = trip?.line
+  useEffect(() => {
+    if (!line || !hearing) return
+    let stale = false
+    // Sans réseau, ceux gardés avec la sortie restent affichés.
+    hear(line).then(
+      (told) => {
+        if (stale) return
+        setTrip((t) => {
+          if (t?.line !== line) return t
+          const next = { ...t, told }
+          save(next).catch(console.error)
+          return next
+        })
+      },
+      (e) => console.warn(e),
+    )
+    return () => {
+      stale = true
+    }
+  }, [line, hearing])
 
   const importFile = async (f: File) => {
     try {
@@ -277,6 +315,7 @@ export function Phone() {
             save(next).catch(console.error)
           }}
           onUpdate={() => run(trip)}
+          onReported={(text) => (setNotice(text), setHearing((n) => n + 1))}
           onWatch={async () => {
             const done = await toWatch(trip)
             if (done !== 'cancelled') count('Export GPX')
@@ -355,13 +394,14 @@ export function Phone() {
   )
 }
 
-function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImport, onScan, onCreate, onAccount, onForget }: {
+function Field({ trip, step, notice, outing, onTiming, onUpdate, onReported, onWatch, onImport, onScan, onCreate, onAccount, onForget }: {
   trip: Trip
   step: string | null
   notice: React.ReactNode
   outing: React.ReactNode
   onTiming(change: Pick<Trip, 'sport' | 'back'>): void
   onUpdate(): void
+  onReported(notice: string | null): void
   onWatch(): void
   onImport(): void
   onScan(): void
@@ -372,7 +412,7 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
   const { line } = trip
   const [settings, setSettings] = useState(savedMethod)
   useEffect(() => localStorage.setItem(METHOD, JSON.stringify(settings)), [settings])
-  const { analysis, loading, rose, levels, summary, judged } = useMemo(() => assess(trip, settings), [trip, settings])
+  const { analysis, loading, rose, levels, summary, judged, met } = useMemo(() => assess(trip, settings), [trip, settings])
   const bands = useMemo(
     () => (analysis?.passages ?? []).map((p) => ({ ...p, color: `var(--c${p.kind === 'steep' ? slopeClass(p.slope) : 'above'})` })),
     [analysis],
@@ -422,6 +462,15 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
   const quiet = useMemo(() => (trip.quiet ?? []).filter((z) => active(z, trip.start)), [trip.quiet, trip.start])
   const crossed = useMemo(() => crossings(line, quiet, trip.start), [line, quiet, trip.start])
   const calm = on && crossed.find((c) => c.spans.some((s) => s.from <= on.i && s.to >= on.i))
+  const [placing, setPlacing] = useState(false)
+  const [reporting, setReporting] = useState<{ at: LonLat } | { id: string } | null>(null)
+  const openReport = reporting && 'id' in reporting ? trip.told?.list.find((r) => r.id === reporting.id) : undefined
+  const signal = () => {
+    if (placing) return setPlacing(false)
+    // Une position ancienne ou imprécise placerait le danger au mauvais endroit : on le choisit alors sur la carte.
+    if (fix && fix.accuracy <= 50 && Date.now() - fix.time < 120_000) setReporting({ at: fix.at })
+    else (setPlacing(true), setSnap('peek'))
+  }
   const [rescue, setRescue] = useState(false)
   const [contact, setContact] = useState(false)
   const [reviewing, setReviewing] = useState(false)
@@ -476,6 +525,8 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
       <PhoneMap
         asides={asides} quiet={quiet} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
         cursor={cursor} points={line}
+        reports={trip.told?.list} day={trip.start.slice(0, 10)} placing={placing}
+        onPlace={(at) => (setPlacing(false), setReporting({ at }))} onReport={(id) => setReporting({ id })}
         bottom={snap === 'peek' ? peek : innerHeight * 0.5}
         onDrag={() => setFollowing(false)}
       />
@@ -496,6 +547,9 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
         >
           <LocateFixed size={22} />
         </button>
+        <button aria-pressed={placing} onClick={signal} aria-label="Signaler un endroit">
+          <TriangleAlert size={22} />
+        </button>
         <button className="sos" onClick={() => setRescue(true)} aria-label="Secours">SOS</button>
       </div>
       {judged.length > 0 && (
@@ -507,6 +561,12 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
         © IGN
       </a>
       <div className="notices">
+        {placing && (
+          <p className="notice" role="status">
+            Touche la carte à l'endroit à signaler.{' '}
+            <button className="link" onClick={() => setPlacing(false)}>Annuler</button>
+          </p>
+        )}
         {step && <p className="notice" role="status">{step}</p>}
         {!step && notice}
       </div>
@@ -561,6 +621,18 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
               {step ? 'En cours…' : 'Mettre à jour'}
             </button>
           </div>
+          <ReportNote met={met} line={line} onPick={(m) => {
+            setFollowing(false)
+            if (snap === 'full') setSnap('half')
+            setTarget({ points: [[m.report.lon, m.report.lat]] })
+            setReporting({ id: m.report.id })
+          }} />
+          <p>
+            {trip.told
+              ? `Signalements des utilisateurs relevés le ${new Date(trip.told.at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`
+              : 'Signalements des utilisateurs non vérifiés : touche « Mettre à jour » avec du réseau.'}
+            {waiting().length > 0 && ` ${waiting().length} à toi en attente de réseau ou de connexion.`}
+          </p>
           <QuietNote found={crossed} line={line} onPick={(points) => {
             setFollowing(false)
             if (snap === 'full') setSnap('half')
@@ -641,6 +713,16 @@ function Field({ trip, step, notice, outing, onTiming, onUpdate, onWatch, onImpo
           <button className="link" onClick={() => (setSnap('peek'), setTour(true))}>Revoir le tutoriel</button>
         </div>
       </Sheet>
+      {reporting && ('at' in reporting || openReport) && (
+        <ReportDialog
+          key={'at' in reporting ? 'new' : reporting.id}
+          {...('at' in reporting ? { at: reporting.at, onMove: () => (setReporting(null), setPlacing(true), setSnap('peek')) } : { report: openReport })}
+          date={trip.start}
+          onAccount={onAccount}
+          onChanged={onReported}
+          onClose={() => setReporting(null)}
+        />
+      )}
       {rescue && <Rescue line={line} onClose={() => setRescue(false)} />}
       {reviewing && <ReviewDialog sport={sport} onPace={() => tick((n) => n + 1)} onClose={() => setReviewing(false)} />}
       {contact && <ContactDialog name={trip.name} sport={sport} line={line} start={trip.start} plan={plan} onClose={() => setContact(false)} />}
@@ -717,6 +799,7 @@ function Now({ trip, analysis: a, fix, trouble, spot, method, onShow }: {
           </small>
         </span>
         {verdict === 'stop' ? <em>Renoncer</em> : (verdict === 'slope' || verdict === 'above') && <em>Hors {method}</em>}
+        {verdict === 'reported' && <em>Danger signalé</em>}
         {verdict === 'far' && <em>Pente à distance</em>}
       </button>
     )

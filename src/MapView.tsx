@@ -22,6 +22,7 @@ import { addArrows, JUDGED, judgedData, previewData, PREVIEWS, SHOWN_PREVIEW, ty
 import { TRACES_ZOOM, type Traces } from './useTraces'
 import { sunAt } from './sun'
 import { SUN, SUN_ZOOMS, sunTile } from './sunTile'
+import { REPORT_LAYER, reportFeatures, reportIcon, type Report } from './reports'
 import type { Webcam } from './webcams'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -114,6 +115,13 @@ type Props = {
   quiet: Zone[]
   /** Avalanches signalées à afficher. */
   seen: Avalanche[]
+  /** Signalements des utilisateurs, et jour de la sortie : les plus anciens sont estompés. */
+  reports: Report[]
+  day: string
+  /** Le prochain clic choisit l'endroit d'un signalement. */
+  placing: boolean
+  onPlace(at: LonLat): void
+  onReport(id: string): void
   /** Parcours de trail et de vélo à afficher. */
   parcours: Parcours[]
   /** Lieu trouvé par la recherche, marqué d'une épingle. */
@@ -160,7 +168,7 @@ const PETZL = 'Itinéraires d’hiver © <a href="https://www.petzl.com/fondatio
 const STEADY = { 'raster-fade-duration': 0 }
 const LINES = ['line', 'line-unsure']
 /** Repères qui ouvrent une fiche. */
-const MARKS = ['seen', 'webcams']
+const MARKS = ['seen', 'webcams', 'reports']
 
 const trackData = (points: LonLat[], legs: Leg[], selected: number | null): GeoJSON.FeatureCollection => ({
   type: 'FeatureCollection',
@@ -363,6 +371,7 @@ export const MapView = memo(function MapView(props: Props) {
           walks: { type: 'geojson', data: NOTHING, tolerance: 0 },
           previews: { type: 'geojson', data: NOTHING },
           rings: { type: 'geojson', data: NOTHING },
+          reports: { type: 'geojson', data: NOTHING },
           webcams: {
             type: 'geojson',
             data: NOTHING,
@@ -530,6 +539,9 @@ export const MapView = memo(function MapView(props: Props) {
       addArrows(map, 'previews', SHOWN_PREVIEW, 'previews-start')
       map.addImage('webcam', camIcon(), { pixelRatio: 2 })
       map.addLayer({ id: 'webcams', type: 'symbol', source: 'webcams', layout: { 'icon-image': 'webcam', 'icon-allow-overlap': true } }, 'vertices')
+      map.addImage('danger-mark', reportIcon(true), { pixelRatio: 2 })
+      map.addImage('info-mark', reportIcon(false), { pixelRatio: 2 })
+      map.addLayer(REPORT_LAYER as maplibregl.SymbolLayerSpecification, 'vertices')
     })
 
     const source = () => map.getSource('track') as maplibregl.GeoJSONSource
@@ -588,7 +600,8 @@ export const MapView = memo(function MapView(props: Props) {
       if (!touch && (e.originalEvent as MouseEvent).button !== 0) return
       // On tourne la vue, même en partant de la trace ; un geste trop court ne pose pas de point.
       if (!touch && turning(e.originalEvent as MouseEvent)) return void (swallowClick = true)
-      const { drawing, selected } = latest.current
+      const { drawing, selected, placing } = latest.current
+      if (placing) return
       const start = { at: e.lngLat.toArray() as LonLat, from: e.point, moved: false }
       const v = hit(e.point, ['vertices'], margin)
       // Au doigt, hors tracé, il faut d'abord toucher le point : sinon on le déplacerait en bougeant la carte.
@@ -621,7 +634,8 @@ export const MapView = memo(function MapView(props: Props) {
         if (Math.hypot(e.point.x - drag.from.x, e.point.y - drag.from.y) > 3) drag.moved = true
         if (drag.moved) source().setData(preview(drag))
       } else if (!('touches' in e.originalEvent) && !map.isMoving()) {
-        const { drawing, previews } = latest.current
+        const { drawing, previews, placing } = latest.current
+        if (placing) return void (map.getCanvas().style.cursor = 'crosshair')
         if (previews) return void (map.getCanvas().style.cursor = hit(e.point, ['previews-others'], 6) ? 'pointer' : '')
         const v = hit(e.point, ['vertices'], 6)
         const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, [...MARKS, 'parcours'], 6) ? 'pointer' : hitLine(e.point, 6) ? 'grab' : drawing ? 'crosshair' : ''
@@ -669,6 +683,7 @@ export const MapView = memo(function MapView(props: Props) {
       }
       if (sky(e.point, e.lngLat)) return
       const p = latest.current
+      if (p.placing) return p.onPlace(e.lngLat.toArray() as LonLat)
       if (p.previews) {
         const other = hit(e.point, ['previews-others'], margin)
         if (other) p.onPreview(other.i)
@@ -684,6 +699,8 @@ export const MapView = memo(function MapView(props: Props) {
         return here[0] === last[0] && here[1] === last[1] ? p.onSelect(p.points.length - 1) : p.onLink(v.i)
       }
       if (v) return p.onSelect(v.i === p.selected ? null : v.i)
+      const told = hit(e.point, ['reports'], margin)
+      if (told) return (p.onSelect(null), p.onReport(told.id))
       const s = hit(e.point, ['seen'], margin)
       const avalanche = s && p.seen.find((a) => a.id === s.id)
       if (avalanche) {
@@ -784,7 +801,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, shadows, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, seen, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys, previews } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, shadows, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, seen, reports, day, placing, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys, previews } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -814,8 +831,8 @@ export const MapView = memo(function MapView(props: Props) {
   )
   useEffect(() => whenReady((m) => m.setLayoutProperty('vertices', 'visibility', bare ? 'none' : 'visible')), [bare])
   useEffect(() => {
-    if (!drawing) mapRef.current!.getCanvas().style.cursor = ''
-  }, [drawing])
+    if (!drawing) mapRef.current!.getCanvas().style.cursor = placing ? 'crosshair' : ''
+  }, [drawing, placing])
   // Actions sur le point sélectionné
   const place = selected === null ? undefined : points[selected]
   useEffect(() => {
@@ -1147,6 +1164,10 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [spot, spots])
   useEffect(() => whenReady((m) => (m.getSource('seen') as maplibregl.GeoJSONSource).setData(seenData(seen))), [seen])
+  useEffect(
+    () => whenReady((m) => (m.getSource('reports') as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features: reportFeatures(reports, day) })),
+    [reports, day],
+  )
   // Itinéraires connus à l'endroit touché
   useEffect(() => {
     if (!choice) return

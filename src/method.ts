@@ -22,12 +22,13 @@ export type Settings = {
 }
 export const DEFAULTS: Settings = { method: 'mrd', level: null, rose: null, group: 'none', wet: false, fresh: false }
 /**
+ * `reported` : dans les limites, mais un utilisateur a signalé un danger à cet endroit (reports.ts) ;
  * `far` : dans les limites, mais une petite pente raide, plus loin au-dessus, pourrait envoyer une avalanche jusqu'ici ;
  * `slope` : la pente traversée dépasse la limite ; `above` : une pente dominante la dépasse ;
  * `stop` : la méthode demande de renoncer à ce niveau ; `unknown` : niveau ou relief inconnu.
  */
-export type Verdict = 'ok' | 'far' | 'unknown' | 'above' | 'slope' | 'stop'
-const ORDER: Verdict[] = ['ok', 'far', 'unknown', 'above', 'slope', 'stop']
+export type Verdict = 'ok' | 'far' | 'reported' | 'unknown' | 'above' | 'slope' | 'stop'
+const ORDER: Verdict[] = ['ok', 'far', 'reported', 'unknown', 'above', 'slope', 'stop']
 export const worst = (v: Verdict[]) => v.reduce((a, b) => (ORDER.indexOf(b) > ORDER.indexOf(a) ? b : a), 'ok')
 
 /** Pente (degrés) à ne pas atteindre, par niveau de risque. À partir de 3, les pentes dominantes comptent. */

@@ -1,5 +1,7 @@
 import { loadEnv, type Connect, type Plugin } from 'vite'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { accounts } from './accounts.ts'
 import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
@@ -14,6 +16,16 @@ export function bra(): Plugin {
     middlewares.use('/api/avalanches', async (_, res) => {
       const r = await avalanches()
       res.writeHead(r.status, { 'Content-Type': r.type, 'Cache-Control': 'no-store' }).end(r.body)
+    })
+    // À la première demande : ni les tests ni la construction n'ont besoin de la base.
+    let users: ReturnType<typeof accounts> | undefined
+    const open = () => {
+      mkdirSync(join(dir, 'data'), { recursive: true })
+      return accounts(join(dir, 'data/comptes.db'), { legal: { controller: 'Développement', contact: 'contact@example.fr', host: 'cet ordinateur' } })
+    }
+    middlewares.use('/api/account/', async (req, res) => {
+      const r = await (users ??= open()).handle(req, (req.url ?? '').replace(/^\/|\?.*$/g, ''))
+      res.writeHead(r.status, { ...r.headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(r.body)
     })
     const transfer = transfers()
     middlewares.use('/api/transfer', async (req, res) => {

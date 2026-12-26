@@ -5,11 +5,12 @@ const TYPE = 'application/gpx+xml'
 /** Nom de fichier accepté par tous les systèmes. */
 export const fileName = (title: string) => `${title.replace(/[\\/:*?"<>|]+/g, '-')}.gpx`
 
-export function download(title: string, gpx: string) {
-  const url = URL.createObjectURL(new Blob([gpx], { type: TYPE }))
+export const download = (title: string, gpx: string) => save(fileName(title), gpx, TYPE)
+export function save(file: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }))
   const a = document.createElement('a')
   a.href = url
-  a.download = fileName(title)
+  a.download = file
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

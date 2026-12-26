@@ -532,6 +532,31 @@ html { background: #14202b; }
 .send .code { display: grid; place-items: center; width: 100%; aspect-ratio: 1; border-radius: 10px; background: #fff; color: #14263a; text-align: center; }
 .send .primary { height: 44px; border-radius: 22px; background: var(--accent); color: #fff; font-weight: 600; }
 
+.account { width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+.account p, .account ul { margin: 0; }
+.account p:empty { display: none; }
+.account form { display: grid; gap: 14px; }
+.account form .name { height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); font-size: 16px; }
+.account .second { height: 44px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); font-weight: 600; }
+.account .link { justify-self: center; min-height: 32px; }
+.account button:disabled { opacity: 0.5; }
+.account .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.account .secret { padding: 14px; border-radius: 12px; background: var(--soft); font: 600 18px/1.6 ui-monospace, monospace; text-align: center; user-select: all; }
+.account .agree { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.account ul { padding: 0; list-style: none; }
+.account li { display: flex; align-items: center; gap: 6px; }
+.account li + li { border-top: 1px solid var(--line); }
+.account li > button:first-child { flex: 1; min-width: 0; display: grid; justify-items: start; padding: 9px 0; text-align: left; }
+.account li b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account li small { color: var(--muted); }
+.account li [aria-current='true'] b { color: var(--accent); }
+.account summary { min-height: 32px; font-weight: 600; cursor: pointer; }
+.account details .link { display: block; }
+.privacy { display: grid; gap: 10px; }
+.privacy h3 { margin: 6px 0 0; font-size: 15px; }
+.account .privacy ul { padding-left: 18px; list-style: disc; }
+.account .privacy li { display: list-item; border: 0; }
+
 /* Tutoriel : tout s'assombrit sauf l'élément expliqué. */
 .tour { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; padding: 0; border: 0; overflow: hidden; background: none; color: var(--text); }
 .tour::backdrop { background: none; }

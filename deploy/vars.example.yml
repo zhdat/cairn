@@ -14,3 +14,9 @@ caddyfile_in_container: /etc/caddy/Caddyfile
 
 # Clé publique du déploiement par GitHub Actions (facultatif).
 # github_key: ssh-ed25519 AAAA… cairn-github
+
+# Comptes utilisateurs (facultatif) : fermés tant que ces trois lignes manquent. Tout le monde peut les lire dans la page
+# de confidentialité, comme le demande le RGPD.
+# accounts_controller: Nom du responsable ou de la structure
+# accounts_contact: contact@example.fr
+# accounts_host: Nom et pays de l'hébergeur

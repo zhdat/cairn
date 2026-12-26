@@ -8,7 +8,14 @@ services:
     env_file: .env
     environment:
       TZ: Europe/Paris
-    # Historique des avalanches signalées : à garder d'une version à l'autre.
+      ORIGIN: https://{{ domain }}
+{% if accounts_controller is defined and accounts_contact is defined and accounts_host is defined %}
+      # Comptes : affichés dans la page de confidentialité.
+      ACCOUNTS_CONTROLLER: {{ accounts_controller | replace('$', '$$') | to_json }}
+      ACCOUNTS_CONTACT: {{ accounts_contact | replace('$', '$$') | to_json }}
+      ACCOUNTS_HOST: {{ accounts_host | replace('$', '$$') | to_json }}
+{% endif %}
+    # Comptes et traces chiffrées, historique des avalanches signalées : à garder d'une version à l'autre.
     volumes:
       - data:/data
     networks:

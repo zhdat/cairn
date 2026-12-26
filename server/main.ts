@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
+import { accounts, legalFrom } from './accounts.ts'
 import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
@@ -73,6 +74,19 @@ setInterval(install, 6 * 3600_000).unref()
 
 const transfer = transfers()
 
+// Sans adresse du site, un défi de connexion ne pourrait pas être vérifié : les comptes restent fermés.
+const users = accounts(join(DATA, 'comptes.db'), { legal: process.env.ORIGIN ? legalFrom(process.env) : null, origin: process.env.ORIGIN })
+const tidy = async () => {
+  try {
+    users.clean()
+    await users.save()
+  } catch (e) {
+    console.error('Comptes :', e)
+  }
+}
+void tidy()
+setInterval(() => void tidy(), 24 * 3600_000).unref()
+
 const server = createServer(async (req, res) => {
   const path = (req.url ?? '/').split('?')[0]
   const send = (status: number, type: string, body: string | Buffer, cache = 'no-store', encoding?: string) =>
@@ -87,6 +101,14 @@ const server = createServer(async (req, res) => {
         'X-Robots-Tag': 'noindex',
       })
       .end(req.method === 'HEAD' ? undefined : body)
+  if (path.startsWith('/api/account/')) {
+    const r = await users.handle(req, path.slice('/api/account/'.length)).catch((e) => {
+      console.error('Comptes :', e)
+      return { status: 500, body: '{"error":"Le serveur a eu un problème. Réessaie."}', headers: undefined }
+    })
+    for (const [k, v] of Object.entries(r.headers ?? {})) res.setHeader(k, v)
+    return send(r.status, 'application/json', r.body)
+  }
   if (/^\/api\/transfer(\/|$)/.test(path)) {
     const r = await transfer.handle(req, path.slice('/api/transfer/'.length))
     return send(r.status, 'application/json', r.body)

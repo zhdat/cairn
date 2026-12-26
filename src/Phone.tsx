@@ -1,10 +1,12 @@
-import { Bike, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
+import { Bike, CircleUserRound, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AccountDialog } from './AccountDialog'
+import { guideOf, type Content } from './account'
 import { createCursor } from './cursor'
 import { nextOuting, startTime } from './Conditions'
 import { brief, Create, MoreButton, Origin, Sights, type More } from './Create'
 import type { Proposal } from './generate'
-import { climb, type LonLat } from './geo'
+import { climb, simplify, type LonLat } from './geo'
 import { parseGpx } from './gpx'
 import { slopeClass, type Passage } from './hazard'
 import { METHOD, savedMethod, worst } from './method'
@@ -24,7 +26,8 @@ import { SPORTS, type Sport } from './sport'
 import { Tour, toured } from './Tour'
 import { SECTORS, sector, TooLong } from './terrain'
 import { assess, forget, inSeason, load, outdated, prepare, type Trip } from './trip'
-import { codeIn, receiveTrace, type Trace } from './transfer'
+import { idOf } from './route'
+import { clean, codeIn, receiveTrace, type Trace } from './transfer'
 import { usePosition, type Fix, type Trouble } from './usePosition'
 import { around, follow, LOST, spotsNear, type Spot } from './where'
 
@@ -47,6 +50,13 @@ function savedReached(trip: Trip): number {
   return 0
 }
 
+/** La sortie, telle qu'on l'enregistre dans le compte : elle s'ouvrira aussi sur l'ordinateur. */
+function contentOf({ name, line, guide }: Trip): Content {
+  const points = simplify(line.map((p): LonLat => [p.lon, p.lat]))
+  const known = line.flatMap((p) => (p.ele === null ? [] : [p.ele]))
+  return { name, points, track: points, distance: line.at(-1)!.d, up: known.length > 1 ? climb(known).up : null, trek: guide ? { points: idOf(points), days: [], nights: [], guide } : null }
+}
+
 export function Phone() {
   const [trip, setTrip] = useState<Trip | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -54,6 +64,7 @@ export function Phone() {
   const [draft, setDraft] = useState<Trace | null>(null)
   const [scanning, setScanning] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [account, setAccount] = useState(false)
   const [more, setMore] = useState<More | null>(null)
   const [sport, setSport] = useState<Sport>('run')
   const [found, setFound] = useState<Proposal[] | null>(null)
@@ -149,6 +160,20 @@ export function Phone() {
     </p>
   )
   const scanner = scanning && <Scanner onCode={receive} onClose={() => setScanning(false)} />
+  const traces = account && (
+    <AccountDialog
+      // Une trace venue de l'ordinateur y a plus de détails : ici, on n'enregistre qu'à part.
+      current={trip && !draft ? () => contentOf(trip) : null}
+      linked={null}
+      onOpen={(c) => {
+        const t = clean({ name: c.name, points: c.track, guide: guideOf(c) })
+        if (t) (setDraft(t), setNotice(null))
+        else setNotice('Cette trace enregistrée est illisible.')
+      }}
+      onSaved={() => {}}
+      onClose={() => setAccount(false)}
+    />
+  )
   if (!loaded) return null
   if (creating)
     return (
@@ -200,6 +225,7 @@ export function Phone() {
       <>
         {input}
         {scanner}
+        {traces}
         <Field
           key={`${trip.name}|${trip.line.length}`}
           trip={trip}
@@ -213,6 +239,7 @@ export function Phone() {
           onImport={() => file.current!.click()}
           onScan={() => setScanning(true)}
           onCreate={() => setCreating(true)}
+          onAccount={() => setAccount(true)}
           onForget={() => {
             if (!confirm(`Supprimer « ${trip.name} » de ce téléphone ?`)) return
             void forget()
@@ -227,6 +254,7 @@ export function Phone() {
     <main className="welcome short">
       {input}
       {scanner}
+      {traces}
       {draft ? (
         <>
           <h1>{draft.name}</h1>
@@ -263,6 +291,10 @@ export function Phone() {
             <Upload size={20} />
             Importer un GPX
           </button>
+          <button className="second" onClick={() => setAccount(true)}>
+            <CircleUserRound size={20} />
+            Mes traces
+          </button>
           <p>Le QR code s'affiche sur l'ordinateur avec « Envoyer sur le téléphone », à côté du nom de la trace.</p>
           {elsewhere && <p>Ajoute d'abord Cairn à ton écran d'accueil et ouvre-le de là : une sortie préparée dans le navigateur peut ne pas s'y retrouver.</p>}
           {!canStore() && <p className="problem">Adresse sans HTTPS : ni la position ni le hors ligne ne fonctionneront ici.</p>}
@@ -275,7 +307,7 @@ export function Phone() {
   )
 }
 
-function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan, onCreate, onForget }: {
+function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan, onCreate, onAccount, onForget }: {
   trip: Trip
   step: string | null
   notice: React.ReactNode
@@ -285,6 +317,7 @@ function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan
   onImport(): void
   onScan(): void
   onCreate(): void
+  onAccount(): void
   onForget(): void
 }) {
   const { line } = trip
@@ -478,6 +511,10 @@ function Field({ trip, step, notice, outing, onUpdate, onWatch, onImport, onScan
           <button className="watch" onClick={onWatch}>
             <Watch size={18} />
             Envoyer vers ma montre
+          </button>
+          <button className="watch" onClick={onAccount}>
+            <CircleUserRound size={18} />
+            Mes traces
           </button>
           <div className="others">
             <button onClick={onCreate}>

@@ -10,7 +10,8 @@ import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
 import { GEOTREK, parcours } from './parcours.ts'
 import { quiet } from './quiet.ts'
-import { robots, shareTags, siteOrigin, sitemap } from './share.ts'
+import { range } from './range.ts'
+import { robots, shareTags, siteOrigin, sitemap, videoTags } from './share.ts'
 import { umamiTag } from './stats.ts'
 import { transfers } from './transfer.ts'
 import { webcams } from './webcams.ts'
@@ -26,6 +27,8 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.mp4': 'video/mp4',
 }
 // Compressés une fois pour toutes ; images et polices le sont déjà.
 const pack = (body: Buffer) => ({
@@ -36,7 +39,7 @@ const origin = siteOrigin(process.env.ORIGIN)
 // Ce que le serveur ajoute à l'en-tête de chaque page.
 const heads: Record<string, string> = {
   'index.html': shareTags(origin, '/') + umamiTag(process.env),
-  'decouvrir.html': shareTags(origin, '/decouvrir'),
+  'decouvrir.html': shareTags(origin, '/decouvrir') + videoTags(origin),
 }
 // Tout est lu au démarrage : seuls ces chemins exacts peuvent être servis.
 const files = new Map(
@@ -158,6 +161,13 @@ const server = createServer(async (req, res) => {
   }
   const file = files.get(path)
   if (!file) return send(404, 'text/plain; charset=utf-8', 'Page introuvable')
+  if (file.type === 'video/mp4') {
+    res.setHeader('Accept-Ranges', 'bytes')
+    const part = range(req.headers.range, file.body.length)
+    if (part === null) return send(416, 'text/plain', '')
+    if (part) res.setHeader('Content-Range', `bytes ${part.start}-${part.end}/${file.body.length}`)
+    return send(part ? 206 : 200, file.type, part ? file.body.subarray(part.start, part.end + 1) : file.body, 'public, max-age=86400')
+  }
   if (file.packed) res.setHeader('Vary', 'Accept-Encoding')
   const accepted = String(req.headers['accept-encoding'] ?? '')
   const encoding = file.packed && (['br', 'gzip'] as const).find((e) => new RegExp(`\\b${e}\\b(?!\\s*;\\s*q=0(\\.0*)?\\s*(,|$))`).test(accepted))

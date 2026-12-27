@@ -10,6 +10,7 @@ import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
 import { GEOTREK, parcours } from './parcours.ts'
 import { quiet } from './quiet.ts'
+import { robots, shareTags, siteOrigin, sitemap } from './share.ts'
 import { umamiTag } from './stats.ts'
 import { transfers } from './transfer.ts'
 import { webcams } from './webcams.ts'
@@ -31,19 +32,29 @@ const pack = (body: Buffer) => ({
   br: brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }),
   gzip: gzipSync(body),
 })
-const head = umamiTag(process.env)
+const origin = siteOrigin(process.env.ORIGIN)
+// Ce que le serveur ajoute à l'en-tête de chaque page.
+const heads: Record<string, string> = {
+  'index.html': shareTags(origin, '/') + umamiTag(process.env),
+  'decouvrir.html': shareTags(origin, '/decouvrir'),
+}
 // Tout est lu au démarrage : seuls ces chemins exacts peuvent être servis.
 const files = new Map(
   readdirSync(DIST, { recursive: true, encoding: 'utf8' })
     .filter((f) => statSync(join(DIST, f)).isFile())
     .map((f) => {
       const raw = readFileSync(join(DIST, f))
-      const body = f === 'index.html' ? Buffer.from(raw.toString().replace('</head>', () => `${head}</head>`)) : raw
+      const body = heads[f] ? Buffer.from(raw.toString().replace('</head>', () => `${heads[f]}</head>`)) : raw
       const packed = /\.(html|js|css|svg|json|webmanifest)$/.test(f) ? pack(body) : undefined
       return ['/' + f, { type: TYPES[extname(f)] ?? 'application/octet-stream', body, packed }]
     }),
 )
 files.set('/', files.get('/index.html')!)
+files.set('/decouvrir', files.get('/decouvrir.html')!)
+if (origin) {
+  files.set('/robots.txt', { type: 'text/plain; charset=utf-8', body: Buffer.from(robots(origin)), packed: undefined })
+  files.set('/sitemap.xml', { type: 'application/xml; charset=utf-8', body: Buffer.from(sitemap(origin)), packed: undefined })
+}
 
 // Le flux ne garde que 20 avalanches : il faut le relever même quand personne ne visite le site.
 const DATA = process.env.DATA_DIR ?? 'data'
@@ -103,7 +114,8 @@ const server = createServer(async (req, res) => {
         ...(encoding && { 'Content-Encoding': encoding }),
         'X-Content-Type-Options': 'nosniff',
         'X-Frame-Options': 'DENY',
-        'X-Robots-Tag': 'noindex',
+        // Les moteurs de recherche ne gardent que les pages du site, et seulement s'il connaît son adresse.
+        ...(!(origin && files.has(path)) && { 'X-Robots-Tag': 'noindex' }),
       })
       .end(req.method === 'HEAD' ? undefined : body)
   if (path.startsWith('/api/account/')) {

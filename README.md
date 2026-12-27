@@ -66,7 +66,9 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 ## Partage et référencement
 
 - `index.html` : titre, description et textes de l'aperçu ; `public/partage.png` : image des liens partagés (1200 × 630)
-- `public/decouvrir.html` : page de présentation (`/decouvrir`), lisible par les moteurs de recherche ; à relire quand les fonctions changent
+- `decouvrir.html`, `src/decouvrir.css` : page de présentation (`/decouvrir`, ou `/decouvrir.html` en développement), avec le style de l'application ;
+  à relire quand les fonctions changent. Vidéo : `public/cairn.mp4` (H.264, 720p) et son image d'attente `public/cairn-video.jpg`
+- `server/range.ts` : envoi de la vidéo par morceaux, exigé par Safari
 - `server/share.ts` : ce qui dépend du domaine (`ORIGIN`) : adresse canonique, image, `robots.txt` et `sitemap.xml`. Sans `ORIGIN`, le site
   demande à ne pas être référencé
 

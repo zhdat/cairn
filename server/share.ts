@@ -28,3 +28,19 @@ export const robots = (origin: string) => `User-agent: *\nAllow: /\n\nSitemap: $
 
 export const sitemap = (origin: string) =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${PAGES.map((p) => `  <url><loc>${origin}${p}</loc></url>\n`).join('')}</urlset>\n`
+
+/** Présente la vidéo de la page « Découvrir » aux moteurs de recherche. */
+export function videoTags(origin: string | undefined): string {
+  if (!origin) return ''
+  const video = {
+    '@context': 'https://schema.org',
+    '@type': 'VideoObject',
+    name: 'Préparer une sortie à ski avec Cairn',
+    description: 'Tracer un itinéraire, lire les pentes et le bulletin avalanche, choisir son départ : Cairn en une minute.',
+    thumbnailUrl: `${origin}/cairn-video.jpg`,
+    contentUrl: `${origin}/cairn.mp4`,
+    uploadDate: '2026-12-27T00:00:00+01:00',
+    duration: 'PT1M',
+  }
+  return `<script type="application/ld+json">${JSON.stringify(video)}</script>`
+}

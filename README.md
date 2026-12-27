@@ -63,6 +63,13 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/days.ts`, `src/DayCompare.tsx` : les sept prochains jours côte à côte ; aucun n'est conseillé, et le risque reste « inconnu » hors du bulletin
 - `src/offline.ts` : cartes gardées ; `src/sw.js` : application gardée (liste remplie par `vite.config.ts`)
 
+## Partage et référencement
+
+- `index.html` : titre, description et textes de l'aperçu ; `public/partage.png` : image des liens partagés (1200 × 630)
+- `public/decouvrir.html` : page de présentation (`/decouvrir`), lisible par les moteurs de recherche ; à relire quand les fonctions changent
+- `server/share.ts` : ce qui dépend du domaine (`ORIGIN`) : adresse canonique, image, `robots.txt` et `sitemap.xml`. Sans `ORIGIN`, le site
+  demande à ne pas être référencé
+
 ## Fichiers
 
 - `src/geo.ts` : distances, rééchantillonnage, dénivelé, simplification

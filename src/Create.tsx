@@ -92,7 +92,7 @@ function PlaceField({ place, onChange }: { place: Place | null; onChange(p: Plac
   }, [q, place])
   return (
     <div className="place">
-      <input value={q} onChange={(e) => (setQ(e.target.value), onChange(null))} placeholder="Village, col, lac…" aria-label="Lieu de départ" autoComplete="off" />
+      <input value={q} onChange={(e) => (setQ(e.target.value), onChange(null))} placeholder="Village, col, adresse…" aria-label="Lieu de départ" autoComplete="off" />
       {found && (
         <ul>
           {found.map((p, i) => (

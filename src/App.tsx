@@ -1720,7 +1720,7 @@ function Search({ onPick }: { onPick(p: Place): void }) {
         onKeyDown={(e) => {
           if (e.key === 'Escape') (setQ(''), e.currentTarget.blur())
         }}
-        placeholder="Sommet, col, village…"
+        placeholder="Sommet, village, adresse…"
         aria-label="Rechercher un lieu"
       />
       {found && (

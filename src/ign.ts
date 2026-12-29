@@ -57,16 +57,28 @@ export async function elevations(
 
 export type Place = { label: string; at: LonLat }
 
+const SHOWN = 6
+
+/** Sommets, cols, communes et adresses. L'IGN note les deux index à part : sans correction, des rues homonymes passent devant les sommets. */
 export async function searchPlaces(q: string): Promise<Place[]> {
-  const res = await fetch(`https://data.geopf.fr/geocodage/search?index=poi&limit=6&q=${encodeURIComponent(q)}`)
+  // Ne pas passer lat/lon : l'IGN écarte alors les lieux lointains, même le Mont Blanc.
+  const res = await fetch(`https://data.geopf.fr/geocodage/search?index=address,poi&limit=20&q=${encodeURIComponent(q)}`)
   if (!res.ok) throw new Error(`Recherche IGN : HTTP ${res.status}`)
   const first = (v: unknown) => (Array.isArray(v) ? v[0] : v) as string | undefined
   const json: { features: { geometry: { coordinates: LonLat }; properties: Record<string, unknown> }[] } =
     await res.json()
-  return json.features.map((f) => {
-    const p = f.properties
-    const name = first(p.toponym) ?? first(p.name) ?? q
-    const where = [first(p.city), first(p.postcode)?.slice(0, 2)].filter((x) => x && x !== name)
-    return { label: [name, ...where].join(', '), at: f.geometry.coordinates }
-  })
+  const ranked = json.features
+    .map(({ geometry, properties: p }) => {
+      const name = first(p.toponym) ?? first(p.name) ?? q
+      const where = [first(p.city), first(p.postcode)?.slice(0, 2)].filter((x) => x && x !== name)
+      const address = p._type === 'address'
+      const rank = Number(p.score) - (address && p.type !== 'housenumber' ? 0.1 : 0)
+      return { label: [name, ...where].join(', '), at: geometry.coordinates, address, rank }
+    })
+    .sort((a, b) => b.rank - a.rank)
+  // Une commune est dans les deux index. Deux lacs du même nom dans une commune restent, eux, distincts.
+  return ranked
+    .filter((p, i) => !p.address || !ranked.slice(0, i).some((o) => o.label === p.label))
+    .slice(0, SHOWN)
+    .map(({ label, at }) => ({ label, at }))
 }

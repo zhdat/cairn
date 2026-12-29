@@ -75,7 +75,7 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 ## Fichiers
 
 - `src/geo.ts` : distances, rééchantillonnage, dénivelé, simplification
-- `src/ign.ts` : tuiles, altimétrie et recherche de lieux (Géoplateforme IGN)
+- `src/ign.ts` : tuiles, altimétrie et recherche de lieux et d'adresses (Géoplateforme IGN)
 - `src/route.ts` : tracé par tronçons, droits ou calculés sur les chemins
 - `src/Create.tsx` : formulaire de création automatique, propositions et étapes
 - `src/generate.ts` : sorties à la journée (boucles et allers-retours essayés, mesurés puis classés ; à ski, itinéraires d'hiver connus)

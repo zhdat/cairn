@@ -186,6 +186,11 @@ Valhalla ignore les sentiers interdits au public (`access=no`, `foot=no`…), qu
 interdits » les montre en rouge. Ils sont préparés par `npm run sentiers` ; une région installée sans eux est refaite d'office. Le téléphone
 garde avec chaque sortie ceux qui passent près de la trace.
 
+À vélo, les sens uniques sont respectés, doubles-sens cyclables compris. Le bouton « Sens uniques » permet de les ignorer sur toute la trace
+(`ignore_oneways`) : une seconde requête repère alors les bouts à contresens, montrés en rouge avec un avertissement. Rien n'écarte
+les ronds-points pris à l'envers, sinon cet avertissement. Les contresens suivent la trace sur le téléphone (QR code
+ou compte), en mètres depuis le départ (`src/oneway.ts`) : en rouge sur la carte, et annoncés 300 m avant. Les sorties créées par Cairn respectent toujours les sens uniques.
+
 En trail, jusqu'à trois variantes sont demandées et comparées : un kilomètre de route compte triple. Les voies piétonnes
 de ville comptent comme des chemins ; un point intermédiaire aide à passer par la montagne.
 

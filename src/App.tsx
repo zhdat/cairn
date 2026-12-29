@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, Bike, Camera, Check, ChevronLeft, ChevronRight, CircleQuestionMark, CircleUserRound, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
+  ArrowLeftRight, Bike, Camera, Check, ChevronLeft, ChevronRight, CircleMinus, CircleQuestionMark, CircleUserRound, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
   PencilLine, Redo2, Scale, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, TriangleAlert, Undo2, Upload, WandSparkles, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -12,7 +12,7 @@ import { Create, Details, Proposals, Stages, type More as Search } from './Creat
 import { FAR, NAMED, OUT, UNDER, UNKNOWN, WOODED } from './danger'
 import { bulletinAt, COLORS, DANGER, DANGER_ZOOMS } from './dangerTile'
 import type { Measure, Night, Proposal } from './generate'
-import { climb, densify, simplify, type LonLat, type Sample } from './geo'
+import { climb, densify, length, simplify, type LonLat, type Sample } from './geo'
 import { parseGpx, toGpx } from './gpx'
 import { download } from './share'
 import { count } from './stats'
@@ -56,6 +56,7 @@ import { decisionMarks, decisions } from './decision'
 import { DecisionList } from './DecisionList'
 import { isBack, overnight, schedule, sightStops } from './schedule'
 import { BackPicker, ScheduleView } from './ScheduleView'
+import { track as trackOf } from './oneway'
 import { SendDialog } from './SendDialog'
 import { isLonLat } from './transfer'
 import { PEEK, PEEK_RISK, Sheet, snapHeight, useMedia, type Snap } from './Sheet'
@@ -64,7 +65,7 @@ import { best, passes, type Pass } from './snow'
 import { SNOW_ZOOMS } from './snowTile'
 import { daylight, parisTime } from './sun'
 import { SunBar } from './SunBar'
-import { duration, hours, modeFor, paceOf, SPORTS, type Sport } from './sport'
+import { duration, hours, modeFor, networkOf, paceOf, SPORTS, type Sport } from './sport'
 import { pointRisks } from './odds'
 import { summarize } from './summary'
 import { avalancheSeason, daysTo, inDays, LAST_FORECAST } from './season'
@@ -126,7 +127,7 @@ function savedPlanA(): PlanA | null {
   }
 }
 
-type Saved = { name: string; plan: Plan; sport: Sport; follow: boolean; trek: Trek | null; date?: string; back?: string | null; marked?: Marked | null; linked?: string | null }
+type Saved = { name: string; plan: Plan; sport: Sport; follow: boolean; anyway?: boolean; trek: Trek | null; date?: string; back?: string | null; marked?: Marked | null; linked?: string | null }
 function saved(): Saved {
   try {
     const t = restore(JSON.parse(localStorage.getItem(STORE) ?? ''))
@@ -142,7 +143,7 @@ function restore(t: any): Saved | null {
     const sport: Sport = t.sport in SPORTS ? t.sport : 'ski'
     if (Array.isArray(t.routes)) remember(t.routes)
     const plan = t.modes?.length === Math.max(0, t.points.length - 1) ? { points: t.points, modes: t.modes } : straight(t.points)
-    return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow, trek: Array.isArray(t.trek?.nights) && Array.isArray(t.trek.days) ? t.trek : null, date: t.date, back: isBack(t.back) ? t.back : null, marked: Array.isArray(t.marked?.keys) && Array.isArray(t.marked.anchor) ? t.marked : null, linked: typeof t.linked === 'string' ? t.linked : null }
+    return { name: t.name, plan, sport, follow: t.follow ?? SPORTS[sport].follow, anyway: t.anyway === true, trek: Array.isArray(t.trek?.nights) && Array.isArray(t.trek.days) ? t.trek : null, date: t.date, back: isBack(t.back) ? t.back : null, marked: Array.isArray(t.marked?.keys) && Array.isArray(t.marked.anchor) ? t.marked : null, linked: typeof t.linked === 'string' ? t.linked : null }
   }
   return null
 }
@@ -157,6 +158,9 @@ export function App() {
   const routing = legs.some((l) => l.state === 'pending')
   const [sport, setSport] = useState(initial.sport)
   const [follow, setFollow] = useState(initial.follow)
+  /** Sens uniques ignorés à vélo. La trace fait foi, pour qu'Annuler rétablisse aussi ce choix ; sans tronçon calculé, le dernier choix vaut. */
+  const [wish, setWish] = useState(initial.anyway === true)
+  const anyway = plan.modes.includes('bikeAny') || (wish && !plan.modes.includes('bike'))
   const [drawing, setDrawing] = useState(false)
   const [creating, setCreating] = useState(false)
   /** `open` : on les compare sur la carte, la trace en cours est mise de côté. */
@@ -288,14 +292,14 @@ export function App() {
   }, [danger, view])
 
   /** Tout ce qu'il faut pour rouvrir et modifier cette trace. */
-  const kit = () => ({ name, ...plan, sport, follow, trek: made, marked, date: startTime(outing).slice(0, 10), back, routes: recall(plan) })
+  const kit = () => ({ name, ...plan, sport, follow, anyway, trek: made, marked, date: startTime(outing).slice(0, 10), back, routes: recall(plan) })
   useEffect(() => {
     try {
       localStorage.setItem(STORE, JSON.stringify({ ...kit(), linked }))
     } catch {
       setNotice("La trace n'a pas pu être enregistrée dans ce navigateur. Exporte-la en GPX pour la garder.")
     }
-  }, [name, plan, legs, sport, follow, made, marked, outing, back, linked])
+  }, [name, plan, legs, sport, follow, anyway, made, marked, outing, back, linked])
 
   const commit = useCallback((change: (p: Plan) => Plan) => {
     setHistory((h) => ({ past: [...h.past.slice(-99), h.plan], plan: change(h.plan), future: [] }))
@@ -684,7 +688,7 @@ export function App() {
   /** Trace affichée, avec de quoi la rouvrir et la comparer. */
   const asPlan = (): PlanA => {
     const track = simplify(flatten(points, legs))
-    return { option: { name, sport, track, back }, content: { ...kit(), track, distance: stats.distance, up: stats.ready ? stats.up : null }, linked }
+    return { option: { name, sport, track, back }, content: { ...kit(), ...tracked(), distance: stats.distance, up: stats.ready ? stats.up : null }, linked }
   }
   const compare = () => {
     if (planA && idOf(planA.option.track) !== idOf(simplify(flatten(points, legs)))) return setComparing(true)
@@ -720,6 +724,7 @@ export function App() {
     setName(t.name)
     setSport(t.sport)
     setFollow(t.follow)
+    setWish(t.anyway === true)
     setMade(t.trek)
     setMarked(t.marked ?? null)
     setBack(t.back ?? null)
@@ -746,15 +751,27 @@ export function App() {
   const taken = proposals?.found.find((p) => p.plan.points === points)
   const lost = legs.filter((l) => l.state === 'none').length
   const loose = legs.some((l) => l.loose)
+  const against = legs.flatMap((l) => l.against ?? []).reduce((sum, path) => sum + length(path), 0)
+  const unchecked = legs.some((l) => l.against === null)
   const time = stats.ready ? duration(sport, stats.distance, stats.up, stats.down) : null
   const changeSport = (next: Sport) => {
-    const { network, follow } = SPORTS[next]
+    const { follow } = SPORTS[next]
+    const network = networkOf(next, anyway)
     setSport(next)
     setFollow(follow)
-    if (network !== SPORTS[sport].network) {
+    if (network !== networkOf(sport, anyway)) {
       if (plan.modes.some((m) => m !== 'line')) commit((p) => convert(p, network))
       }
     if (SPORTS[next].snow !== SPORTS[sport].snow) setSlopes(SPORTS[next].snow ? 0.5 : 0)
+  }
+  const changeAnyway = () => {
+    setWish(!anyway)
+    if (plan.modes.some((m) => m !== 'line')) commit((p) => convert(p, networkOf('bike', !anyway)))
+  }
+  /** Trace telle qu'on la suit, pour le compte : le téléphone y lit aussi les contresens. */
+  const tracked = () => {
+    const { points: all, wrong } = trackOf(points, legs)
+    return { track: all, wrong }
   }
   const [keys, setKeys] = useState(false)
   const [contact, setContact] = useState(false)
@@ -857,10 +874,23 @@ export function App() {
           className="follow"
           aria-pressed={follow}
           onClick={() => setFollow(!follow)}
+          aria-label={`Suivre les ${network}`}
           title={`Suivre les ${network}${sport === 'trail' ? ', en évitant les routes' : ''} : s'applique aux prochains points posés`}
         >
           <Route size={18} />
-          Suivre les {network}
+          <span>Suivre<span className="what"> les {network}</span></span>
+        </button>
+      )}
+      {drawing && sport === 'bike' && follow && (
+        <button
+          className="follow oneway"
+          aria-pressed={!anyway}
+          onClick={changeAnyway}
+          aria-label="Respecter les sens uniques"
+          title={anyway ? 'Respecter les sens uniques, sur toute la trace' : 'Sens uniques respectés. Désactiver : la trace peut les prendre à contresens'}
+        >
+          <CircleMinus size={18} />
+          <span>Sens uniques</span>
         </button>
       )}
       {!drawing && enough && (
@@ -870,11 +900,14 @@ export function App() {
             {
               label: 'Fermer la boucle',
               icon: RotateCcwSquare,
-              run: () => commit((p) => add(p, p.points[0], modeFor(sport, follow))),
+              run: () => commit((p) => add(p, p.points[0], modeFor(sport, follow, anyway))),
               disabled: points.length < 3 || isLoop(plan),
             },
             { label: 'Aller-retour', icon: Repeat, run: () => commit(outAndBack) },
             { label: 'Inverser le sens', icon: ArrowLeftRight, run: () => commit(reverse) },
+            ...(sport === 'bike' && plan.modes.some((m) => m !== 'line')
+              ? [{ label: anyway ? 'Respecter les sens uniques' : 'Autoriser les contresens', icon: CircleMinus, run: changeAnyway }]
+              : []),
             { label: 'Créer un autre itinéraire', icon: WandSparkles, run: () => (setCreating(true), setSnap('full')) },
             { label: planA ? 'Comparer au plan A' : 'Garder pour comparer', icon: Scale, run: compare, disabled: routing || !settled },
             { label: 'Tout effacer', icon: Eraser, run: () => (commit(() => EMPTY), setLinked(null), setKept(null), setProposals(null)) },
@@ -1163,10 +1196,10 @@ export function App() {
     onDangerState: setDangerState,
     onView: useStable((center: LonLat, zoom: number, bounds: Bounds) => setView({ center, zoom, bounds })),
     onReliefLoading: setReliefLoading,
-    onAdd: useStable((p: LonLat) => commit((all) => add(all, p, modeFor(sport, follow)))),
+    onAdd: useStable((p: LonLat) => commit((all) => add(all, p, modeFor(sport, follow, anyway)))),
     onInsert: useStable((i: number, p: LonLat) => (commit((all) => insert(all, i, p)), setSelected(drawing ? null : i))),
     onMove: useStable((i: number, p: LonLat) => commit((all) => move(all, i, p))),
-    onLink: useStable((i: number) => commit((all) => add(all, all.points[i], modeFor(sport, follow)))),
+    onLink: useStable((i: number) => commit((all) => add(all, all.points[i], modeFor(sport, follow, anyway)))),
     onRemove: useStable((i: number) => commit((all) => remove(all, i))),
     onSelect: useStable((i: number | null) => (setSelected(i), setPicked(null), setStep(null))),
     onSlopeError: useStable(() => setSlopeError(true)),
@@ -1262,6 +1295,18 @@ export function App() {
             sur la carte peut être interdit (terrain militaire, propriété privée…) : vérifie avant d'y aller.
           </p>
         )}
+        {against > 0 && (
+          <p className="notice" role="status">
+            <b>Contresens sur {Math.max(10, Math.round(against / 10) * 10).toLocaleString('fr-FR')} m</b>, en rouge sur la carte : à vélo, le code de la route l'interdit.
+            Descends et marche à côté du vélo, ou{' '}
+            <button className="link" onClick={changeAnyway}>respecte les sens uniques</button>.
+          </p>
+        )}
+        {unchecked && (
+          <p className="notice" role="status">
+            Les sens uniques sont ignorés et les contresens n'ont pas pu être repérés partout : vérifie sur place.
+          </p>
+        )}
         {loose && !lost && (
           <p className="notice" role="status">
             Les pointillés rejoignent un point à l'écart du chemin, en ligne droite : rien ne dit que ça passe, ni que c'est autorisé.
@@ -1294,7 +1339,7 @@ export function App() {
       {keys && <ShortcutsDialog onClose={() => setKeys(false)} />}
       {account && (
         <AccountDialog
-          current={enough && settled && !routing ? () => ({ ...kit(), track: simplify(flatten(points, legs)), distance: stats.distance, up: stats.ready ? stats.up : null }) : null}
+          current={enough && settled && !routing ? () => ({ ...kit(), ...tracked(), distance: stats.distance, up: stats.ready ? stats.up : null }) : null}
           linked={linked}
           onOpen={openSaved}
           onSaved={setLinked}
@@ -1329,7 +1374,7 @@ export function App() {
       )}
       {contact && <ContactDialog name={name} sport={sport} line={samples} start={start} plan={timetable} onClose={() => setContact(false)} />}
       {sending && (
-        <SendDialog trace={{ name: name.trim() || 'Trace', points: simplify(flatten(points, legs)), guide: trek?.guide, sport, back: back ?? undefined, pace }} onClose={() => setSending(false)} />
+        <SendDialog trace={{ name: name.trim() || 'Trace', ...trackOf(points, legs), guide: trek?.guide, sport, back: back ?? undefined, pace }} onClose={() => setSending(false)} />
       )}
       {layers && (
         <LayersPanel onClose={() => setLayers(false)}>

@@ -40,6 +40,7 @@ import { adopt, hours, paceOf, SPORTS, type Sport } from './sport'
 import { Tour, toured } from './Tour'
 import { SECTORS, sector, TooLong } from './terrain'
 import { assess, forget, hear, inSeason, loadAll, MOST, opening, ordered, outdated, prepare, ROLES, sameDay, save, type Kept, type Role, type Trip } from './trip'
+import { coming, lighten, partsOn } from './oneway'
 import { idOf } from './route'
 import { clean, codeIn, receiveTrace, type Trace } from './transfer'
 import { usePosition, type Fix, type Trouble } from './usePosition'
@@ -82,10 +83,11 @@ const called = (t: { name: string }) => t.name.trim() || 'Sans nom'
 const outingOf = (t: Trip): Outing => (daysTo(t.start.slice(0, 10)) < 0 ? nextOuting() : { day: daysTo(t.start.slice(0, 10)), hour: Number(t.start.slice(11, 13)) })
 
 /** La sortie, telle qu'on l'enregistre dans le compte : elle s'ouvrira aussi sur l'ordinateur. */
-function contentOf({ name, line, guide, sport, back }: Trip): Content {
-  const points = simplify(line.map((p): LonLat => [p.lon, p.lat]))
+function contentOf({ name, line, guide, sport, back, wrong }: Trip): Content {
+  const all = line.map((p): LonLat => [p.lon, p.lat])
+  const { points, wrong: against } = wrong ? lighten(all, partsOn(line, wrong), wrong.sure) : { points: simplify(all), wrong }
   const known = line.flatMap((p) => (p.ele === null ? [] : [p.ele]))
-  return { name, ...(sport && { sport }), ...(back && { back }), points, track: points, distance: line.at(-1)!.d, up: known.length > 1 ? climb(known).up : null, trek: guide ? { points: idOf(points), days: [], nights: [], guide } : null }
+  return { name, ...(sport && { sport }), ...(back && { back }), ...(against && { wrong: against }), points, track: points, distance: line.at(-1)!.d, up: known.length > 1 ? climb(known).up : null, trek: guide ? { points: idOf(points), days: [], nights: [], guide } : null }
 }
 
 const NONE: never[] = []
@@ -310,7 +312,7 @@ export function Phone() {
       current={trip && !draft ? () => contentOf(trip) : null}
       linked={null}
       onOpen={(c) => {
-        const t = clean({ name: c.name, points: c.track, guide: guideOf(c), sport: c.sport, back: c.back })
+        const t = clean({ name: c.name, points: c.track, guide: guideOf(c), sport: c.sport, back: c.back, wrong: c.wrong })
         if (t) (setDraft(t), setNotice(null))
         else setNotice('Cette trace enregistrée est illisible.')
       }}
@@ -561,6 +563,10 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
   const quiet = useMemo(() => (trip.quiet ?? []).filter((z) => active(z, trip.start)), [trip.quiet, trip.start])
   const crossed = useMemo(() => crossings(line, quiet, trip.start), [line, quiet, trip.start])
   const calm = on && crossed.find((c) => c.spans.some((s) => s.from <= on.i && s.to >= on.i))
+  // À pied, on peut remonter un sens unique.
+  const wrong = sport === 'bike' ? trip.wrong : undefined
+  const against = useMemo(() => (wrong ? partsOn(line, wrong).map(([a, b]) => path.slice(a, b + 1)) : []), [wrong, line, path])
+  const oneway = wrong && on && fix ? coming(wrong, line[on.i].d, Math.min(60, Math.max(20, fix.accuracy))) : null
   const [barred, setBarred] = useState(true)
   const [placing, setPlacing] = useState(false)
   const [reporting, setReporting] = useState<{ at: LonLat } | { id: string } | null>(null)
@@ -623,7 +629,7 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
   return (
     <div className="app narrow phone">
       <PhoneMap
-        asides={asides} quiet={quiet} closed={barred ? (trip.closed ?? undefined) : undefined} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
+        asides={asides} quiet={quiet} closed={barred ? (trip.closed ?? undefined) : undefined} against={against} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
         cursor={cursor} points={line} others={otherLines} stops={stands}
         reports={trip.told?.list} day={trip.start.slice(0, 10)} placing={placing}
         onPlace={(at) => (setPlacing(false), setReporting({ at }))} onReport={(id) => setReporting({ id })}
@@ -703,6 +709,11 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
               item?.scrollIntoView({ block: 'start' })
             }, 250)
           }} />}
+          {oneway && (
+            <p className="calm-here closed" role="status">
+              <b>{oneway.gap ? `Contresens dans ${far(oneway.gap)}, sur ${far(oneway.left)}` : `Contresens ici, encore ${far(oneway.left)}`}</b> Marche à côté du vélo.
+            </p>
+          )}
           {calm && <p className={`calm-here ${calm.zone.closed ? 'closed' : ''}`} role="status"><b>{calm.zone.closed ? 'Zone interdite à pied' : 'Zone sensible'}</b> {calm.zone.name}</p>}
           {on && spots.length > 1 && (
             <button className="again" onClick={() => progress(line[spots[(spots.indexOf(on) + 1) % spots.length].i].d)}>
@@ -771,6 +782,13 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
             if (snap === 'full') setSnap('half')
             setTarget({ points })
           }} />
+          {wrong && wrong.spans.length > 0 && (
+            <p>
+              <b>À vélo, {wrong.spans.length > 1 ? `${wrong.spans.length} passages` : '1 passage'} à contresens</b>, {far(wrong.spans.reduce((sum, [a, b]) => sum + b - a, 0))} en tout, en rouge
+              sur la carte : le code de la route l'interdit. Marche à côté du vélo.
+            </p>
+          )}
+          {wrong && !wrong.sure && <p>Les sens uniques sont ignorés et les contresens n'ont pas pu être repérés partout : regarde les panneaux.</p>}
           {!trip.closed && <p>Sentiers interdits au public non vérifiés : touche « Mettre à jour » avec du réseau.</p>}
           {!trip.quiet && <p>Zones sensibles pour la faune non vérifiées : touche « Mettre à jour » avec du réseau.</p>}
           {!nights && (

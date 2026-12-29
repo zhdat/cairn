@@ -37,6 +37,8 @@ import {
 import { commandOf, TURN_KEY, type Command } from './shortcuts'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { useStable } from './useStable'
+import { CLOSED_ZOOM } from './closed'
+import { useClosed } from './useClosed'
 import { useTraces } from './useTraces'
 import { AccountDialog } from './AccountDialog'
 import { CompareDialog } from './CompareDialog'
@@ -227,6 +229,8 @@ export function App() {
   const [rides, setRides] = useState(false)
   const paths = useParcours(trails, rides, view)
   const traces = useTraces(known, view)
+  const [barred, setBarred] = useState(true)
+  const closed = useClosed(barred, view)
   const [searched, setSearched] = useState<Place | null>(null)
   const [past, setPast] = useState(false)
   const [pastState, setPastState] = useState<PastState>('loading')
@@ -741,6 +745,7 @@ export function App() {
   /** Proposition d'où vient la trace, tant qu'on ne l'a pas modifiée. */
   const taken = proposals?.found.find((p) => p.plan.points === points)
   const lost = legs.filter((l) => l.state === 'none').length
+  const loose = legs.some((l) => l.loose)
   const time = stats.ready ? duration(sport, stats.distance, stats.up, stats.down) : null
   const changeSport = (next: Sport) => {
     const { network, follow } = SPORTS[next]
@@ -1203,6 +1208,7 @@ export function App() {
         traces={traces}
         past={past && !scenic}
         quiet={scenic || picking ? NOTHING : calmed}
+        closed={scenic ? NOTHING : closed.paths}
         seen={scenic ? NOTHING : reported}
         reports={scenic || !told ? NO_REPORTS : allReports}
         day={start.slice(0, 10)}
@@ -1251,8 +1257,14 @@ export function App() {
         )}
         {lost > 0 && (
           <p className="notice" role="status">
-            {lost > 1 ? `${lost} tronçons en ligne droite` : '1 tronçon en ligne droite'} (en pointillés) : pas de{' '}
-            {sport === 'bike' ? 'route' : 'chemin'} à moins de 250 m, ou détour démesuré.
+            {lost > 1 ? `${lost} tronçons en ligne droite` : '1 tronçon en ligne droite'} (en pointillés) :{' '}
+            {sport === 'bike' ? 'aucune route ouverte' : 'aucun chemin ouvert'} au public à moins de 250 m, ou détour démesuré. Un chemin visible
+            sur la carte peut être interdit (terrain militaire, propriété privée…) : vérifie avant d'y aller.
+          </p>
+        )}
+        {loose && !lost && (
+          <p className="notice" role="status">
+            Les pointillés rejoignent un point à l'écart du chemin, en ligne droite : rien ne dit que ça passe, ni que c'est autorisé.
           </p>
         )}
         {legs.some((l) => l.state === 'error') && (
@@ -1557,6 +1569,22 @@ export function App() {
             </p>
             <More>
               <p>D'après Biodiv'Sports (LPO et gestionnaires d'espaces naturels). Une zone absente de la carte peut quand même être protégée.</p>
+            </More>
+          </Overlay>
+          <Overlay label="Sentiers interdits" on={barred} onChange={setBarred}>
+            <p>
+              {view && view.zoom < CLOSED_ZOOM ? (
+                <b>Zoome pour les voir. </b>
+              ) : (
+                <>
+                  {closed.state === 'loading' && <b>Chargement… </b>}
+                  {closed.state === 'error' && <b>Données pas disponibles ici pour l'instant. </b>}
+                </>
+              )}
+              <span className="barred">En pointillés rouges</span> : interdits à pied, même sans panneau sur place.
+            </p>
+            <More>
+              <p>D'après OpenStreetMap, qui peut être incomplet ou en retard : un sentier sans rouge n'est pas forcément autorisé.</p>
             </More>
           </Overlay>
           <Overlay label="Webcams" on={cams} onChange={(on) => (setCams(on), on && setDrawing(false))}>

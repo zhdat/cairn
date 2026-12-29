@@ -50,6 +50,12 @@ describe('assemblage', () => {
     const end = build({ points: [A, B], modes: ['foot'] }, new Map([[routeKey(A, B, 'foot'), summit]]), new Set())
     expect(end.legs[0].path.at(-1)).toEqual(B)
   })
+  it('signale le bout en ligne droite vers un point loin du chemin, pas un simple recalage', () => {
+    const end = (d: number) =>
+      build({ points: [A, B], modes: ['foot'] }, new Map([[routeKey(A, B, 'foot'), [A, near(B, d)]]]), new Set()).legs[0].loose
+    expect(end(0.001)).toEqual([[near(B, 0.001), B]])
+    expect(end(0.0001)).toBeUndefined()
+  })
   it('réutilise l’aller pour le retour à pied, pas à vélo', () => {
     const back = (m: 'foot' | 'bike') =>
       build({ points: [B, A], modes: [m] }, new Map([[routeKey(A, B, m), path(A, B)]]), new Set()).legs[0].state

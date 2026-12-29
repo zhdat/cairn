@@ -68,11 +68,20 @@ export function cheminsQuery(x: number, y: number): string {
   )
 }
 
+/** Interdit à pied d'après OpenStreetMap ; un accès fermé peut rester ouvert aux piétons. */
+const barred = (t: Tags) => {
+  const closed = (v?: string) => v === 'no' || v === 'private'
+  return closed(t.foot) || (closed(t.access) && !/^(yes|designated|permissive)$/.test(t.foot ?? ''))
+}
+/** Sentier ou chemin interdit au public, à montrer sur la carte. Les rues et allées privées n'apprendraient rien. */
+export const isClosed = (t: Tags) => /^(path|footway|track|bridleway|steps)$/.test(t.highway ?? '') && barred(t)
+/** Tracé d'un sentier interdit, codé comme `Way.p`. */
+export type Closed = { id: number; p: number[] }
+
 const HARD = /^(asphalt|paved|concrete|paving_stones|sett|chipseal)/
 /** Nature de la voie ; null si on ne doit pas y envoyer quelqu'un. */
 export function kindOf(t: Tags): number | null {
-  const closed = (v?: string) => v === 'no' || v === 'private'
-  if (closed(t.foot) || (closed(t.access) && !/^(yes|designated|permissive)$/.test(t.foot ?? ''))) return null
+  if (barred(t)) return null
   // Au-delà de T3, ou sentier invisible : personne n'a relu l'itinéraire proposé.
   if (/alpine/.test(t.sac_scale ?? '') || /^(horrible|no)$/.test(t.trail_visibility ?? '')) return null
   const paved = HARD.test(t.surface ?? '')

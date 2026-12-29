@@ -179,7 +179,12 @@ que `umami_script` et `umami_website_id` manquent dans `deploy/vars.yml`.
 
 Calculés par le serveur public Valhalla de FOSSGIS (données OpenStreetMap), à raison d'une requête par seconde au plus :
 les deux extrémités de chaque tronçon lui sont envoyées. Un chemin à plus de 250 m d'un point, ou plus long que
-6 fois la ligne droite + 2 km, est refusé et remplacé par une ligne droite en pointillés.
+6 fois la ligne droite + 2 km, est refusé et remplacé par une ligne droite en pointillés. Le bout qui rejoint un point à plus de 25 m du chemin
+est aussi en pointillés.
+
+Valhalla ignore les sentiers interdits au public (`access=no`, `foot=no`…), que le fond IGN dessine sans le dire : le calque « Sentiers
+interdits » les montre en rouge. Ils sont préparés par `npm run sentiers` ; une région installée sans eux est refaite d'office. Le téléphone
+garde avec chaque sortie ceux qui passent près de la trace.
 
 En trail, jusqu'à trois variantes sont demandées et comparées : un kilomètre de route compte triple. Les voies piétonnes
 de ville comptent comme des chemins ; un point intermédiaire aide à passer par la montagne.

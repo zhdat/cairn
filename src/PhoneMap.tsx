@@ -1,6 +1,7 @@
 import * as maplibregl from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef } from 'react'
+import { CLOSED_LAYER, closedCard, closedData, type ClosedPath } from './closed'
 import { useCursorMark, type Cursor } from './cursor'
 import type { LonLat } from './geo'
 import type { Judged } from './hazard'
@@ -38,6 +39,8 @@ type Props = {
   slopes: boolean
   /** Zones sensibles pour la faune. */
   quiet: Zone[]
+  /** Sentiers interdits au public. */
+  closed?: ClosedPath[]
   /** Signalements des utilisateurs, et jour de la sortie. */
   reports?: Report[]
   day?: string
@@ -87,7 +90,7 @@ export function PhoneMap(props: Props) {
         version: 8,
         sources: {
           plan: raster(KEPT('plan'), 5), slopes: raster(KEPT('slopes'), 11),
-          quiet: geojson(), others: geojson(), track: geojson(), spot: geojson(), judged: geojson(), previews: geojson(), ends: geojson(), reports: geojson(), accuracy: geojson(), here: geojson(),
+          quiet: geojson(), closed: geojson(), others: geojson(), track: geojson(), spot: geojson(), judged: geojson(), previews: geojson(), ends: geojson(), reports: geojson(), accuracy: geojson(), here: geojson(),
         },
         layers: [
           { id: 'blank', type: 'background', paint: { 'background-color': '#dfe5e9' } },
@@ -95,6 +98,7 @@ export function PhoneMap(props: Props) {
           { id: 'slopes', type: 'raster', source: 'slopes', layout: { visibility: 'none' }, paint: { ...steady, 'raster-opacity': 0.45 } },
           { id: 'quiet', type: 'fill', source: 'quiet', filter: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false], paint: { 'fill-color': QUIET_COLOR, 'fill-opacity': 0.25 } },
           { id: 'quiet-edge', type: 'line', source: 'quiet', paint: { 'line-color': QUIET_COLOR, 'line-width': 2, 'line-dasharray': [3, 1.5] } },
+          CLOSED_LAYER,
           // Même halo que sur ordinateur, sous la trace et ses couleurs.
           ...[['#fff', 38], ['#00b0f0', 30]].map(([color, width], i): maplibregl.LineLayerSpecification => ({
             id: `spot-${i}`,
@@ -134,7 +138,9 @@ export function PhoneMap(props: Props) {
       if (placing) return onPlace?.(lngLat.toArray() as LonLat)
       if (!previews && map.getLayer('reports')) {
         const [told] = map.queryRenderedFeatures([[x - 12, y - 12], [x + 12, y + 12]], { layers: ['reports'] })
-        if (told) onReport?.(told.properties.id)
+        if (told) return onReport?.(told.properties.id)
+        const [shut] = map.queryRenderedFeatures([[x - 12, y - 12], [x + 12, y + 12]], { layers: ['closed'] })
+        if (shut) new maplibregl.Popup({ closeButton: false, maxWidth: '300px', focusAfterOpen: false }).setLngLat(lngLat).setDOMContent(closedCard()).addTo(map)
       }
       if (!previews || !map.getLayer('previews-others')) return
       const [other] = map.queryRenderedFeatures([[x - 16, y - 16], [x + 16, y + 16]], { layers: ['previews-others'] })
@@ -145,7 +151,7 @@ export function PhoneMap(props: Props) {
     return () => map.remove()
   }, [])
 
-  const { asides, quiet, line, judged, spot, slopes, fix, following, cursor, points, target, bottom, previews, reports, day, others, stops } = props
+  const { asides, quiet, closed, line, judged, spot, slopes, fix, following, cursor, points, target, bottom, previews, reports, day, others, stops } = props
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
     if (map.getLayer('here')) {
@@ -163,6 +169,7 @@ export function PhoneMap(props: Props) {
   useEffect(() => set('ends', line.length ? [point(line.at(-1)!, { start: false }), point(line[0], { start: true }), ...asides.map(({ at, park }) => point(at, { park }))] : []), [line, asides])
   useEffect(() => whenReady((m) => (m.getSource('judged') as maplibregl.GeoJSONSource).setData(judgedData(judged))), [judged])
   useEffect(() => set('quiet', quietData(quiet)), [quiet])
+  useEffect(() => set('closed', closedData(closed ?? [])), [closed])
   useEffect(() => set('reports', reportFeatures(reports ?? [], day ?? '')), [reports, day])
   useEffect(() => set('spot', spot.length ? [path(spot)] : []), [spot])
   useEffect(() => whenReady((m) => (m.getSource('previews') as maplibregl.GeoJSONSource).setData(previewData(previews ?? null))), [previews])

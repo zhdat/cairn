@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { age, cause, CAUSES, type Avalanche } from './avalanches'
 import { CLPA, drawTile } from './clpa'
+import { CLOSED_LAYER, closedCard, closedData, type ClosedPath } from './closed'
 import { period, QUIET_COLOR, quietData, type Zone } from './quiet'
 import { Compass } from './compass'
 import { useCursorMark, type Cursor } from './cursor'
@@ -113,6 +114,8 @@ type Props = {
   past: boolean
   /** Zones sensibles pour la faune à montrer. */
   quiet: Zone[]
+  /** Sentiers interdits au public. */
+  closed: ClosedPath[]
   /** Avalanches signalées à afficher. */
   seen: Avalanche[]
   /** Signalements des utilisateurs, et jour de la sortie : les plus anciens sont estompés. */
@@ -178,6 +181,10 @@ const trackData = (points: LonLat[], legs: Leg[], selected: number | null): GeoJ
       properties: { leg: i, sure: l.state === 'ok' },
       geometry: { type: 'LineString' as const, coordinates: l.path },
     })),
+    // Par-dessus le tronçon : ce qui rejoint le chemin en ligne droite.
+    ...legs.flatMap((l, i) =>
+      (l.loose ?? []).map((path) => ({ type: 'Feature' as const, properties: { leg: i, sure: false }, geometry: { type: 'LineString' as const, coordinates: path } })),
+    ),
     // La trace d'un seul tenant, pour ses flèches.
     ...(legs.length ? [{ type: 'Feature' as const, properties: { whole: true }, geometry: { type: 'LineString' as const, coordinates: flatten(points, legs) } }] : []),
     ...points.map((p, i) => ({
@@ -351,6 +358,7 @@ export const MapView = memo(function MapView(props: Props) {
             attribution: 'CLPA © <a href="https://www.avalanches.fr">INRAE</a>, <a href="https://www.georisques.gouv.fr">Géorisques</a>',
           },
           quiet: { type: 'geojson', data: NOTHING, attribution: 'Zones sensibles © <a href="https://biodiv-sports.fr">Biodiv\'Sports</a> (LPO)' },
+          closed: { type: 'geojson', data: NOTHING, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
           relief: {
             type: 'raster-dem',
             tiles: [RELIEF],
@@ -419,6 +427,7 @@ export const MapView = memo(function MapView(props: Props) {
             layout: { visibility: 'none', 'line-cap': tricky ? 'butt' : 'round', 'line-join': 'round' },
             paint: { 'line-color': '#003dc4', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.5, 16, 4], ...(tricky && { 'line-dasharray': [1.4, 1.1] }) },
           })),
+          CLOSED_LAYER,
           ...(['parcours-casing', 'parcours'] as const).map((id): maplibregl.LineLayerSpecification => ({
             id,
             type: 'line',
@@ -724,6 +733,10 @@ export const MapView = memo(function MapView(props: Props) {
       // Plusieurs parcours suivent souvent le même chemin : on les propose tous.
       const near = p.parcours.length ? pathsAt(e.point) : []
       if (near.length) return p.onChoice({ at, routes: near })
+      if (p.closed.length && hit(e.point, ['closed'], margin)) {
+        new maplibregl.Popup({ closeButton: false, maxWidth: '300px', focusAfterOpen: false }).setLngLat(at).setDOMContent(closedCard()).addTo(map)
+        return
+      }
       const calm = p.known || !p.quiet.length ? [] : map.queryRenderedFeatures(e.point, { layers: ['quiet', 'quiet-edge'] }).map((f) => f.properties.id)
       const zones = p.quiet.filter((z) => calm.includes(z.id))
       if (zones.length) {
@@ -801,7 +814,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, shadows, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, seen, reports, day, placing, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys, previews } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, shadows, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, closed, seen, reports, day, placing, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys, previews } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -920,6 +933,10 @@ export const MapView = memo(function MapView(props: Props) {
   useEffect(
     () => whenReady((m) => (m.getSource('quiet') as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features: quietData(quiet) })),
     [quiet],
+  )
+  useEffect(
+    () => whenReady((m) => (m.getSource('closed') as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features: closedData(closed) })),
+    [closed],
   )
   useEffect(
     () =>

@@ -7,7 +7,7 @@ export type Mode = 'line' | Network
 /** Points posés par l'utilisateur ; modes[i] relie points[i] à points[i + 1]. */
 export type Plan = { points: LonLat[]; modes: Mode[] }
 /** `none` : aucun chemin raisonnable ; `error` : calcul impossible pour l'instant. */
-export type Leg = { path: LonLat[]; state: 'ok' | 'pending' | 'none' | 'error' }
+export type Leg = { path: LonLat[]; state: 'ok' | 'pending' | 'none' | 'error'; /** Bouts en ligne droite entre le chemin et les points posés à l'écart. */ loose?: LonLat[][] }
 
 /** Ce qui distingue un tracé d'un autre : des étapes ou un carnet ne valent que pour le leur. */
 export const idOf = (points: LonLat[]) => points.map((p) => p.join()).join(' ')
@@ -59,6 +59,9 @@ function lookup(known: Map<string, Found>, a: LonLat, b: LonLat, mode: Mode): Fo
   return Array.isArray(back) ? back.toReversed() : back
 }
 
+/** Au-delà (m), rejoindre le chemin n'est plus un simple recalage : on le montre. */
+const LOOSE = 25
+
 /** Tronçons à dessiner, et position affichée de chaque point (recalé sur le chemin s'il y a lieu). */
 export function build(plan: Plan, known: Map<string, Found>, failed: Set<string>, draft?: Map<string, LonLat[]>): { legs: Leg[]; shown: LonLat[] } {
   const { points, modes } = plan
@@ -78,14 +81,17 @@ export function build(plan: Plan, known: Map<string, Found>, failed: Set<string>
     if ((before && !routed(i - 1)) || (after && !routed(i))) return p
     const at = before ? legs[i - 1].path.at(-1)! : legs[i].path[0]
     // Départ ou arrivée à l'écart du chemin (un sommet, par exemple) : on garde le point demandé.
-    return before && after ? at : distance(at, p) <= 25 ? at : p
+    return before && after ? at : distance(at, p) <= LOOSE ? at : p
   })
   legs.forEach((l, i) => {
     if (!routed(i)) return
     const path = [...l.path]
+    const ends: LonLat[][] = [[shown[i], path[0]], [path.at(-1)!, shown[i + 1]]]
     if (id(path[0]) !== id(shown[i])) path.unshift(shown[i])
     if (id(path.at(-1)!) !== id(shown[i + 1])) path.push(shown[i + 1])
     l.path = path
+    const loose = ends.filter(([a, b]) => distance(a, b) > LOOSE)
+    if (loose.length) l.loose = loose
   })
   return { legs, shown }
 }

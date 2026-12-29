@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import type { Reply } from './bra.ts'
 import { cheminsQuery, toCell, type Cell, type Element } from './chemins.ts'
-import { installedCell } from './sentiers.ts'
+import { installedCell, installedClosed } from './sentiers.ts'
 
 /**
  * Parcours de trail, sentiers balisés et circuits de vélo de route : relations `route` d'OpenStreetMap, demandées à Overpass, et
@@ -363,6 +363,12 @@ export function parcours(dir: string): (id: string) => Promise<Reply> {
     }
   }
   return async (id) => {
+    // Sentiers interdits : préparés avec les chemins, jamais demandés à Overpass.
+    const closed = /^interdits\/(-?\d{1,2}),(\d{1,3})$/.exec(id)
+    if (closed) {
+      const body = installedClosed(join(dir, '../chemins'), Number(closed[1]), Number(closed[2]))
+      return body ? reply(body) : refuse(503, 'installing')
+    }
     const load = plan(id, save)
     if (!load) return refuse(400, 'id')
     const chemins = /^chemins\/(-?\d+),(\d+)$/.exec(id)

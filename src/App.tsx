@@ -845,6 +845,7 @@ export function App() {
   )
   const profile = (
     <Profile
+      climbs={sport === 'bike'}
       samples={samples}
       cursor={cursor}
       message={message}

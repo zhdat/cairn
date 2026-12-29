@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync, gunzipSync, gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import type { Cell } from './chemins'
-import { cut, installedCell, REGIONS } from './sentiers'
+import type { Cell, Closed } from './chemins'
+import { cut, installedCell, installedClosed, REGIONS, stale } from './sentiers'
 
 let dir: string
 beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'cairn-'))))
@@ -44,7 +44,10 @@ const file = () => {
 
 it('découpe un fichier en carrés, avec le balisage, sans les voies privées', () => {
   const cells = new Map<string, Cell>()
-  cut(file(), (c, v) => cells.set(c, v))
+  const closed = new Map<string, Closed[]>()
+  cut(file(), (c, v, shut) => (cells.set(c, v), closed.set(c, shut)))
+  expect(closed.get('24-180')).toEqual([{ id: 12, p: [6100000, 45100000, 1000, 1000] }])
+  expect(closed.get('25-180')).toEqual([])
   expect([...cells.keys()].sort()).toEqual(['24-180', '25-180'])
   const { ways, names } = cells.get('24-180')!
   expect(names).toEqual(['GR 5'])
@@ -70,4 +73,16 @@ it('réunit les régions d’un même carré, et ne dit « rien ici » que si to
   expect(both.ways.map((x) => [x.id, both.names[x.n[0]]])).toEqual([[1, 'A'], [2, 'B']])
   for (const r of REGIONS.slice(2)) mkdirSync(join(dir, r))
   expect(read(installedCell(dir, 1, 1))).toMatchObject({ ways: [], names: [] })
+})
+
+it('ne dit « aucun sentier interdit » que si toutes les régions les connaissent', () => {
+  for (const r of REGIONS) mkdirSync(join(dir, r))
+  expect(installedClosed(dir, 24, 180)).toBeNull()
+  expect(stale(dir)).toEqual(REGIONS)
+  for (const r of REGIONS) writeFileSync(join(dir, r, 'interdits'), '')
+  expect(stale(dir)).toEqual([])
+  const read = () => JSON.parse(gunzipSync(installedClosed(dir, 24, 180)!).toString())
+  expect(read()).toEqual([])
+  for (const r of REGIONS.slice(0, 2)) writeFileSync(join(dir, r, '24-180.interdits.json.gz'), gzipSync(JSON.stringify([{ id: 1, p: [0, 0, 1, 1] }])))
+  expect(read()).toEqual([{ id: 1, p: [0, 0, 1, 1] }])
 })

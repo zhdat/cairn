@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { kindOf, toCell, type Element } from '../server/chemins'
+import { isClosed, kindOf, toCell, type Element } from '../server/chemins'
 import type { LonLat } from './geo'
 import { avalancheSeason, daysTo, inDays, tooFar } from './season'
 import { build, cellsOf, explore, link, nearest, tracing, waymarked } from './trails'
@@ -26,6 +26,8 @@ describe('chemins', () => {
     expect(kindOf({ highway: 'track', access: 'private', foot: 'yes' })).toBe(1)
     expect(kindOf({ highway: 'tertiary', surface: 'asphalt' })).toBe(3)
     expect(cell.ways.map((w) => w.id)).toEqual([1, 2, 3])
+    expect([{ highway: 'path', access: 'no' }, { highway: 'track', foot: 'no' }].map((t) => isClosed(t as unknown as Record<string, string>))).toEqual([true, true])
+    expect([{ highway: 'path' }, { highway: 'path', access: 'no', foot: 'yes' }, { highway: 'service', access: 'private' }].map((t) => isClosed(t as unknown as Record<string, string>))).toEqual([false, false, false])
   })
   it('suit le GR plutôt que la route, même plus long', () => {
     const { legs, quality } = link(net, [a, b], 5000)!

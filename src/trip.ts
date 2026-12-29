@@ -1,4 +1,5 @@
 import { covers, fetchBulletin, locate, rate, riskBetween, type Answer } from './bra'
+import { closedAlong, type ClosedPath } from './closed'
 import { knownAt } from './clpa'
 import { densify, simplify, type LonLat, type Sample } from './geo'
 import type { Guide } from './guide'
@@ -29,6 +30,8 @@ export type Trip = {
   known: boolean[] | null
   /** Zones sensibles autour de la trace, toutes saisons ; null si elles n'ont pas pu être lues. */
   quiet?: Zone[] | null
+  /** Sentiers interdits autour de la trace ; null s'ils n'ont pas pu être lus. */
+  closed?: ClosedPath[] | null
   /** Signalements autour de la trace, et heure du relevé (ms) ; null s'ils n'ont jamais pu être lus. */
   told?: Told | null
   /** Massif de chaque point, et bulletins. */
@@ -117,6 +120,8 @@ export async function gather(from: Source, start: string, signal: AbortSignal, o
 
   const quiet = await attempt<Zone[] | null>(async () => near(line, await fetchQuiet()), old?.quiet ?? null)
 
+  const closed = await attempt<ClosedPath[] | null>(() => closedAlong(line), old?.closed ?? null)
+
   const told = await attempt<Told | null>(() => hear(line), old?.told ?? null)
 
   onStep('Bulletin avalanche et météo…')
@@ -128,7 +133,7 @@ export async function gather(from: Source, start: string, signal: AbortSignal, o
   const place = (p: Sample) => ({ lon: p.lon, lat: p.lat, ele: p.ele! })
   const forecast = high.ele === null ? null : await attempt<Weather | null>(() => weather(place(low), place(high)), old?.weather ?? null)
 
-  return { name: from.name, line, start, exposures, tooLong, known, quiet, told, each, answers, weather: forecast, missing: 0, guide: from.guide, sport: from.sport, back: from.back }
+  return { name: from.name, line, start, exposures, tooLong, known, quiet, closed, told, each, answers, weather: forecast, missing: 0, guide: from.guide, sport: from.sport, back: from.back }
 }
 
 const STORE = 'cairn-trip'

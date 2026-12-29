@@ -653,6 +653,8 @@ html { background: #14202b; }
 .calm-here { padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, #0f766e 14%, var(--surface)); }
 .layers .calm { font-weight: 600; color: #0f766e; }
 @media (prefers-color-scheme: dark) { .layers .calm { color: #5cc4b8; } }
+.layers .barred { font-weight: 600; color: #c62828; }
+@media (prefers-color-scheme: dark) { .layers .barred { color: #ff8a80; } }
 
 .versus { width: min(560px, calc(100vw - 24px)); }
 .versus table { width: 100%; border-collapse: collapse; font-size: 14px; }

@@ -1,4 +1,4 @@
-import { Bike, ChartNoAxesColumn, CircleUserRound, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, UserCheck, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
+import { Ban, Bike, ChartNoAxesColumn, CircleUserRound, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, UserCheck, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AccountDialog } from './AccountDialog'
 import { ContactDialog } from './ContactDialog'
@@ -561,6 +561,7 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
   const quiet = useMemo(() => (trip.quiet ?? []).filter((z) => active(z, trip.start)), [trip.quiet, trip.start])
   const crossed = useMemo(() => crossings(line, quiet, trip.start), [line, quiet, trip.start])
   const calm = on && crossed.find((c) => c.spans.some((s) => s.from <= on.i && s.to >= on.i))
+  const [barred, setBarred] = useState(true)
   const [placing, setPlacing] = useState(false)
   const [reporting, setReporting] = useState<{ at: LonLat } | { id: string } | null>(null)
   const openReport = reporting && 'id' in reporting ? trip.told?.list.find((r) => r.id === reporting.id) : undefined
@@ -622,7 +623,7 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
   return (
     <div className="app narrow phone">
       <PhoneMap
-        asides={asides} quiet={quiet} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
+        asides={asides} quiet={quiet} closed={barred ? (trip.closed ?? undefined) : undefined} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
         cursor={cursor} points={line} others={otherLines} stops={stands}
         reports={trip.told?.list} day={trip.start.slice(0, 10)} placing={placing}
         onPlace={(at) => (setPlacing(false), setReporting({ at }))} onReport={(id) => setReporting({ id })}
@@ -632,6 +633,9 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
       <div className="map-buttons" style={{ bottom: snap === 'peek' ? peek + 12 : 'calc(50dvh + 12px)' }}>
         <button aria-pressed={slopes} onClick={() => setSlopes(!slopes)} aria-label="Carte des pentes">
           <Mountain size={22} />
+        </button>
+        <button aria-pressed={barred} onClick={() => setBarred(!barred)} aria-label="Sentiers interdits">
+          <Ban size={22} />
         </button>
         <button
           aria-pressed={locate && following}
@@ -767,6 +771,7 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
             if (snap === 'full') setSnap('half')
             setTarget({ points })
           }} />
+          {!trip.closed && <p>Sentiers interdits au public non vérifiés : touche « Mettre à jour » avec du réseau.</p>}
           {!trip.quiet && <p>Zones sensibles pour la faune non vérifiées : touche « Mettre à jour » avec du réseau.</p>}
           {!nights && (
             <section className="timing">

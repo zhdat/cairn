@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { CHEMINS_PER_DEGREE, encode, isHard, kindOf, marking, merge, parkOf, useful, type Cell, type Element, type Park } from './chemins.ts'
+import { CHEMINS_PER_DEGREE, encode, isClosed, isHard, kindOf, marking, merge, parkOf, useful, type Cell, type Closed, type Element, type Park } from './chemins.ts'
 import { openPbf } from './pbf.ts'
 
 /**
@@ -20,6 +20,10 @@ export const REGIONS = [
   'nord-pas-de-calais', 'champagne-ardenne', 'poitou-charentes',
 ]
 const FRESH = 30 * 86400_000
+/** Rang d'une voie interdite, à part des natures de `kindOf`. */
+const CLOSED = 16
+/** Présent dans une région installée avec ses sentiers interdits ; sans lui, elle est à refaire. */
+const COMPLETE = 'interdits'
 
 /** Liste de nombres qui grandit sans objets : une région compte des millions de points. */
 class Numbers {
@@ -36,7 +40,7 @@ class Numbers {
 }
 
 /** Découpe un fichier en carrés, donnés un par un : `x-y` et son contenu. */
-export function cut(file: string, give: (cell: string, value: Cell) => void) {
+export function cut(file: string, give: (cell: string, value: Cell, closed: Closed[]) => void) {
   const pbf = openPbf(file)
   try {
     const routes: Pick<Element, 'tags' | 'members'>[] = []
@@ -51,11 +55,11 @@ export function cut(file: string, give: (cell: string, value: Cell) => void) {
     const ranks = new Map(names.map((n, i) => [n, i]))
     pbf.ways('highway', (id, tags, points) => {
       const t = tags()
-      const k = useful(t) ? kindOf(t) : null
+      const k = !useful(t) ? null : isClosed(t) ? CLOSED : kindOf(t)
       const own = k === null ? [] : points()
       if (k === null || own.length < 2) return
       ids.push(id)
-      kinds.push(k + (isHard(t) ? 8 : 0))
+      kinds.push(k + (k !== CLOSED && isHard(t) ? 8 : 0))
       if (t.name && !ranks.has(t.name)) ranks.set(t.name, names.push(t.name) - 1)
       titles.push(t.name ? ranks.get(t.name)! : -1)
       start.push(refs.size)
@@ -124,7 +128,12 @@ export function cut(file: string, give: (cell: string, value: Cell) => void) {
     for (const [cell, list] of cells) {
       const own: string[] = []
       const rank = new Map<number, number>()
+      const closed = list.flatMap((w): Closed[] => {
+        const points = kinds.data[w] === CLOSED ? line(w) : []
+        return points.length < 2 ? [] : [{ id: ids.data[w], p: encode(points) }]
+      })
       const ways = list.flatMap((w) => {
+        if (kinds.data[w] === CLOSED) return []
         const points = line(w)
         if (points.length < 2) return []
         const mark = of.get(ids.data[w])
@@ -136,7 +145,7 @@ export function cut(file: string, give: (cell: string, value: Cell) => void) {
         const title = titles.data[w]
         return [{ id: ids.data[w], k: kinds.data[w] & 7, m: mark?.m ?? 0, hard: kinds.data[w] >= 8, n, ...(title >= 0 && { w: local(title) }), p: encode(points) }]
       })
-      give(cell, { ways, names: own, signs: Object.fromEntries(own.flatMap((n) => (signs[n] ? [[n, signs[n]]] : []))), parks: parked.get(cell) ?? [] })
+      give(cell, { ways, names: own, signs: Object.fromEntries(own.flatMap((n) => (signs[n] ? [[n, signs[n]]] : []))), parks: parked.get(cell) ?? [] }, closed)
     }
   } finally {
     pbf.close()
@@ -157,7 +166,12 @@ async function install(dir: string, region: string) {
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
     await pipeline(Readable.fromWeb(res.body as import('node:stream/web').ReadableStream), createWriteStream(file))
     let count = 0
-    cut(file, (cell, value) => (count++, writeFileSync(join(next, `${cell}.json.gz`), gzipSync(JSON.stringify(value)))))
+    cut(file, (cell, value, closed) => {
+      count++
+      writeFileSync(join(next, `${cell}.json.gz`), gzipSync(JSON.stringify(value)))
+      if (closed.length) writeFileSync(join(next, `${cell}.interdits.json.gz`), gzipSync(JSON.stringify(closed)))
+    })
+    writeFileSync(join(next, COMPLETE), '')
     if (!count) throw new Error('aucun chemin trouvé')
     // L'ancienne version sert jusqu'au dernier moment.
     if (existsSync(join(dir, region))) renameSync(join(dir, region), old)
@@ -169,7 +183,7 @@ async function install(dir: string, region: string) {
 }
 
 const installed = (dir: string, region: string) => statSync(join(dir, region), { throwIfNoEntry: false })?.mtimeMs ?? 0
-export const stale = (dir: string) => REGIONS.filter((r) => Date.now() - installed(dir, r) > FRESH)
+export const stale = (dir: string) => REGIONS.filter((r) => Date.now() - installed(dir, r) > FRESH || !existsSync(join(dir, r, COMPLETE)))
 
 /** Contenu d'un carré, déjà compressé ; null s'il manque et que toutes les régions ne sont pas encore là. */
 export function installedCell(dir: string, x: number, y: number): Buffer | null {
@@ -183,6 +197,15 @@ export function installedCell(dir: string, x: number, y: number): Buffer | null 
   if (found.length === 1) return found[0]
   if (!found.length && REGIONS.some((r) => !installed(dir, r))) return null
   return gzipSync(JSON.stringify(merge(found.map((b) => JSON.parse(gunzipSync(b).toString()) as Cell))))
+}
+
+/** Sentiers interdits d'un carré, compressés ; null si on ne les connaît pas encore. */
+export function installedClosed(dir: string, x: number, y: number): Buffer | null {
+  const found = REGIONS.map((r) => join(dir, r, `${x}-${y}.interdits.json.gz`)).filter((f) => existsSync(f)).map((f) => readFileSync(f))
+  if (found.length === 1) return found[0]
+  if (!found.length && REGIONS.some((r) => !existsSync(join(dir, r, COMPLETE)))) return null
+  const all = found.flatMap((b) => JSON.parse(gunzipSync(b).toString()) as Closed[])
+  return gzipSync(JSON.stringify([...new Map(all.map((w) => [w.id, w])).values()]))
 }
 
 if (import.meta.main) {

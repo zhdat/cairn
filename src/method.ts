@@ -19,8 +19,10 @@ export type Settings = {
   wet: boolean
   /** Quantité critique de neige fraîche atteinte : au moins niveau 3, et la rose du bulletin ne suffit plus. */
   fresh: boolean
+  /** MRP : potentiel de danger choisi à la main, par niveau de risque ; absent = la valeur habituelle du niveau. */
+  potential: Partial<Record<number, number>>
 }
-export const DEFAULTS: Settings = { method: 'mrd', level: null, rose: null, group: 'none', wet: false, fresh: false }
+export const DEFAULTS: Settings = { method: 'mrd', level: null, rose: null, group: 'none', wet: false, fresh: false, potential: {} }
 /**
  * `reported` : dans les limites, mais un utilisateur a signalé un danger à cet endroit (reports.ts) ;
  * `far` : dans les limites, mais une petite pente raide, plus loin au-dessus, pourrait envoyer une avalanche jusqu'ici ;
@@ -37,6 +39,17 @@ export const LIMITS = { mrd: [0, 40, 35, 30, 30, 30], mre: [0, Infinity, 40, 35,
 export const STOP = { mrd: 4, mre: 5, mrp: 5 }
 export const DOMINANT = 3
 const GROUP = { none: 1, big: 2, small: 2, spaced: 3 }
+
+/** Potentiel de danger : plage et valeur habituelle par niveau, celles de YETI. À partir de 4, toute pente de 30° est exclue : rien à affiner. */
+export const POTENTIAL: Record<number, { min: number; max: number; usual: number }> = {
+  1: { min: 1, max: 2, usual: 2 },
+  2: { min: 3, max: 6, usual: 4 },
+  3: { min: 6, max: 12, usual: 8 },
+}
+
+/** Niveaux d'un bulletin, sous puis au-dessus de son altitude limite. */
+export const levelsOf = (b: Bulletin): number[] =>
+  [...new Set(b.altitude === null ? [riskBetween(b, null, null)] : [b.altitude - 1, b.altitude].map((z) => riskBetween(b, z, z)))].filter((l) => l !== null).sort()
 
 /** En MRP, une quantité critique de neige fraîche vaut au moins un risque 3. */
 export const raise = (level: number | null, s: Settings) => (level !== null && s.method === 'mrp' && s.fresh ? Math.max(3, level) : level)
@@ -58,7 +71,7 @@ export function exceeds(slope: number, sector: number, level: number, rose: numb
     if (steepness === 1 || s.group === 'none') return true
     if (aspect === 1 && (steepness < 4 || s.group === 'small')) return true
   }
-  return 2 ** level / (steepness * aspect * GROUP[s.group]) > 1
+  return (s.potential[level] ?? POTENTIAL[level].usual) / (steepness * aspect * GROUP[s.group]) > 1
 }
 
 export function judge(z: number | null, e: Exposure, b: Bulletin | undefined, s: Settings): Verdict {
@@ -87,7 +100,7 @@ export const METHOD = 'cairn.method'
 export function savedMethod(): Settings {
   try {
     const { method, group } = JSON.parse(localStorage.getItem(METHOD) ?? '')
-    // Le niveau forcé, les orientations choisies et l'état de la neige ne valent que pour une sortie : ils ne sont pas repris.
+    // Le niveau forcé, les orientations choisies, le potentiel de danger et l'état de la neige ne valent que pour une sortie : ils ne sont pas repris.
     if (['mrd', 'mre', 'mrp'].includes(method)) return { ...DEFAULTS, method, group: group ?? DEFAULTS.group }
   } catch {
     // Premier usage.

@@ -6,7 +6,7 @@ import type { Sample } from './geo'
 import { metres } from './Profile'
 import { clock, schedule } from './schedule'
 import { avalancheSeason, inDays, LAST_FORECAST } from './season'
-import type { Sport } from './sport'
+import { SPORTS, type Sport } from './sport'
 import { sky } from './weather'
 
 const near = (v: number, step: number) => metres(Math.round(v / step) * step)
@@ -36,7 +36,7 @@ export function DayCompare({ line, sport, back, outing, each, answers, onPick }:
       return {
         day, start, plan,
         f: facts(w, start, plan ? (plan.end - plan.begin) / 3600_000 : 8),
-        snowy: sport === 'ski' || avalancheSeason(start, ends.high?.ele ?? null),
+        snowy: SPORTS[sport].snow && (sport === 'ski' || avalancheSeason(start, ends.high?.ele ?? null)),
         risk: riskOn(start, line, each, answers),
       }
     })
@@ -80,8 +80,9 @@ export function DayCompare({ line, sport, back, outing, each, answers, onPick }:
           </ol>
         )}
       <p className="caveat">
-        Le pire des heures de sortie, au point haut, pour un départ à {outing.hour} h. Le bulletin avalanche ne couvre qu'un jour ou deux : au-delà, le risque est inconnu, pas faible.
-        Le beau temps ne dit rien de la neige. Prévisions Open-Meteo, autre modèle que l'heure par heure : les chiffres peuvent différer.
+        Le pire des heures de sortie, au point haut, pour un départ à {outing.hour} h.{' '}
+        {days.some((d) => d.snowy) && 'Le bulletin avalanche ne couvre qu\'un jour ou deux : au-delà, le risque est inconnu, pas faible. Le beau temps ne dit rien de la neige. '}
+        Prévisions Open-Meteo, autre modèle que l'heure par heure : les chiffres peuvent différer.
       </p>
     </section>
   )

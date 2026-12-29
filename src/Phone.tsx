@@ -39,7 +39,7 @@ import { count } from './stats'
 import { adopt, hours, paceOf, SPORTS, type Sport } from './sport'
 import { Tour, toured } from './Tour'
 import { SECTORS, sector, TooLong } from './terrain'
-import { assess, forget, hear, inSeason, loadAll, MOST, opening, ordered, outdated, prepare, ROLES, sameDay, save, type Kept, type Role, type Trip } from './trip'
+import { alpine, assess, forget, hear, inSeason, loadAll, MOST, opening, ordered, outdated, prepare, ROLES, sameDay, save, type Kept, type Role, type Trip } from './trip'
 import { coming, lighten, partsOn } from './oneway'
 import { idOf } from './route'
 import { clean, codeIn, receiveTrace, type Trace } from './transfer'
@@ -268,7 +268,7 @@ export function Phone() {
           !t.exposures && !t.tooLong && "l'analyse du relief",
           t.line.every((p) => p.ele === null) && 'les altitudes',
           t.missing > 0 && 'une partie de la carte',
-          t.answers.some((a) => 'reason' in a && a.reason !== 'none') && 'le bulletin avalanche',
+          alpine(t) && t.answers.some((a) => 'reason' in a && a.reason !== 'none') && 'le bulletin avalanche',
         ].filter((l) => l !== false).map((l) => (group.length > 1 ? `${l} (${called(t)})` : l)))
       }
       setStep('Vérification hors ligne…')
@@ -407,7 +407,7 @@ export function Phone() {
         <>
           <h1>{draft.name}</h1>
           <OutingPicker outing={outing} onChange={setOuting} />
-          <p>L'analyse, le bulletin et la carte autour de la trace vont être gardés sur ce téléphone. Compte quelques dizaines de Mo, de préférence en Wi-Fi.</p>
+          <p>L'analyse{alpine(draft) && ', le bulletin'} et la carte autour de la trace vont être gardés sur ce téléphone. Compte quelques dizaines de Mo, de préférence en Wi-Fi.</p>
           {elsewhere && <p className="problem">Tu es dans le navigateur. Si Cairn est sur ton écran d'accueil, ouvre-le et scanne le code depuis là : la sortie préparée ici ne s'y retrouvera peut-être pas.</p>}
           {trips.length > 0 && (
             <>
@@ -546,7 +546,7 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
 
   const decided = useMemo(
     () => (analysis && inSeason(trip) ? decisions(line, analysis.exposures, analysis.passages, analysis.verdicts) : []),
-    [analysis, line, trip.start],
+    [analysis, line, trip.start, trip.sport],
   )
   const stands = useMemo(() => decided.map((d): LonLat => [line[d.i].lon, line[d.i].lat]), [decided, line])
   const [checked, setChecked] = useState(() => noted<Record<number, Check[]>>(CHECKED, trip, {}))
@@ -720,18 +720,20 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
               La trace passe {spots.length} fois ici, tu es au km {km(line[on.i].d)}. <u>Changer</u>
             </button>
           )}
-          <button className={`risk-line ${old ? 'unknown' : summary.tone}`} onClick={() => setSnap(snap === 'peek' ? 'half' : 'peek')}>
-            {old && <TriangleAlert size={18} />}
-            {levels.map((l) => (
-              <b key={l} className={`level l${l}`} aria-label={`Risque ${l} sur 5${settings.level === null ? '' : ', choisi à la main'}.`}>
-                {l}
-              </b>
-            ))}
-            <span>
-              {later ? 'Avalanches : à vérifier la veille du départ' : (old ?? summary.text)}
-              {settings.level !== null && ' (niveau forcé)'}
-            </span>
-          </button>
+          {alpine(trip) && (
+            <button className={`risk-line ${old ? 'unknown' : summary.tone}`} onClick={() => setSnap(snap === 'peek' ? 'half' : 'peek')}>
+              {old && <TriangleAlert size={18} />}
+              {levels.map((l) => (
+                <b key={l} className={`level l${l}`} aria-label={`Risque ${l} sur 5${settings.level === null ? '' : ', choisi à la main'}.`}>
+                  {l}
+                </b>
+              ))}
+              <span>
+                {later ? 'Avalanches : à vérifier la veille du départ' : (old ?? summary.text)}
+                {settings.level !== null && ' (niveau forcé)'}
+              </span>
+            </button>
+          )}
         </div>
         <div className="analysis">
           <h2>{trip.name}</h2>
@@ -796,7 +798,7 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
             <section className="timing">
               <div className="outing">
                 <h3>Horaire</h3>
-                <select value={sport} onChange={(e) => onChange({ sport: e.target.value as Sport })} aria-label="Sport, pour l'allure">
+                <select value={sport} onChange={(e) => onChange({ sport: e.target.value as Sport })} aria-label="Sport, pour l'allure et l'analyse">
                   {(Object.keys(SPORTS) as Sport[]).map((id) => <option key={id} value={id}>{SPORTS[id].label}</option>)}
                 </select>
               </div>

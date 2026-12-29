@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { rows } from './compare'
+import { MOOT, rows } from './compare'
 import type { Settings } from './method'
 import type { Trip } from './trip'
 
@@ -18,4 +18,8 @@ test('ce qui n\'a pas pu être vérifié est dit', () => {
 test('un départ lointain ou hors saison ne donne pas de verdict', () => {
   expect(at(trip, true).Avalanches).toBe('À vérifier la veille')
   expect(at({ ...trip, start: '2027-08-15T08:00' }).Avalanches).toBe('Hors saison')
+})
+test('en course et à vélo, les avalanches sont sans objet', () => {
+  for (const sport of ['run', 'bike'] as const)
+    expect(Object.fromEntries(rows({ ...trip, sport }, sport, settings, null, false))).toMatchObject({ Avalanches: MOOT, 'Niveau de risque': MOOT, 'Passages raides': MOOT })
 })

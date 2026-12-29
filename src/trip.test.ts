@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { parseBulletin } from './bra'
 import { densify } from './geo'
 import { dropTiles, keepTiles, tilesAlong } from './offline'
-import { forget, loadAll, opening, ordered, outdated, save, type Kept } from './trip'
+import { forget, inSeason, loadAll, opening, ordered, outdated, save, type Kept } from './trip'
 
 const bulletin = parseBulletin(readFileSync('src/fixtures/belledonne.xml', 'utf8'))
 const answers = [{ id: 8, name: 'Belledonne', bulletin }]
@@ -71,4 +71,12 @@ test('la carte d\'un repli survit à la préparation de l\'objectif', async () =
   expect(all.get('cairn-tiles')!.size).toBe(both)
   await dropTiles([a])
   expect(all.get('cairn-tiles')!.size).toBe(tilesAlong(a).length)
+})
+
+test('en course et à vélo, pas d\'avalanche ; sport inconnu, on en parle', () => {
+  const winter = { line: [{ lon: 6, lat: 45, d: 0, ele: 2000 }], start: '2027-01-15T08:00' }
+  expect(inSeason({ ...winter, sport: 'run' })).toBe(false)
+  expect(inSeason({ ...winter, sport: 'bike' })).toBe(false)
+  expect(inSeason({ ...winter, sport: 'hike' })).toBe(true)
+  expect(inSeason(winter)).toBe(true)
 })

@@ -3,7 +3,7 @@ import { covers, LEVELS, PERSISTENT, PROBLEMS, remotePossible, type Bulletin, ty
 import { startIndex, type Async, type Avalanche, type Outing } from './Conditions'
 import type { Sample } from './geo'
 import { lengthWhere, slopeClass, type Passage } from './hazard'
-import { LIMITS, STOP, worst, type Group, type Method, type Settings, type Verdict } from './method'
+import { LIMITS, POTENTIAL, raise, STOP, worst, type Group, type Method, type Settings, type Verdict } from './method'
 import { RiskIndex } from './RiskIndex'
 import { km, metres } from './Profile'
 import { daysTo, inDays, LAST_FORECAST, today } from './season'
@@ -324,6 +324,43 @@ function RosePicker({ rose, chosen, onChange }: { rose: number[]; chosen: number
   )
 }
 
+/** Potentiel de danger de la MRP, à affiner dans la plage de chaque niveau en vigueur. */
+function PotentialPicker({ settings: s, onChange, levels }: { settings: Settings; onChange(s: Settings): void; levels: number[] }) {
+  const all = [...new Set(levels.map((l) => raise(l, s)!))].sort()
+  const shown = all.filter((l) => POTENTIAL[l])
+  const pick = (level: number, value: number) => {
+    const { [level]: _, ...others } = s.potential
+    onChange({ ...s, potential: value === POTENTIAL[level].usual ? others : { ...others, [level]: value } })
+  }
+  return (
+    <div className="potential">
+      <b>Potentiel de danger</b>
+      {shown.map((level) => {
+        const { min, max, usual } = POTENTIAL[level]
+        const value = s.potential[level] ?? usual
+        return (
+          <div key={level}>
+            <span>Risque {level}</span>
+            <div className="switch" role="radiogroup" aria-label={`Potentiel de danger au risque ${level}`}>
+              {Array.from({ length: max - min + 1 }, (_, i) => min + i).map((n) => (
+                <button key={n} role="radio" aria-checked={n === value} aria-label={n === usual ? `${n}, valeur habituelle` : `${n}`} onClick={() => pick(level, n)}>
+                  {n === usual ? <b>{n}</b> : n}
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+      <p className="caveat">
+        {shown.length ? 'En gras, la valeur habituelle du niveau. Exemple : risque 3 juste après une période à 4, choisis 12 au lieu de 8.'
+          : all.length ? 'Rien à affiner à partir du risque 4 : toute pente de 30° ou plus est hors limites.'
+          : "Niveau de risque inconnu : choisis-en un pour affiner le potentiel."}
+        {shown.includes(3) && ' Au risque 3, descendre sous 8 ne change rien : la MRP exige déjà un facteur de pente, d\'orientation et de groupe.'}
+      </p>
+    </div>
+  )
+}
+
 /** Règle appliquée à un niveau donné, en une phrase. */
 function rule(m: Method, level: number): string {
   if (level >= STOP[m]) return `Risque ${level} : la ${METHODS[m][0]} demande de renoncer.`
@@ -335,8 +372,8 @@ function rule(m: Method, level: number): string {
     : `Risque ${level} : moins de ${limit}°${where}${level >= 3 ? ', pentes dominantes comprises' : ''}.`
 }
 
-/** Réglages communs à la trace et à la carte du risque. `rose` : orientations du bulletin en vigueur. */
-export function MethodControls({ settings: s, onChange, rose }: { settings: Settings; onChange(s: Settings): void; rose: number[] }) {
+/** Réglages communs à la trace et à la carte du risque. `rose` : orientations du bulletin en vigueur ; `levels` : niveaux en vigueur. */
+export function MethodControls({ settings: s, onChange, rose, levels }: { settings: Settings; onChange(s: Settings): void; rose: number[]; levels: number[] }) {
   return (
     <>
       <div className="switch" role="radiogroup" aria-label="Méthode de réduction du risque">
@@ -361,6 +398,7 @@ export function MethodControls({ settings: s, onChange, rose }: { settings: Sett
       {s.method === 'mrd' && <p className="caveat">La MRD ne tient pas compte de l'orientation : mêmes limites sur tous les versants.</p>}
       {s.method === 'mrp' && (
         <>
+          <PotentialPicker settings={s} onChange={onChange} levels={levels} />
           <label>
             Groupe
             <select value={s.group} onChange={(e) => onChange({ ...s, group: e.target.value as Group })}>
@@ -403,7 +441,7 @@ function Reduction({ settings: s, onChange, analysis: a, levels, rose }: {
   return (
     <section className="card method">
       <h3>Méthode de réduction du risque</h3>
-      <MethodControls settings={s} onChange={onChange} rose={rose} />
+      <MethodControls settings={s} onChange={onChange} rose={rose} levels={levels} />
       {levels.map((l) => rule(s.method, l)).filter(Boolean).map((r) => <p key={r}>{r}</p>)}
       <div className="verdict" role="status">
         {!a.verdicts ? (

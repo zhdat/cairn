@@ -29,7 +29,7 @@ import { BaseChoice, LayersPanel, More, Overlay } from './Layers'
 import { loadParcours, PATHS, useParcours, type Bounds, type Kind } from './parcours'
 import { MapView, type Base, type Choice, type PastState } from './MapView'
 import { Menu } from './Menu'
-import { judgeAll, METHOD, savedMethod } from './method'
+import { judgeAll, levelsOf, METHOD, savedMethod } from './method'
 import { km, metres, Profile } from './Profile'
 import {
   add, convert, idOf, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
@@ -1404,7 +1404,12 @@ export function App() {
                   : centreLevel(centre.name, centre.bulletin)}
               </p>
               <OutingPicker outing={outing} onChange={setOuting} />
-              <MethodControls settings={settings} onChange={setSettings} rose={centre && 'bulletin' in centre && covers(centre.bulletin, start) === 'yes' ? centre.bulletin.rose : []} />
+              <MethodControls
+                settings={settings}
+                onChange={setSettings}
+                rose={centre && 'bulletin' in centre && covers(centre.bulletin, start) === 'yes' ? centre.bulletin.rose : []}
+                levels={settings.level !== null ? [settings.level] : centre && 'bulletin' in centre && covers(centre.bulletin, start) === 'yes' ? levelsOf(centre.bulletin) : []}
+              />
               <p>
                 Chaque pente est comparée à la limite de la méthode, au niveau du bulletin pour son massif et son altitude. Sans couleur ne veut
                 pas dire sûr.

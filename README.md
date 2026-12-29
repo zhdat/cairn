@@ -207,6 +207,8 @@ Chaque point de la trace est jugé avec le niveau du bulletin à son altitude (o
 Les seuils sont ceux affichés par YETI (Camptocamp). En MRE, une orientation absente de la rose du bulletin compte pour
 un degré de moins. La MRP (expert) divise le potentiel de danger (2, 4, 8, 16) par les facteurs de pente, d'orientation
 et de groupe, avec un résultat à garder sous 1 ; règles reprises de G. Tsao, Le Crampon n° 345, GUMS, 2009.
+Le potentiel peut être affiné par niveau, dans les plages de YETI : 1 à 2, 3 à 6, 6 à 12. Il revient à sa valeur habituelle à chaque ouverture.
+Au risque 3, un potentiel sous 8 ne change rien, les facteurs exigés divisant déjà par 8 au moins. Au risque 4, il n'y a rien à affiner.
 Au risque 3, elle exige un facteur de chaque classe : sans groupe précisé, toute pente de 30° ou plus est hors limites.
 Une pente dominante est jugée au niveau de risque le plus élevé entre la trace et son sommet.
 

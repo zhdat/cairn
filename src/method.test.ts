@@ -61,6 +61,22 @@ describe('MRP', () => {
     expect(exceeds(31, O, 3, [N], { ...wet, group: 'spaced' })).toBe(false)
     expect(exceeds(36, O, 3, [N], { ...wet, group: 'spaced' })).toBe(true)
   })
+  it('affine le potentiel de danger dans la plage du niveau', () => {
+    const at = (potential: Settings['potential'], group: Settings['group'] = 'small') => ({ ...mrp, group, potential })
+    // Risque 2, pente nord à 36°, petit groupe : 4 / (2 × 2) = 1, mais 5 / 4 dépasse.
+    expect(exceeds(36, N, 2, all, at({}))).toBe(false)
+    expect(exceeds(36, N, 2, all, at({ 2: 5 }))).toBe(true)
+    // Risque 3 au sortir d'un risque 4 : 12 / (2 × 2 × 2) dépasse, 12 / (4 × 2 × 2) non.
+    expect(exceeds(36, E, 3, all, at({ 3: 12 }))).toBe(true)
+    expect(exceeds(31, E, 3, all, at({ 3: 12 }))).toBe(false)
+    // Le choix fait pour un niveau ne touche pas les autres, et n'allège pas les exigences du risque 3.
+    expect(exceeds(36, E, 3, all, at({ 2: 6 }))).toBe(false)
+    expect(exceeds(31, S, 3, all, at({ 3: 6 }, 'none'))).toBe(true)
+  })
+  it('ignore le potentiel en MRD et en MRE', () => {
+    expect(exceeds(31, N, 2, all, { ...mrd, potential: { 2: 6 } })).toBe(false)
+    expect(exceeds(36, N, 2, all, { ...mre, potential: { 2: 6 } })).toBe(false)
+  })
   it('passe au moins au niveau 3 avec beaucoup de neige fraîche', () => {
     expect(judge(2100, own(S, 31), bulletin(1), mrp)).toBe('ok')
     expect(judge(2100, own(S, 31), bulletin(1), { ...mrp, fresh: true })).toBe('slope')

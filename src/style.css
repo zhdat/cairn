@@ -236,6 +236,13 @@ dd { font: 600 23px/1.2 'IBM Plex Sans Condensed', sans-serif; white-space: nowr
 .method input { flex: none; width: 17px; height: 17px; accent-color: var(--accent); }
 .layers .method .switch button { flex: auto; padding: 0 4px; font-size: 12.5px; white-space: nowrap; }
 .legend span { white-space: nowrap; }
+.potential { display: grid; gap: 6px; }
+.potential > div { display: flex; align-items: center; gap: 10px; }
+.potential > div > span { flex: none; font-size: 13px; }
+.potential .switch { flex: 1; min-width: 0; }
+.method .potential .switch button { flex: 1; min-width: 0; padding: 0; }
+.potential .switch b { font-weight: 700; }
+
 .orient { display: flex; align-items: center; gap: 14px; }
 .orient svg { flex: none; width: 140px; height: 140px; }
 .orient g { cursor: pointer; }

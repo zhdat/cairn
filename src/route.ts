@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { distance, length, simplify, type LonLat } from './geo'
+import { cutSimplify, distance, length, simplify, type LonLat } from './geo'
 
-/** `line` : ligne droite ; `foot` : à pied, au plus simple ; `trail` : à pied, routes évitées ; `bike` : goudron. */
-export type Network = 'foot' | 'trail' | 'bike'
+/** `line` : ligne droite ; `foot` : à pied, au plus simple ; `trail` : à pied, routes évitées ; `bike` : goudron ; `bikeAny` : goudron, sens uniques ignorés. */
+export type Network = 'foot' | 'trail' | 'bike' | 'bikeAny'
 export type Mode = 'line' | Network
 /** Points posés par l'utilisateur ; modes[i] relie points[i] à points[i + 1]. */
 export type Plan = { points: LonLat[]; modes: Mode[] }
 /** `none` : aucun chemin raisonnable ; `error` : calcul impossible pour l'instant. */
-export type Leg = { path: LonLat[]; state: 'ok' | 'pending' | 'none' | 'error'; /** Bouts en ligne droite entre le chemin et les points posés à l'écart. */ loose?: LonLat[][] }
+export type Leg = { path: LonLat[]; state: 'ok' | 'pending' | 'none' | 'error'; /** Bouts en ligne droite entre le chemin et les points posés à l'écart. */ loose?: LonLat[][]; /** Bouts à contresens ; null : pas vérifié. */ against?: LonLat[][] | null }
 
 /** Ce qui distingue un tracé d'un autre : des étapes ou un carnet ne valent que pour le leur. */
 export const idOf = (points: LonLat[]) => points.map((p) => p.join()).join(' ')
@@ -48,13 +48,15 @@ export const convert = (p: Plan, mode: Network): Plan => ({
 })
 
 type Found = LonLat[] | 'none'
+/** Chemin calculé, gardé avec la trace, et ses bouts à contresens s'ils ont été cherchés. */
+export type Route = [key: string, path: LonLat[], against?: LonLat[][]]
 const id = (p: LonLat) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`
 export const routeKey = (a: LonLat, b: LonLat, mode: Mode) => `${mode}|${id(a)}|${id(b)}`
 
 /** À pied, le retour reprend exactement l'aller ; à vélo, les sens interdits comptent. */
 function lookup(known: Map<string, Found>, a: LonLat, b: LonLat, mode: Mode): Found | undefined {
   const hit = known.get(routeKey(a, b, mode))
-  if (hit || mode === 'bike') return hit
+  if (hit || mode === 'bike' || mode === 'bikeAny') return hit
   const back = known.get(routeKey(b, a, mode))
   return Array.isArray(back) ? back.toReversed() : back
 }
@@ -63,13 +65,13 @@ function lookup(known: Map<string, Found>, a: LonLat, b: LonLat, mode: Mode): Fo
 const LOOSE = 25
 
 /** Tronçons à dessiner, et position affichée de chaque point (recalé sur le chemin s'il y a lieu). */
-export function build(plan: Plan, known: Map<string, Found>, failed: Set<string>, draft?: Map<string, LonLat[]>): { legs: Leg[]; shown: LonLat[] } {
+export function build(plan: Plan, known: Map<string, Found>, failed: Set<string>, draft?: Map<string, LonLat[]>, wrong?: Map<string, LonLat[][]>): { legs: Leg[]; shown: LonLat[] } {
   const { points, modes } = plan
   const legs = modes.map((mode, i): Leg => {
     const [a, b] = [points[i], points[i + 1]]
     if (mode === 'line') return { path: [a, b], state: 'ok' }
     const r = lookup(known, a, b, mode)
-    if (Array.isArray(r)) return { path: r, state: 'ok' }
+    if (Array.isArray(r)) return { path: r, state: 'ok', ...(mode === 'bikeAny' && { against: wrong?.get(routeKey(a, b, mode)) ?? null }) }
     const state = r === 'none' ? 'none' : failed.has(routeKey(a, b, mode)) ? 'error' : 'pending'
     return { path: draft?.get(routeKey(a, b, mode)) ?? [a, b], state }
   })
@@ -127,6 +129,7 @@ export function decode(s: string): LonLat[] {
 }
 
 const API = 'https://valhalla1.openstreetmap.de'
+const ROAD_BIKE = { bicycle_type: 'Road', use_roads: 0.6, avoid_bad_surfaces: 0.9, use_ferry: 0 }
 export const COSTING = {
   foot: { costing: 'pedestrian', costing_options: { pedestrian: { max_hiking_difficulty: 6, use_ferry: 0 } } },
   trail: {
@@ -135,10 +138,8 @@ export const COSTING = {
       pedestrian: { max_hiking_difficulty: 6, use_ferry: 0, use_tracks: 1, walkway_factor: 0.2, sidewalk_factor: 3 },
     },
   },
-  bike: {
-    costing: 'bicycle',
-    costing_options: { bicycle: { bicycle_type: 'Road', use_roads: 0.6, avoid_bad_surfaces: 0.9, use_ferry: 0 } },
-  },
+  bike: { costing: 'bicycle', costing_options: { bicycle: ROAD_BIKE } },
+  bikeAny: { costing: 'bicycle', costing_options: { bicycle: { ...ROAD_BIKE, ignore_oneways: true } } },
 }
 /** Écart maximal (m) entre un point posé et le chemin trouvé. */
 const SNAP = 250
@@ -157,9 +158,22 @@ export function roadCost(edges: { use?: string; length: number }[]): number {
   return edges.reduce((sum, e) => sum + e.length * (off.has(e.use ?? '') ? 1 : 3), 0)
 }
 
+type Way = { forward?: boolean; traversability?: string; begin_shape_index: number; end_shape_index: number }
+/** Bouts parcourus à contresens, en indices de points. Valhalla donne le sens permis à vélo, et le nôtre, par rapport au tracé de la rue dans OpenStreetMap. */
+export function wrongWay(edges: Way[]): [from: number, to: number][] {
+  const out: [number, number][] = []
+  for (const { forward = false, traversability, begin_shape_index: from, end_shape_index: to } of edges) {
+    if (traversability !== (forward ? 'backward' : 'forward')) continue
+    const last = out.at(-1)
+    if (last?.[1] === from) last[1] = to
+    else out.push([from, to])
+  }
+  return out
+}
+
 export async function findRoute(
   a: LonLat, b: LonLat, mode: Network, signal: AbortSignal,
-  { onDraft, pause = async () => {} }: { onDraft?(path: LonLat[]): void; pause?(): Promise<void> } = {},
+  { onDraft, onAgainst, pause = async () => {} }: { onDraft?(path: LonLat[]): void; onAgainst?(parts: LonLat[][]): void; pause?(): Promise<void> } = {},
 ): Promise<Found> {
   const call: Call = (path, body) =>
     fetch(`${API}/${path}`, {
@@ -190,6 +204,31 @@ export async function findRoute(
     .map((shape) => ({ shape, path: decode(shape) }))
     .filter((o) => plausible(o.path, a, b))
   if (!options.length) return 'none'
+  if (mode === 'bikeAny') {
+    const [{ shape, path }] = options
+    onDraft?.(simplify(path, 1))
+    try {
+      await pause()
+      const r = await call('trace_attributes', {
+        encoded_polyline: shape,
+        ...COSTING.bikeAny,
+        shape_match: 'edge_walk',
+        filters: { attributes: ['edge.forward', 'edge.traversability', 'edge.begin_shape_index', 'edge.end_shape_index'], action: 'include' },
+      })
+      const edges = r.ok ? (await r.json()).edges : null
+      if (edges?.length) {
+        // Les bouts à contresens restent des morceaux exacts du chemin : on les y retrouve pour les envoyer au téléphone.
+        const parts = wrongWay(edges)
+        const { points, at } = cutSimplify(path, parts.flat(), 1)
+        onAgainst?.(parts.map(([from, to]) => points.slice(at.get(from), at.get(to)! + 1)))
+        return points
+      }
+    } catch (e) {
+      signal.throwIfAborted()
+      console.error(e)
+    }
+    return simplify(path, 1)
+  }
   if (options.length === 1) return simplify(options[0].path, 1)
 
   // Trail : on garde la variante qui emprunte le moins de route.
@@ -218,12 +257,20 @@ export async function findRoute(
 const known = new Map<string, Found>()
 /** Première proposition, montrée pendant la comparaison des variantes. */
 const draft = new Map<string, LonLat[]>()
-export const remember = (routes: [string, LonLat[]][]) => routes.forEach(([k, path]) => known.set(k, path))
+/** Bouts à contresens des chemins connus ; absent : pas vérifié. */
+const wrong = new Map<string, LonLat[][]>()
+export const remember = (routes: Route[]) =>
+  routes.forEach(([k, path, against]) => {
+    known.set(k, path)
+    if (Array.isArray(against)) wrong.set(k, against)
+  })
 /** Chemins calculés de ce tracé, pour les retrouver sans réseau au prochain lancement. */
-export const recall = (plan: Plan): [string, LonLat[]][] =>
-  plan.modes.flatMap((mode, i) => {
+export const recall = (plan: Plan): Route[] =>
+  plan.modes.flatMap((mode, i): Route[] => {
     const path = mode === 'line' ? undefined : lookup(known, plan.points[i], plan.points[i + 1], mode)
-    return Array.isArray(path) ? [[routeKey(plan.points[i], plan.points[i + 1], mode), path]] : []
+    const key = routeKey(plan.points[i], plan.points[i + 1], mode)
+    const against = wrong.get(key)
+    return Array.isArray(path) ? [against ? [key, path, against] : [key, path]] : []
   })
 
 let lastCall = 0
@@ -251,7 +298,8 @@ export function useRoutes(plan: Plan) {
           const key = routeKey(a, b, mode)
           const refresh = () => abort.signal.aborted || setVersion((v) => v + 1)
           const onDraft = (path: LonLat[]) => (draft.set(key, path), refresh())
-          known.set(key, await findRoute(a, b, mode, abort.signal, { onDraft, pause: () => turn(abort.signal) }))
+          const onAgainst = (parts: LonLat[][]) => wrong.set(key, parts)
+          known.set(key, await findRoute(a, b, mode, abort.signal, { onDraft, onAgainst, pause: () => turn(abort.signal) }))
           draft.delete(key)
           refresh()
         } catch (e) {
@@ -265,7 +313,7 @@ export function useRoutes(plan: Plan) {
     })()
     return () => abort.abort()
   }, [plan, failed])
-  const built = useMemo(() => build(plan, known, failed, draft), [plan, version, failed])
+  const built = useMemo(() => build(plan, known, failed, draft, wrong), [plan, version, failed])
   return { ...built, retry: () => setFailed(new Set()) }
 }
 

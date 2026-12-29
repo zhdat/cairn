@@ -8,7 +8,9 @@ export const SPORTS: Record<Sport, { label: string; network: Network; follow: bo
   run: { label: 'Course', network: 'foot', follow: true, snow: false, pace: '9 km/h, 100 m de montée comptant pour 1 km' },
   bike: { label: 'Vélo', network: 'bike', follow: true, snow: false, pace: '22 km/h, 100 m de montée comptant pour 1 km' },
 }
-export const modeFor = (sport: Sport, follow: boolean): Mode => (follow ? SPORTS[sport].network : 'line')
+/** `anyway` : à vélo, prendre aussi les sens uniques à contresens. */
+export const networkOf = (sport: Sport, anyway: boolean): Network => (sport === 'bike' && anyway ? 'bikeAny' : SPORTS[sport].network)
+export const modeFor = (sport: Sport, follow: boolean, anyway: boolean): Mode => (follow ? networkOf(sport, anyway) : 'line')
 
 /** Rythme tiré des sorties faites : temps réel sur temps moyen, et heures de sortie sur lesquelles il repose. */
 export type Pace = { factor: number; hours: number }

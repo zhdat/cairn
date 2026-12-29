@@ -17,6 +17,7 @@ import { lightenMoves, refine } from './lightMesh'
 import { PATHS, type Bounds, type Kind, type Parcours } from './parcours'
 import { RELIEF, RELIEF_ZOOM, readRelief, reliefTile, SHADE, SHADE_SIZE, SHADE_ZOOM } from './relief'
 import { DANGER_ZOOMS, dangerTile } from './dangerTile'
+import { AGAINST_PAINT } from './oneway'
 import { flatten, type Leg } from './route'
 import { SNOW, SNOW_ZOOMS, snowTile, WINTER } from './snowTile'
 import { addArrows, JUDGED, judgedData, previewData, PREVIEWS, SHOWN_PREVIEW, type Previews } from './trackLayers'
@@ -184,6 +185,9 @@ const trackData = (points: LonLat[], legs: Leg[], selected: number | null): GeoJ
     // Par-dessus le tronçon : ce qui rejoint le chemin en ligne droite.
     ...legs.flatMap((l, i) =>
       (l.loose ?? []).map((path) => ({ type: 'Feature' as const, properties: { leg: i, sure: false }, geometry: { type: 'LineString' as const, coordinates: path } })),
+    ),
+    ...legs.flatMap((l) =>
+      (l.against ?? []).map((path) => ({ type: 'Feature' as const, properties: { against: true }, geometry: { type: 'LineString' as const, coordinates: path } })),
     ),
     // La trace d'un seul tenant, pour ses flèches.
     ...(legs.length ? [{ type: 'Feature' as const, properties: { whole: true }, geometry: { type: 'LineString' as const, coordinates: flatten(points, legs) } }] : []),
@@ -470,6 +474,15 @@ export const MapView = memo(function MapView(props: Props) {
             paint: { 'line-color': '#1757ac', 'line-width': 5.5 },
           },
           JUDGED,
+          // À vélo, ce qui se prend à contresens.
+          {
+            id: 'against',
+            type: 'line',
+            source: 'track',
+            filter: ['has', 'against'],
+            layout: { 'line-cap': 'round' },
+            paint: AGAINST_PAINT,
+          },
           // Itinéraire non trouvé : des coupures blanches laissent voir le verdict en dessous.
           {
             id: 'line-unsure',

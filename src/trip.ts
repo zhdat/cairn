@@ -7,6 +7,7 @@ import { judgedLines, passages } from './hazard'
 import { pointRisks } from './odds'
 import { elevations } from './ign'
 import { judgeAll, type Settings } from './method'
+import type { Wrong } from './oneway'
 import { canStore, dropTiles, keepTiles } from './offline'
 import type { Analysis } from './Panels'
 import { fetchQuiet, near, type Zone } from './quiet'
@@ -46,6 +47,8 @@ export type Trip = {
   sport?: Sport
   /** Retour au plus tard, HH:MM ; sans lui, une heure avant la nuit. */
   back?: string
+  /** Contresens à vélo ; absent si les sens uniques sont respectés, ou pour un GPX. */
+  wrong?: Wrong
 }
 
 /** Place d'une sortie parmi celles du même jour. */
@@ -67,7 +70,7 @@ export async function hear(line: Sample[]): Promise<Told> {
   return { at: Date.now(), list: all.filter((r) => r.lon > w - pad && r.lon < e + pad && r.lat > s - pad && r.lat < n + pad) }
 }
 
-type Source = { name: string; points: LonLat[]; guide?: Guide; sport?: Sport; back?: string } | Trip
+type Source = { name: string; points: LonLat[]; guide?: Guide; sport?: Sport; back?: string; wrong?: Wrong } | Trip
 const attempts = (signal: AbortSignal) => async <T>(run: () => Promise<T>, fallback: T): Promise<T> => {
   try {
     return await run()
@@ -98,7 +101,8 @@ export async function prepare(from: Source | Kept, role: Role, start: string, ot
 export async function gather(from: Source, start: string, signal: AbortSignal, onStep: (text: string) => void): Promise<Trip> {
   const old = 'line' in from ? from : null
   const attempt = attempts(signal)
-  const bare: Sample[] = 'line' in from ? from.line : densify(simplify(from.points)).map((p) => ({ ...p, ele: null }))
+  // Les contresens sont en mètres le long des points reçus, déjà allégés : on ne les allège pas une seconde fois.
+  const bare: Sample[] = 'line' in from ? from.line : densify(from.wrong ? from.points : simplify(from.points)).map((p) => ({ ...p, ele: null }))
 
   onStep('Altitudes…')
   const line = bare.some((p) => p.ele !== null)
@@ -133,7 +137,7 @@ export async function gather(from: Source, start: string, signal: AbortSignal, o
   const place = (p: Sample) => ({ lon: p.lon, lat: p.lat, ele: p.ele! })
   const forecast = high.ele === null ? null : await attempt<Weather | null>(() => weather(place(low), place(high)), old?.weather ?? null)
 
-  return { name: from.name, line, start, exposures, tooLong, known, quiet, closed, told, each, answers, weather: forecast, missing: 0, guide: from.guide, sport: from.sport, back: from.back }
+  return { name: from.name, line, start, exposures, tooLong, known, quiet, closed, told, each, answers, weather: forecast, missing: 0, guide: from.guide, sport: from.sport, back: from.back, wrong: from.wrong }
 }
 
 const STORE = 'cairn-trip'

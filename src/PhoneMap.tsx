@@ -7,6 +7,7 @@ import type { LonLat } from './geo'
 import type { Judged } from './hazard'
 import { QUIET_COLOR, quietData, type Zone } from './quiet'
 import { KEPT, keptTile, MAX_ZOOM } from './offline'
+import { AGAINST_PAINT } from './oneway'
 import { addArrows, JUDGED, judgedData, previewData, PREVIEWS, SHOWN_PREVIEW, type Previews } from './trackLayers'
 import { REPORT_LAYER, reportFeatures, reportIcon, type Report } from './reports'
 import type { Fix } from './usePosition'
@@ -41,6 +42,8 @@ type Props = {
   quiet: Zone[]
   /** Sentiers interdits au public. */
   closed?: ClosedPath[]
+  /** À vélo, bouts de la trace à contresens. */
+  against?: LonLat[][]
   /** Signalements des utilisateurs, et jour de la sortie. */
   reports?: Report[]
   day?: string
@@ -90,7 +93,7 @@ export function PhoneMap(props: Props) {
         version: 8,
         sources: {
           plan: raster(KEPT('plan'), 5), slopes: raster(KEPT('slopes'), 11),
-          quiet: geojson(), closed: geojson(), others: geojson(), track: geojson(), spot: geojson(), judged: geojson(), previews: geojson(), ends: geojson(), reports: geojson(), accuracy: geojson(), here: geojson(),
+          quiet: geojson(), closed: geojson(), against: geojson(), others: geojson(), track: geojson(), spot: geojson(), judged: geojson(), previews: geojson(), ends: geojson(), reports: geojson(), accuracy: geojson(), here: geojson(),
         },
         layers: [
           { id: 'blank', type: 'background', paint: { 'background-color': '#dfe5e9' } },
@@ -112,6 +115,7 @@ export function PhoneMap(props: Props) {
           { id: 'casing', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9 } },
           { id: 'line', type: 'line', source: 'track', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1757ac', 'line-width': 5 } },
           JUDGED,
+          { id: 'against', type: 'line', source: 'against', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: AGAINST_PAINT },
           ...PREVIEWS,
           {
             id: 'ends', type: 'circle', source: 'ends',
@@ -151,7 +155,7 @@ export function PhoneMap(props: Props) {
     return () => map.remove()
   }, [])
 
-  const { asides, quiet, closed, line, judged, spot, slopes, fix, following, cursor, points, target, bottom, previews, reports, day, others, stops } = props
+  const { asides, quiet, closed, against, line, judged, spot, slopes, fix, following, cursor, points, target, bottom, previews, reports, day, others, stops } = props
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
     if (map.getLayer('here')) {
@@ -170,6 +174,7 @@ export function PhoneMap(props: Props) {
   useEffect(() => whenReady((m) => (m.getSource('judged') as maplibregl.GeoJSONSource).setData(judgedData(judged))), [judged])
   useEffect(() => set('quiet', quietData(quiet)), [quiet])
   useEffect(() => set('closed', closedData(closed ?? [])), [closed])
+  useEffect(() => set('against', (against ?? []).map((l) => path(l))), [against])
   useEffect(() => set('reports', reportFeatures(reports ?? [], day ?? '')), [reports, day])
   useEffect(() => set('spot', spot.length ? [path(spot)] : []), [spot])
   useEffect(() => whenReady((m) => (m.getSource('previews') as maplibregl.GeoJSONSource).setData(previewData(previews ?? null))), [previews])

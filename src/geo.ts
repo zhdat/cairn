@@ -112,3 +112,15 @@ export function simplify(points: LonLat[], tolerance = 2): LonLat[] {
   }
   return points.filter((_, i) => keep[i])
 }
+
+/** Allège une trace en gardant les points d'indices `cuts` ; `at` donne leur nouvelle place. */
+export function cutSimplify(points: LonLat[], cuts: number[], tolerance = 2): { points: LonLat[]; at: Map<number, number> } {
+  const ends = [...new Set([0, ...cuts, points.length - 1])].sort((a, b) => a - b)
+  const out = points.slice(0, 1)
+  const at = new Map([[0, 0]])
+  for (let i = 1; i < ends.length; i++) {
+    out.push(...simplify(points.slice(ends[i - 1], ends[i] + 1), tolerance).slice(1))
+    at.set(ends[i], out.length - 1)
+  }
+  return { points: out, at }
+}

@@ -2,12 +2,14 @@ import { climb, type LonLat } from './geo'
 import type { Settings } from './method'
 import { crossings } from './quiet'
 import { clock, schedule } from './schedule'
-import { duration, hours, type Sport } from './sport'
+import { duration, hours, SPORTS, type Sport } from './sport'
 import { assess, inSeason, type Trip } from './trip'
 
 /** Deux itinéraires côte à côte, jugés de la même façon, pour le même départ. */
 export type Option = { name: string; sport: Sport; track: LonLat[]; back: string | null }
 export type Row = [label: string, value: string]
+/** Avalanches, pour un sport qui n'est pas concerné. */
+export const MOOT = 'Sans objet'
 
 const metres = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km`)
 const height = (m: number) => `${Math.round(m).toLocaleString('fr-FR')} m`
@@ -24,7 +26,7 @@ export function rows(trip: Trip, sport: Sport, settings: Settings, back: string 
   const steep = analysis?.passages.filter((p) => p.kind === 'steep') ?? []
   const zones = trip.quiet && crossings(line, trip.quiet, trip.start)
   const missing = 'Non analysé'
-  const snow = (value: string) => (!season ? 'Hors saison' : far ? 'À vérifier la veille' : analysis ? value : missing)
+  const snow = (value: string) => (!SPORTS[sport].snow ? MOOT : !season ? 'Hors saison' : far ? 'À vérifier la veille' : analysis ? value : missing)
   return [
     ['Distance', metres(line.at(-1)!.d)],
     ['Montée', flat ? 'Inconnue' : height(up)],

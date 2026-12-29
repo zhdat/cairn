@@ -13,7 +13,7 @@ import type { Analysis } from './Panels'
 import { fetchQuiet, near, type Zone } from './quiet'
 import { dangers, fetchReports, meetings, withReports, type Report } from './reports'
 import { avalancheSeason } from './season'
-import type { Sport } from './sport'
+import { SPORTS, type Sport } from './sport'
 import { summarize } from './summary'
 import { analyse, TooLong, type Exposure } from './terrain'
 import { onFoot, rings, typical } from './typical'
@@ -192,9 +192,11 @@ export function opening<T extends Pick<Kept, 'id' | 'role' | 'start'>>(all: T[],
   return all.find((t) => dayOf(t) === today) ?? known ?? all.find((t) => dayOf(t) > today) ?? all[0]
 }
 
-/** Hors saison, ni verdict ni passage à surveiller. */
-export const inSeason = ({ line, start }: Pick<Trip, 'line' | 'start'>) =>
-  avalancheSeason(start, line.reduce<number | null>((a, p) => (p.ele === null ? a : Math.max(a ?? -Infinity, p.ele)), null))
+/** Faut-il parler d'avalanches pour ce sport ? Oui tant qu'il est inconnu. */
+export const alpine = ({ sport }: Pick<Trip, 'sport'>) => !sport || SPORTS[sport].snow
+/** Hors saison, ou en course et à vélo, ni verdict ni passage à surveiller. */
+export const inSeason = ({ line, start, sport }: Pick<Trip, 'line' | 'start' | 'sport'>) =>
+  alpine({ sport }) && avalancheSeason(start, line.reduce<number | null>((a, p) => (p.ele === null ? a : Math.max(a ?? -Infinity, p.ele)), null))
 
 /** Jugement de la trace d'après les données gardées : se refait sans réseau quand la méthode change. */
 export function assess(trip: Trip, settings: Settings) {

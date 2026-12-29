@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { rows, type Option } from './compare'
+import { MOOT, rows, type Option } from './compare'
 import type { Settings } from './method'
 import { tooFar } from './season'
 import { SPORTS } from './sport'
@@ -26,7 +26,7 @@ export function CompareDialog({ a, b, start, settings, onSwap, onForget, onClose
   }, [attempt])
   const table = useMemo(() => {
     const [left, right] = trips?.map((t, i) => rows(t, [a, b][i].sport, settings, [a, b][i].back, tooFar(start) && settings.level === null)) ?? []
-    return left && left.map(([label, value], i) => [label, value, right[i][1]])
+    return left && left.map(([label, value], i) => [label, value, right[i][1]]).filter(([, l, r]) => l !== MOOT || r !== MOOT)
   }, [trips, settings])
   const title = (o: Option) => <>{o.name.trim() || 'Sans nom'}<small>{SPORTS[o.sport].label}</small></>
   return (

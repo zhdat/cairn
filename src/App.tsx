@@ -228,7 +228,10 @@ export function App() {
   const [back, setBack] = useState(initial.back ?? null)
   const [settings, setSettings] = useState(savedMethod)
   useEffect(() => localStorage.setItem(METHOD, JSON.stringify(settings)), [settings])
-  const [known, setKnown] = useState(false)
+  /** Course et vélo : les calques d'hiver et d'avalanche sont masqués, et reviennent avec un sport de neige. */
+  const alpine = SPORTS[sport].snow
+  const [knownOn, setKnown] = useState(false)
+  const known = knownOn && alpine
   const [trails, setTrails] = useState(false)
   const [rides, setRides] = useState(false)
   const paths = useParcours(trails, rides, view)
@@ -236,9 +239,11 @@ export function App() {
   const [barred, setBarred] = useState(true)
   const closed = useClosed(barred, view)
   const [searched, setSearched] = useState<Place | null>(null)
-  const [past, setPast] = useState(false)
+  const [pastOn, setPast] = useState(false)
+  const past = pastOn && alpine
   const [pastState, setPastState] = useState<PastState>('loading')
-  const [seen, setSeen] = useState(false)
+  const [seenOn, setSeen] = useState(false)
+  const seen = seenOn && alpine
   const [reports, retryReports] = useSeen(seen)
   const reported = useMemo(() => (seen && reports.state === 'ok' ? reports.value.avalanches : NONE), [seen, reports])
   /** Signalements des utilisateurs : toujours chargés, car ils comptent dans l'analyse même calque masqué. */
@@ -262,7 +267,8 @@ export function App() {
     return () => removeEventListener('online', send)
   }, [])
   const [choice, setChoice] = useState<Choice | null>(null)
-  const [danger, setDanger] = useState(false)
+  const [dangerOn, setDanger] = useState(false)
+  const danger = dangerOn && alpine
   const [dangerState, setDangerState] = useState<PastState>('loading')
   const [cams, setCams] = useState(false)
   const [webcams, retryWebcams] = useWebcams(cams)
@@ -411,7 +417,7 @@ export function App() {
   }, [samples])
 
   /** La saison et l'altitude laissent penser qu'une avalanche est possible. À ski, toujours. */
-  const risky = SPORTS[sport].snow && (sport === 'ski' || avalancheSeason(inDays(outing.day), stats.max))
+  const risky = alpine && (sport === 'ski' || avalancheSeason(inDays(outing.day), stats.max))
   /** Trop loin pour un bulletin : celui de demain ne dit rien d'un départ dans des semaines. Un niveau choisi à la main reste possible. */
   const later = outing.day > LAST_FORECAST && settings.level === null
   const tabs = TABS.filter(([id]) => (id !== 'stages' || trek?.nights.length) && (id !== 'guide' || trek?.guide) && (id !== 'profile' || !wide) && (id !== 'hazard' || risky) && (id !== 'schedule' || !(trek?.nights.length || overnight(trek?.guide))))
@@ -762,7 +768,10 @@ export function App() {
     if (network !== networkOf(sport, anyway)) {
       if (plan.modes.some((m) => m !== 'line')) commit((p) => convert(p, network))
       }
-    if (SPORTS[next].snow !== SPORTS[sport].snow) setSlopes(SPORTS[next].snow ? 0.5 : 0)
+    if (SPORTS[next].snow !== alpine) {
+      setSlopes(SPORTS[next].snow && !dangerOn ? 0.5 : 0)
+      setChoice(null)
+    }
   }
   const changeAnyway = () => {
     setWish(!anyway)
@@ -1443,46 +1452,48 @@ export function App() {
           >
             <p>La trace ne se modifie plus sur la carte. Les points reviennent quand tu la prolonges.</p>
           </Overlay>
-          <Overlay
-            label="Risque selon le bulletin"
-            on={danger}
-            onChange={(on) => {
-              setDanger(on)
-              // Deux échelles de couleur superposées seraient illisibles.
-              setSlopes(on ? 0 : 0.5)
-            }}
-          >
-            <div className="method">
-              <p role="status">
-                {settings.level !== null ? `Risque ${settings.level} forcé sur toute la carte.`
-                  : centre === undefined ? 'Chargement du bulletin…'
-                  : centre === null ? 'Pas de bulletin au centre de la carte. Tu peux forcer un niveau.'
-                  : !('bulletin' in centre) ? `${centre.name} : bulletin indisponible. Tu peux forcer un niveau.`
-                  : covers(centre.bulletin, start) !== 'yes' ? `${centre.name} : le bulletin ne couvre pas ton départ (${start.slice(8, 10)}/${start.slice(5, 7)} à ${outing.hour} h).`
-                  : centreLevel(centre.name, centre.bulletin)}
-              </p>
-              <OutingPicker outing={outing} onChange={setOuting} />
-              <MethodControls
-                settings={settings}
-                onChange={setSettings}
-                rose={centre && 'bulletin' in centre && covers(centre.bulletin, start) === 'yes' ? centre.bulletin.rose : []}
-                levels={settings.level !== null ? [settings.level] : centre && 'bulletin' in centre && covers(centre.bulletin, start) === 'yes' ? levelsOf(centre.bulletin) : []}
-              />
-              <p>
-                Chaque pente est comparée à la limite de la méthode, au niveau du bulletin pour son massif et son altitude. Sans couleur ne veut
-                pas dire sûr.
-              </p>
-              <More>
-                <p>
-                  « Signalé » : pente hors limites tournée vers une orientation signalée. « Dessous » : zone qu'une avalanche partie d'une pente
-                  hors limites pourrait atteindre, montrée à partir du risque 3 ; « à distance » : sous une petite pente, à plus de
-                  70 m. « Forêt dense » : pente hors limites, mais où les arbres
-                  retiennent la neige ; aucune avalanche n'est supposée en partir. « Inconnu » : pente raide sans bulletin valable, ou relief manquant.
+          {alpine && (
+            <Overlay
+              label="Risque selon le bulletin"
+              on={danger}
+              onChange={(on) => {
+                setDanger(on)
+                // Deux échelles de couleur superposées seraient illisibles.
+                setSlopes(on ? 0 : 0.5)
+              }}
+            >
+              <div className="method">
+                <p role="status">
+                  {settings.level !== null ? `Risque ${settings.level} forcé sur toute la carte.`
+                    : centre === undefined ? 'Chargement du bulletin…'
+                    : centre === null ? 'Pas de bulletin au centre de la carte. Tu peux forcer un niveau.'
+                    : !('bulletin' in centre) ? `${centre.name} : bulletin indisponible. Tu peux forcer un niveau.`
+                    : covers(centre.bulletin, start) !== 'yes' ? `${centre.name} : le bulletin ne couvre pas ton départ (${start.slice(8, 10)}/${start.slice(5, 7)} à ${outing.hour} h).`
+                    : centreLevel(centre.name, centre.bulletin)}
                 </p>
-              </More>
-              <SafeDistance />
-            </div>
-          </Overlay>
+                <OutingPicker outing={outing} onChange={setOuting} />
+                <MethodControls
+                  settings={settings}
+                  onChange={setSettings}
+                  rose={centre && 'bulletin' in centre && covers(centre.bulletin, start) === 'yes' ? centre.bulletin.rose : []}
+                  levels={settings.level !== null ? [settings.level] : centre && 'bulletin' in centre && covers(centre.bulletin, start) === 'yes' ? levelsOf(centre.bulletin) : []}
+                />
+                <p>
+                  Chaque pente est comparée à la limite de la méthode, au niveau du bulletin pour son massif et son altitude. Sans couleur ne veut
+                  pas dire sûr.
+                </p>
+                <More>
+                  <p>
+                    « Signalé » : pente hors limites tournée vers une orientation signalée. « Dessous » : zone qu'une avalanche partie d'une pente
+                    hors limites pourrait atteindre, montrée à partir du risque 3 ; « à distance » : sous une petite pente, à plus de
+                    70 m. « Forêt dense » : pente hors limites, mais où les arbres
+                    retiennent la neige ; aucune avalanche n'est supposée en partir. « Inconnu » : pente raide sans bulletin valable, ou relief manquant.
+                  </p>
+                </More>
+                <SafeDistance />
+              </div>
+            </Overlay>
+          )}
           <Overlay label="Pentes" on={slopes > 0} onChange={(on) => (setSlopes(on ? 0.5 : 0), on && setDanger(false))}>
             <label className="opacity">
               Opacité
@@ -1498,18 +1509,20 @@ export function App() {
             </label>
             <p>Sans couleur : moins de 30° ou pas de donnée. La carte des pentes ne dit rien de l'état de la neige.</p>
           </Overlay>
-          <Overlay
-            label="Itinéraires d'hiver connus"
-            on={known}
-            onChange={(on) => {
-              setKnown(on)
-              setChoice(null)
-              // Sinon, toucher un itinéraire poserait un point.
-              if (on) setDrawing(false)
-            }}
-          >
-            <p>Hors mode Tracer, touche un itinéraire pour le charger.</p>
-          </Overlay>
+          {alpine && (
+            <Overlay
+              label="Itinéraires d'hiver connus"
+              on={known}
+              onChange={(on) => {
+                setKnown(on)
+                setChoice(null)
+                // Sinon, toucher un itinéraire poserait un point.
+                if (on) setDrawing(false)
+              }}
+            >
+              <p>Hors mode Tracer, touche un itinéraire pour le charger.</p>
+            </Overlay>
+          )}
           {([['Parcours de trail', 'trail', trails, setTrails, ['trail', 'path']], ['Parcours de vélo de route', 'bike', rides, setRides, ['road']]] as const).map(([label, id, on, set, kinds]) => (
             <Overlay
               key={id}
@@ -1559,54 +1572,58 @@ export function App() {
               </p>
             </More>
           </Overlay>
-          <Overlay
-            label="Avalanches signalées"
-            on={seen}
-            onChange={(on) => {
-              setSeen(on)
-              if (on) setDrawing(false)
-            }}
-          >
-            {reports.state === 'loading' && <p>Chargement…</p>}
-            {reports.state === 'error' && (
-              <p>
-                data-avalanche.org ne répond pas.{' '}
-                <button className="link" onClick={retryReports}>
-                  Réessayer
-                </button>
-              </p>
-            )}
-            {reports.state === 'ok' && (
-              <>
+          {alpine && (
+            <Overlay
+              label="Avalanches signalées"
+              on={seen}
+              onChange={(on) => {
+                setSeen(on)
+                if (on) setDrawing(false)
+              }}
+            >
+              {reports.state === 'loading' && <p>Chargement…</p>}
+              {reports.state === 'error' && (
                 <p>
-                  <b className="recent">5 derniers jours</b>, <b className="season">6 derniers mois</b> ou plus anciennes. Beaucoup d'avalanches ne
-                  sont signalées par personne.
+                  data-avalanche.org ne répond pas.{' '}
+                  <button className="link" onClick={retryReports}>
+                    Réessayer
+                  </button>
                 </p>
-                <More>
+              )}
+              {reports.state === 'ok' && (
+                <>
                   <p>
-                    {reports.value.avalanches.length} avalanches relevées sur data-avalanche.org depuis le {day(reports.value.since)}, à jour le{' '}
-                    {day(reports.value.checked)}.
-                    <br />
-                    Causes d'après les récits :{' '}
-                    {(Object.keys(CAUSES) as Cause[])
-                      .map((c) => `${CAUSES[c].toLowerCase()} ${reported.filter((a) => cause(a.text) === c).length}`)
-                      .join(', ')}
-                    . Les tirs préventifs sont rarement signalés ici : pour savoir s'il y en a, demande à la station.
+                    <b className="recent">5 derniers jours</b>, <b className="season">6 derniers mois</b> ou plus anciennes. Beaucoup d'avalanches ne
+                    sont signalées par personne.
                   </p>
-                </More>
-              </>
-            )}
-          </Overlay>
-          <Overlay label="Zones d'avalanche connues" on={past} onChange={(on) => (setPast(on), setPastState('loading'))}>
-            <p>
-              {pastState === 'loading' && <b>Chargement… </b>}
-              {pastState === 'error' && <b>Une partie manque, nouvel essai dans quelques secondes. </b>}
-              <span className="zone">En violet</span> : une avalanche est déjà descendue jusque-là. Une zone sans couleur n'est pas une zone sûre.
-            </p>
-            <More>
-              <p>D'après les témoignages, photos et traces au sol de la carte CLPA.</p>
-            </More>
-          </Overlay>
+                  <More>
+                    <p>
+                      {reports.value.avalanches.length} avalanches relevées sur data-avalanche.org depuis le {day(reports.value.since)}, à jour le{' '}
+                      {day(reports.value.checked)}.
+                      <br />
+                      Causes d'après les récits :{' '}
+                      {(Object.keys(CAUSES) as Cause[])
+                        .map((c) => `${CAUSES[c].toLowerCase()} ${reported.filter((a) => cause(a.text) === c).length}`)
+                        .join(', ')}
+                      . Les tirs préventifs sont rarement signalés ici : pour savoir s'il y en a, demande à la station.
+                    </p>
+                  </More>
+                </>
+              )}
+            </Overlay>
+          )}
+          {alpine && (
+            <Overlay label="Zones d'avalanche connues" on={past} onChange={(on) => (setPast(on), setPastState('loading'))}>
+              <p>
+                {pastState === 'loading' && <b>Chargement… </b>}
+                {pastState === 'error' && <b>Une partie manque, nouvel essai dans quelques secondes. </b>}
+                <span className="zone">En violet</span> : une avalanche est déjà descendue jusque-là. Une zone sans couleur n'est pas une zone sûre.
+              </p>
+              <More>
+                <p>D'après les témoignages, photos et traces au sol de la carte CLPA.</p>
+              </More>
+            </Overlay>
+          )}
           <Overlay label="Zones sensibles pour la faune" on={calm} onChange={setCalm}>
             <p>
               {quiet.state === 'loading' && <b>Chargement… </b>}

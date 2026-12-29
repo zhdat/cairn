@@ -14,7 +14,7 @@ const STEPS: Record<TourId, Step[]> = {
     { at: '.start .second', title: 'Tracer à la main', text: 'Tu touches la carte point par point. La trace peut suivre les chemins toute seule, ou aller en ligne droite.' },
     { at: '.start .others', title: 'Partir d\'une trace existante', text: 'Importe un fichier GPX ou, selon le sport, affiche les itinéraires connus et touche celui qui te plaît.' },
     { at: '.search', title: 'Rechercher un lieu', text: 'Tape un sommet, un col ou un village : la carte s\'y déplace.' },
-    { at: '.rail [aria-label="Calques"]', title: 'Les calques', text: 'Fond plan, photo ou neige vue par satellite, pentes, risque selon le bulletin, avalanches passées, webcams… Chaque calque explique ce qu\'il montre.' },
+    { at: '.rail [aria-label="Calques"]', title: 'Les calques', text: 'Fond plan, photo ou neige vue par satellite, pentes, webcams et, selon le sport, risque du bulletin et avalanches passées… Chaque calque explique ce qu\'il montre.' },
     { at: '.rail [aria-label="Vue 3D"]', title: 'Vue 3D', text: 'La carte prend du relief, sans exagération.' },
     { at: '.rail [aria-label="Vue photo"]', title: 'Vue photo', text: 'Le relief sous le soleil et les ombres du jour de ta sortie, à l\'heure que tu choisis. Les pentes et le risque y sont masqués.' },
     { at: '.legend[aria-label="Légende des pentes"]', title: 'Les couleurs des pentes', text: 'Du jaune (30°) au violet (45° et plus). Sans couleur : moins de 30°, ou pas de donnée. Elles ne disent rien de l\'état de la neige.' },

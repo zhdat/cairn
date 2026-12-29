@@ -15,6 +15,7 @@
   --grade-1: #338ced;
   --grade-2: #1b64be;
   --grade-3: #0e3d7e;
+  --grade-ink-0: #14263a; --grade-ink-1: #0b1722; --grade-ink-2: #fff; --grade-ink-3: #fff;
   --c1: #f6e500; --c2: #f77a1b; --c3: #f01010; --c4: #c987b9; --cabove: #a9b6c2;
   font: 400 14.5px/1.45 'IBM Plex Sans', system-ui, sans-serif;
   color: var(--text);
@@ -35,6 +36,7 @@
     --grade-1: #338ced;
     --grade-2: #7ab4f3;
     --grade-3: #c4ddfa;
+    --grade-ink-0: #fff; --grade-ink-1: #0b1722; --grade-ink-2: #0b1722; --grade-ink-3: #0b1722;
   }
 }
 * { box-sizing: border-box; }
@@ -719,3 +721,17 @@ html { background: #14202b; }
 .days :is(.l1, .l2, .l3) { color: #14263a; }
 .days small { font-size: 13px; color: var(--muted); }
 .days small b { color: var(--alert); }
+
+/* Montée à vélo : choix sur le profil, puis détail. */
+.strip figcaption { column-gap: 9px; }
+.plot.choosing { cursor: crosshair; }
+.plot .span { position: absolute; background: var(--sky); opacity: 0.3; pointer-events: none; }
+.ascent { width: min(860px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
+.ascent > div { grid-template-columns: minmax(0, 1fr); }
+.ascent dl { order: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px 14px; }
+.ascent dt { font-size: 13px; color: var(--muted); }
+.ascent dd { font-size: 19px; font-variant-numeric: tabular-nums; }
+.ascent .plot svg { overflow: visible; }
+.ascent .slice { stroke: var(--surface); stroke-width: 2; stroke-linejoin: round; }
+.ascent .plot .grade { font-weight: 600; }
+.ascent summary { cursor: pointer; }

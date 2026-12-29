@@ -110,6 +110,7 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/shortcuts.ts`, `src/ShortcutsDialog.tsx` : raccourcis clavier, et leur liste (touche « ? »)
 - `src/Menu.tsx` : menu « … » de la trace
 - `src/Profile.tsx` : profil altimétrique
+- `src/ascent.ts`, `src/AscentDialog.tsx` : à vélo, montée choisie entre deux points du profil, détaillée au kilomètre (pente, altitude, durée)
 - `src/Panels.tsx` : vigilance neige et météo
 - `src/Sheet.tsx` : volet du téléphone (sur ordinateur : panneau flottant redimensionnable)
 - `src/terrain.ts` : grille de relief IGN LiDAR HD (~7 m), pente, orientation, pentes raides au-dessus

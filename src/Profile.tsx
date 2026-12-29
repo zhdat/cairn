@@ -1,4 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { ascent } from './ascent'
+import { AscentDialog } from './AscentDialog'
 import { useCursor, type Cursor } from './cursor'
 import { gradients, type Sample } from './geo'
 
@@ -72,10 +74,10 @@ const Drawing = memo(function Drawing({ chart, samples, bands, w, h }: { chart: 
   )
 })
 
-type Mark = { chart: Chart; samples: Sample[]; grads: (number | null)[]; cursor: Cursor; rest: number | null; note(i: number): string; w: number }
+type Mark = { chart: Pick<Chart, 'x' | 'y'>; samples: Sample[]; grads: (number | null)[]; cursor: Cursor; rest: number | null; note?(i: number): string; w: number; bottom?: number }
 
 /** Point parcouru. Seule cette partie suit le pointeur, par des déplacements qui ne redessinent pas la courbe. */
-function Follow({ chart, samples, grads, cursor, rest, note, w }: Mark) {
+export function Follow({ chart, samples, grads, cursor, rest, note, w, bottom = M.bottom }: Mark) {
   const i = useCursor(cursor) ?? rest
   const s = i === null ? undefined : samples[i]
   if (i === null || !s) return null
@@ -83,22 +85,30 @@ function Follow({ chart, samples, grads, cursor, rest, note, w }: Mark) {
   const x = chart.x(s.d)
   return (
     <>
-      <i className="cross" style={{ top: M.top, bottom: M.bottom, transform: `translateX(${x - 0.5}px)` }} />
+      <i className="cross" style={{ top: M.top, bottom, transform: `translateX(${x - 0.5}px)` }} />
       {s.ele !== null && <i className="dot" style={{ transform: `translate(${x}px, ${chart.y(s.ele)}px)` }} />}
       <div className="tip" style={{ transform: `translateX(${Math.min(Math.max(x, 130), w - 130)}px) translateX(-50%)` }}>
         <b>{s.ele === null ? 'Altitude inconnue' : `${metres(s.ele)} m`}</b>
         <span>
           {km(s.d)} km{g !== null && ` · ${g > 0 ? '+' : ''}${Math.round(g)} %`}
-          {note(i)}
+          {note?.(i)}
         </span>
       </div>
     </>
   )
 }
 
-type Props = { samples: Sample[]; cursor: Cursor; /** Point montré quand rien n'est parcouru. */ rest?: number | null; message: string; note(i: number): string; bands: Band[]; /** Portion choisie dans le carnet. */ focus?: { from: number; to: number } | null; /** Points de décision, numérotés dans l'ordre. */ stops?: number[] }
+/** Portion en cours de choix : du premier point au pointeur. */
+function Span({ chart, samples, cursor, from }: { chart: Chart; samples: Sample[]; cursor: Cursor; from: number }) {
+  const to = useCursor(cursor) ?? from
+  if (!samples[from] || !samples[to]) return null
+  const [a, b] = [chart.x(samples[from].d), chart.x(samples[to].d)]
+  return <i className="span" style={{ top: M.top, bottom: M.bottom, left: Math.min(a, b), width: Math.max(2, Math.abs(b - a)) }} />
+}
 
-export function Profile({ samples, cursor, rest = null, message, note, bands, focus, stops }: Props) {
+type Props = { samples: Sample[]; cursor: Cursor; /** Point montré quand rien n'est parcouru. */ rest?: number | null; message: string; note(i: number): string; bands: Band[]; /** Portion choisie dans le carnet. */ focus?: { from: number; to: number } | null; /** Points de décision, numérotés dans l'ordre. */ stops?: number[]; /** À vélo : détailler une montée entre deux points. */ climbs?: boolean }
+
+export function Profile({ samples, cursor, rest = null, message, note, bands, focus, stops, climbs = false }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const [{ w, h }, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -158,10 +168,40 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
     cursor.set(d - samples[a].d < samples[b].d - d ? a : b)
   }
 
+  /** Montée à détailler ; null hors de ce choix. `to` : les deux points sont posés, la fenêtre est ouverte. */
+  const [pick, setPick] = useState<{ from: number | null; to: number | null; short?: boolean } | null>(null)
+  useEffect(() => setPick(null), [samples, climbs])
+  const choosing = chart !== null && pick !== null && pick.to === null
+  /** Appui en cours : on peut toucher deux points, ou glisser de l'un à l'autre. */
+  const press = useRef<{ x: number; first: boolean } | null>(null)
+  const put = (i: number) => {
+    if (!pick || pick.from === null) setPick({ from: i, to: null })
+    else if (ascent(samples, pick.from, i, 1)) setPick({ from: pick.from, to: i })
+    else setPick({ from: null, to: null, short: true })
+  }
+
   return (
-    <figure className="profile">
+    <figure
+      className="profile"
+      onKeyDown={(e) => {
+        if (!choosing || e.key !== 'Escape') return
+        // Échap ne quitte que ce choix, pas le tracé en cours.
+        e.stopPropagation()
+        setPick(null)
+      }}
+    >
+      {choosing ? (
+        <figcaption>
+          <span role="status">
+            {pick.from !== null ? 'Touche maintenant la fin.' : pick.short ? 'Portion trop courte ou sans altitude (300 m au moins). Touche le début.' : 'Touche le début de la montée, puis la fin.'}
+          </span>
+          <button className="link" onClick={() => setPick(null)}>Annuler</button>
+        </figcaption>
+      ) : (
       <figcaption>
-        <span>Pente de la trace</span>
+        {climbs && chart ? (
+          <button className="link" onClick={() => (setPick({ from: null, to: null }), box.current!.focus({ preventScroll: true }))}>Détailler une montée</button>
+        ) : <span>Pente de la trace</span>}
         {CLASSES.map((label, i) => (
           <span key={label} className="key">
             <i style={{ background: `var(--grade-${i})` }} />
@@ -169,17 +209,35 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
           </span>
         ))}
       </figcaption>
+      )}
       <div
         ref={box}
-        className="plot"
+        className={choosing ? 'plot choosing' : 'plot'}
         tabIndex={chart ? 0 : -1}
         role="img"
-        aria-label="Profil altimétrique. Flèches gauche et droite pour parcourir la trace."
-        onPointerDown={(e) => point(e.clientX)}
+        aria-label="Profil altimétrique. Flèches gauche et droite pour parcourir la trace, Entrée pour poser un point quand on choisit une montée."
+        onPointerDown={(e) => {
+          point(e.clientX)
+          if (!choosing || !e.isPrimary || e.button !== 0) return
+          press.current = { x: e.clientX, first: pick.from === null }
+          e.currentTarget.setPointerCapture(e.pointerId)
+          if (pick.from === null) put(cursor.get()!)
+        }}
+        onPointerUp={(e) => {
+          const p = press.current
+          press.current = null
+          if (p && choosing && (!p.first || Math.abs(e.clientX - p.x) > 10)) put(cursor.get()!)
+        }}
+        onPointerCancel={() => {
+          // Le doigt faisait défiler la page : le point posé par ce geste ne compte pas.
+          if (press.current?.first) setPick({ from: null, to: null })
+          press.current = null
+        }}
         onPointerMove={(e) => point(e.clientX)}
         onPointerLeave={() => cursor.set(null)}
         onBlur={() => cursor.set(null)}
         onKeyDown={(e) => {
+          if (choosing && e.key === 'Enter') return put(cursor.get() ?? rest ?? 0)
           const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
           if (!step) return
           e.preventDefault()
@@ -204,8 +262,12 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
         ) : (
           <p className="empty">{message}</p>
         )}
+        {choosing && pick.from !== null && <Span chart={chart} samples={samples} cursor={cursor} from={pick.from} />}
         {chart && <Follow chart={chart} samples={samples} grads={grads} cursor={cursor} rest={rest} note={note} w={w} />}
       </div>
+      {pick?.from != null && pick.to !== null && samples[pick.from] && samples[pick.to] && (
+        <AscentDialog samples={samples} from={pick.from} to={pick.to} onClose={() => setPick(null)} />
+      )}
     </figure>
   )
 }

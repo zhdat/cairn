@@ -744,6 +744,7 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
             </label>
           )}
           <Profile
+            climbs={sport === 'bike'}
             stops={decided.map((d) => d.i)}
             samples={line}
             cursor={cursor}

@@ -604,7 +604,8 @@ export function App() {
     setChoice(null)
     try {
       const names = await routesNear(at, radius)
-      if (n === lookup.current) setChoice({ at, routes: names.map((name) => ({ name })) })
+      // Rien ici : on n'ouvre pas de menu vide.
+      if (n === lookup.current && names.length) setChoice({ at, routes: names.map((name) => ({ name })) })
     } catch (e) {
       console.error(e)
       if (n === lookup.current) setNotice("Les itinéraires connus n'ont pas pu être chargés. Réessaie.")

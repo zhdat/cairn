@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { LonLat } from './geo'
-import { connected, distinct, join, type Part } from './known'
+import { connected, distinct, gap, join, type Part } from './known'
 
 const part = (tricky: boolean, ...path: LonLat[]): Part => ({ path, name: 'x', tricky })
 const [a, b, c, d]: LonLat[] = [[6, 45], [6.01, 45], [6.02, 45], [6.03, 45]]
@@ -27,4 +27,9 @@ it('ne dessine qu\'une fois un morceau partagé, en gardant son passage délicat
   const path: LonLat[] = [a, b, c]
   const once = distinct([{ path, tricky: false }, { path: path.toReversed(), tricky: true }, { path, tricky: false }, { path: [c, d], tricky: false }])
   expect(once.map((t) => t.tricky)).toEqual([true, false])
+})
+it('mesure la distance au tracé, pas à son rectangle englobant', () => {
+  const diagonal: LonLat[] = [[6, 45], [6.1, 45.1]]
+  expect(gap(diagonal, [6.05, 45.05])).toBeLessThan(0.0001)
+  expect(gap(diagonal, [6.09, 45.01])).toBeGreaterThan(0.04)
 })

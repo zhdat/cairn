@@ -387,7 +387,15 @@ tbody th { font-weight: 600; }
 .create .switch [aria-checked='true'] { background: var(--accent); color: #fff; }
 .goal { display: flex; gap: 8px; }
 .goal .switch { flex: 1; }
-.create :is(select, .place input, input[type='date']) { min-width: 0; height: 40px; padding: 0 8px; border: 0; border-radius: 10px; background: var(--soft); color: var(--text); }
+.km { display: flex; align-items: center; gap: 6px; }
+.km input { width: 72px; }
+.create :is(select, .place input, .km input, input[type='date']) { min-width: 0; height: 40px; padding: 0 8px; border: 0; border-radius: 10px; background: var(--soft); color: var(--text); }
+.via { align-items: start; }
+.via > span { line-height: 40px; }
+.via > div { display: grid; gap: 6px; min-width: 0; }
+.via .stop { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 0 10px; border-radius: 10px; background: var(--soft); text-align: left; }
+.via .stop span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.via .stop svg { flex: none; }
 .place input { width: 100%; }
 .place li { padding: 9px 10px; border-radius: 8px; }
 .place li:has(button) { padding: 0; }

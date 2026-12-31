@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, LoaderCircle, Signpost, WandSparkles } from 'lucide-react'
+import { ArrowLeft, Check, LoaderCircle, Signpost, WandSparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createTrek } from './bivouac'
 import { comma, createOuting, onTrails, type Ground, type Measure, type Night, type Proposal, type Relief } from './generate'
@@ -12,22 +12,18 @@ import { today } from './season'
 import { summary, type Mood } from './sights'
 import { hours, type Sport } from './sport'
 import { count } from './stats'
+import { MOST_VIA } from './via'
 
 type Start = 'me' | 'map' | 'place'
 const TIMES = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8]
-const LENGTHS: Record<Sport, number[]> = {
-  ski: [4, 6, 8, 10, 12, 15, 20],
-  hike: [3, 5, 8, 10, 12, 15, 20, 25],
-  trail: [5, 8, 10, 15, 20, 25, 30, 40],
-  run: [3, 5, 8, 10, 12, 15, 21, 30, 42],
-  bike: [10, 20, 30, 40, 50, 60, 80, 100, 130],
-}
+/** Distance la plus longue qu'on peut demander (km). */
+const LONGEST: Record<Sport, number> = { ski: 40, hike: 50, trail: 80, run: 60, bike: 200 }
 
 /** Dernière demande : on la retrouve en revenant au formulaire, et à la visite suivante. */
 const ASKED = 'cairn.ask'
 const FIRST = {
   bivouac: false, start: 'me' as Start, place: null as Place | null, unit: 'time' as 'time' | 'km', time: 1, far: 10, relief: 'any' as Relief,
-  ground: 'any' as Ground, loop: 'yes' as 'yes' | 'no', drive: 0, days: 2, walk: 5, tents: 1, lake: false, water: false, date: '', mood: 'any' as Mood,
+  ground: 'any' as Ground, loop: 'yes' as 'yes' | 'no', drive: 0, days: 2, walk: 5, tents: 1, lake: false, water: false, date: '', mood: 'any' as Mood, via: [] as Place[],
 }
 type Ask = typeof FIRST
 function lastAsk(centre: LonLat | null): Ask {
@@ -65,6 +61,32 @@ function Pick<T extends string | number>({ label, value, options, onChange }: { 
   )
 }
 
+/** Distance au demi-kilomètre près. */
+function Distance({ value, max, onChange }: { value: number; max: number; onChange(km: number): void }) {
+  // Le texte en cours de frappe peut être vide ou hors bornes : la demande garde alors la dernière distance valable.
+  const [text, setText] = useState(String(value))
+  return (
+    <label className="km">
+      <input
+        type="number"
+        inputMode="decimal"
+        min={1}
+        max={max}
+        step={0.5}
+        required
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value)
+          const n = Number(e.target.value)
+          if (n >= 1 && n <= max) onChange(n)
+        }}
+        aria-label="Distance en kilomètres"
+      />
+      km
+    </label>
+  )
+}
+
 function locate(): Promise<LonLat> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation || !isSecureContext) return reject(new Error('Position indisponible ici : choisis un lieu.'))
@@ -76,7 +98,7 @@ function locate(): Promise<LonLat> {
   })
 }
 
-function PlaceField({ place, onChange }: { place: Place | null; onChange(p: Place | null): void }) {
+function PlaceField({ place, label, hint, onChange }: { place: Place | null; label: string; hint: string; onChange(p: Place | null): void }) {
   const [q, setQ] = useState(place?.label ?? '')
   const [found, setFound] = useState<Place[] | null>(null)
   useEffect(() => {
@@ -92,7 +114,7 @@ function PlaceField({ place, onChange }: { place: Place | null; onChange(p: Plac
   }, [q, place])
   return (
     <div className="place">
-      <input value={q} onChange={(e) => (setQ(e.target.value), onChange(null))} placeholder="Village, col, adresse…" aria-label="Lieu de départ" autoComplete="off" />
+      <input value={q} onChange={(e) => (setQ(e.target.value), onChange(null))} placeholder={hint} aria-label={label} autoComplete="off" />
       {found && (
         <ul>
           {found.map((p, i) => (
@@ -120,7 +142,7 @@ export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
 }) {
   const [ask, setAsk] = useState(() => lastAsk(centre))
   useEffect(() => localStorage.setItem(ASKED, JSON.stringify(ask)), [ask])
-  const { bivouac, start, place, unit, time, far, relief, ground, loop, drive, days, walk, tents, lake, water, date, mood } = ask
+  const { bivouac, start, place, unit, time, far, relief, ground, loop, drive, days, walk, tents, lake, water, date, mood, via } = ask
   const set = <K extends keyof Ask>(key: K) => (value: Ask[K]) => setAsk((a) => ({ ...a, [key]: value }))
   const [step, setStep] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -128,8 +150,9 @@ export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
   useEffect(() => () => abort.current?.abort(), [])
 
   const trek = multiday && sport === 'hike' && bivouac
-  const length = LENGTHS[sport].includes(far) ? far : LENGTHS[sport][3]
+  const length = Math.min(far, LONGEST[sport])
   const drives = trek || sport === 'ski' || sport === 'hike' || sport === 'trail'
+  const passes = !trek && sport !== 'ski'
   const run = async () => {
     const { signal } = (abort.current = new AbortController())
     setError(null)
@@ -143,6 +166,7 @@ export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
           ? createTrek({ from, drive, days, hours: walk, loop: loop === 'yes', lake, water, tents, date: date || today(), seen, mood }, signal, onStep)
           : createOuting({
               sport, from, relief, loop: loop === 'yes', seen, mood,
+              via: passes ? via.map((p) => ({ name: p.label.split(',')[0], at: p.at })) : [],
               goal: unit === 'time' ? { hours: time } : { km: length },
               ground: sport === 'bike' && ground === 'any' ? 'road' : ground,
               drive: drives ? drive : 0,
@@ -186,8 +210,25 @@ export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
         {sports}
         {multiday && sport === 'hike' && <Pick label="Sortie" value={bivouac ? 'trek' : 'day'} options={[['day', 'À la journée'], ['trek', 'Bivouac']]} onChange={(v) => set('bivouac')(v === 'trek')} />}
         <Pick label="Départ" value={start} options={[['me', 'Ma position'], ...(centre ? [['map', 'Centre carte'] as [Start, string]] : []), ['place', 'Un lieu']]} onChange={set('start')} />
-        {start === 'place' && <PlaceField place={place} onChange={set('place')} />}
+        {start === 'place' && <PlaceField place={place} label="Lieu de départ" hint="Village, col, adresse…" onChange={set('place')} />}
         {drives && <Pick label="Voiture" value={drive} options={[[0, 'Sans'], [1, '1 h'], [2, '2 h'], [3, '3 h'], [4, '4 h']]} onChange={set('drive')} />}
+        {passes && (
+          <div className="pick via">
+            <span>Passer par</span>
+            <div>
+              {via.map((p, i) => (
+                <button key={i} type="button" className="stop" aria-label={`Retirer ${p.label}`} title="Retirer" onClick={() => set('via')(via.filter((_, j) => j !== i))}>
+                  <span>{p.label}</span>
+                  <X size={16} />
+                </button>
+              ))}
+              {via.length < MOST_VIA && (
+                // Une nouvelle clé vide le champ après chaque choix.
+                <PlaceField key={via.length} place={null} label="Passer par un lieu" hint={via.length ? 'Autre lieu…' : 'Col, grotte, sommet…'} onChange={(p) => p && set('via')([...via, p])} />
+              )}
+            </div>
+          </div>
+        )}
         {trek ? (
           <>
             <div className="fields">
@@ -243,9 +284,7 @@ export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
                     {TIMES.map((h) => <option key={h} value={h}>{hours(h)}</option>)}
                   </select>
                 ) : (
-                  <select value={length} onChange={(e) => set('far')(Number(e.target.value))} aria-label="Distance">
-                    {LENGTHS[sport].map((n) => <option key={n} value={n}>{n} km</option>)}
-                  </select>
+                  <Distance key={sport} value={length} max={LONGEST[sport]} onChange={set('far')} />
                 )}
               </div>
             </div>

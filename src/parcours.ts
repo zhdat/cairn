@@ -9,7 +9,7 @@ const PER_DEGREE = 2
 /** De plus loin, il faudrait charger tous les parcours d'une région ; les sentiers sont bien plus nombreux. */
 const ZOOM = { sentier: 10.5, route: 9.5 }
 /** Sources Geotrek du serveur (`GEOTREK`). */
-const SOURCES = [0, 1, 2, 3, 4].map((i) => `geotrek/${i}`)
+export const SOURCES = [0, 1, 2, 3, 4].map((i) => `geotrek/${i}`)
 
 export const PATHS: Record<Kind, { label: string; color: string }> = {
   trail: { label: 'Trail', color: '#0f766e' },

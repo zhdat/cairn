@@ -5,6 +5,7 @@ import { accounts } from './accounts.ts'
 import { history } from './avalanches.ts'
 import { bulletin } from './bra.ts'
 import { zones } from './clpa.ts'
+import { lieux } from './lieux.ts'
 import { parcours } from './parcours.ts'
 import { quiet } from './quiet.ts'
 import { transfers } from './transfer.ts'
@@ -52,6 +53,11 @@ export function bra(): Plugin {
     middlewares.use('/api/parcours/', async (req, res) => {
       const r = await paths((req.url ?? '').replace(/^\/|\?.*$/g, ''))
       res.writeHead(r.status, { 'Content-Type': r.type, ...(r.encoding && { 'Content-Encoding': r.encoding }) }).end(r.body)
+    })
+    const named = lieux(() => paths('lieux'))
+    middlewares.use('/api/lieux/', async (req, res) => {
+      const r = await named((req.url ?? '').replace(/^\/|\?.*$/g, ''))
+      res.writeHead(r.status, { 'Content-Type': r.type }).end(r.body)
     })
     middlewares.use('/api/bra/', async (req, res) => {
       const id = (req.url ?? '').replace(/^\/|\?.*$/g, '')

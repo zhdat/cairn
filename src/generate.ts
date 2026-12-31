@@ -1,15 +1,17 @@
-import { around, inside, offset, reachable, shuffle, spots, spread, zonesIn, type Polygons, type Spot } from './areas'
+import { around, inside, offset, reachable, shuffle, spots, spread, wintry, zonesIn, type Polygons, type Spot } from './areas'
 import { climb, densify, distance, length, simplify, type LonLat } from './geo'
 import type { Camp } from './camp'
 import { guideFor, type Guide } from './guide'
 import { elevations } from './ign'
 import { lots } from './parking'
 import { loadRoute, routesIn } from './known'
+import { racesNear } from './races'
 import { COSTING, decode, outAndBack, routeKey, straight, valhalla, type Mode, type Network, type Plan } from './route'
 import type { Rule } from './rules'
 import { ideas, looks, place, sightsIn, suits, title, type Looks, type Mood, type Placed, type Sight } from './sights'
 import { duration, SPORTS, type Sport } from './sport'
 import { overview } from './terrain'
+import { centre, gapTo, missed, names, orders, REACH, ring, rough, tours, type Via } from './via'
 import { breathe, link, loadNetwork, nearest, tracing, waymarked, type Known, type Network as Trails, type Quality } from './trails'
 
 /** Création automatique d'itinéraires : plusieurs essais, mesurés pour de vrai, puis les meilleurs. */
@@ -32,6 +34,8 @@ export type Request = {
   seen?: LonLat[][]
   /** Ce qu'on a envie de voir. */
   mood?: Mood
+  /** Lieux par lesquels passer, dans n'importe quel ordre. */
+  via?: Via[]
 }
 
 export type Measure = { metres: number; up: number; down: number; hours: number; top: number | null }
@@ -214,6 +218,19 @@ export function reliefGap(relief: Relief, sport: Sport, { metres, up }: Measure)
   return 0
 }
 
+/** Distance que représente la demande. La montée supposée dépend du relief voulu. */
+function guessed({ sport, goal, relief }: Request): number {
+  const [flat, steep] = RISE[sport]
+  const rise = relief === 'flat' ? flat / 2 : relief === 'steep' ? steep : (flat + steep) / 2
+  return 'km' in goal ? goal.km * 1000 : (goal.hours / duration(sport, 1000, rise, rise)) * 1000
+}
+/** Une distance choisie au kilomètre près se respecte mieux qu'une durée, qui n'est qu'estimée. */
+const strict = (goal: Goal) => 'km' in goal
+const sized = (goal: Goal, r: number) => {
+  const slack = strict(goal) ? 1.1 : 1.2
+  return [r > slack && 'Plus long que demandé.', r < 2 - slack && 'Plus court que demandé.']
+}
+
 /** Rapport entre le résultat et la demande : 1 si c'est exact. */
 export const ratio = (goal: Goal, m: Measure) => ('hours' in goal ? m.hours / goal.hours : m.metres / 1000 / goal.km)
 
@@ -261,6 +278,7 @@ export const trailRemarks = ({ road, marked }: Quality) => [
 /** Sorties calculées sur les sentiers balisés plutôt que par le serveur d'itinéraires. */
 export const onTrails = (sport: Sport, ground: Ground) => (sport === 'hike' || sport === 'trail' ? ground !== 'road' : sport === 'run' && ground === 'trail')
 const NONE = 'Aucun itinéraire trouvé ici. Essaie une autre durée, un autre terrain ou un autre départ.'
+const NO_LOT = (via: Via[]) => `Aucun parking connu près de ${names(via)} à cette distance en voiture. Augmente le temps de route.`
 export const TOO_FAR = 'Aucun secteur connu à cette distance en voiture. Augmente le temps de route, ou pars d’ici.'
 
 /** Départs possibles : sur place, ou des parkings de secteurs à portée de voiture. */
@@ -268,6 +286,13 @@ async function starts(req: Request, signal: AbortSignal, onStep: Step): Promise<
   if (!req.drive) return [{ at: req.from, name: '' }]
   onStep('Recherche des secteurs à portée de voiture…')
   const reach = await reachable(req.from, req.drive, signal)
+  if (req.via?.length) {
+    const at = centre(req.via)
+    const found = (await spots('parking', around(at, 6000), signal)).filter((p) => inside(p.at, reach))
+    const close = found.sort((a, b) => distance(a.at, at) - distance(b.at, at))
+    if (close.length) return spread(close, 1500, 2).map((p) => ({ at: p.at, name: '' }))
+    throw new Error(NO_LOT(req.via))
+  }
   for (const zone of zonesIn(reach, req.date, false).slice(0, 4)) {
     const found = (await spots('parking', around(zone.at, 9000), signal)).filter((p) => inside(p.at, reach))
     const best = shuffle(found).sort((a, b) => Number(b.main) - Number(a.main))
@@ -320,26 +345,26 @@ function fromDoor(net: Trails, k: Known, doors: LonLat[], near: number, legal: (
 /** Combien de propositions de chaque sorte. */
 const EACH = 4
 /** Rando et trail : balades balisées qui existent déjà, et parcours inédits assemblés sur les sentiers du secteur. */
-async function trailOutings(req: Request, signal: AbortSignal, onStep: Step): Promise<Proposal[]> {
-  const { sport, goal, relief, loop, seen, mood = 'any' } = req
-  const [flat, steep] = RISE[sport]
-  const rise = relief === 'flat' ? flat / 2 : relief === 'steep' ? steep : (flat + steep) / 2
-  const guess = 'km' in goal ? goal.km * 1000 : (goal.hours / duration(sport, 1000, rise, rise)) * 1000
-  const size = Math.min(14_000, guess * (loop ? 0.35 : 0.5) + 1500)
+async function assembled(req: Request, within: Promise<Polygons> | null, signal: AbortSignal, onStep: Step): Promise<Proposal[]> {
+  const { sport, goal, relief, loop, seen, mood = 'any', via = [] } = req
+  const guess = guessed(req)
+  const size = Math.max(Math.min(14_000, guess * (loop ? 0.35 : 0.5) + 1500), ...(req.drive ? [] : via.map((v) => distance(req.from, v.at) + 2000)))
 
   let zones: { name: string; at: LonLat }[] = [{ name: '', at: req.from }]
   let reach: Polygons | null = null
-  if (req.drive) {
+  if (within) {
     onStep('Recherche des secteurs à portée de voiture…')
-    reach = await reachable(req.from, req.drive, signal)
-    zones = zonesIn(reach, req.date, false).slice(0, 6)
+    reach = await within
+    zones = via.length ? [{ name: '', at: centre(via) }] : zonesIn(reach, req.date, false).slice(0, 6)
     if (!zones.length) throw new Error(TOO_FAR)
   }
   type Found = { legs: LonLat[][]; track: LonLat[]; quality: Quality; m: Measure; again: number; bearing: number; metres: number; place: string; known: string | null; looks: Looks; world: World }
   type World = { net: Trails; ele: Awaited<ReturnType<typeof overview>>; waters: Spot[] }
   const score = (t: Found) =>
-    3.5 * Math.abs(Math.log(ratio(goal, t.m))) + 1.5 * t.again + 1.5 * reliefGap(relief, sport, t.m) + 4 * t.quality.road - 0.9 * t.quality.marked - t.looks.value
+    (strict(goal) ? 6 : 3.5) * Math.abs(Math.log(ratio(goal, t.m))) + 1.5 * t.again + 1.5 * reliefGap(relief, sport, t.m) + 4 * t.quality.road - 0.9 * t.quality.marked - t.looks.value
   const off = (t: Found) => Math.abs(Math.log(ratio(goal, t.m)))
+  /** Écart jugé bon : on cherche encore tant qu'il n'y en a pas assez. */
+  const close = strict(goal) ? 0.12 : 0.3
   const whole = (legs: LonLat[][]) => (loop ? joined(legs) : joined([...legs, joined(legs).toReversed()]))
   const all: Found[] = []
   /** Les meilleures d'une sorte, toutes différentes. */
@@ -350,6 +375,9 @@ async function trailOutings(req: Request, signal: AbortSignal, onStep: Step): Pr
     if (!known && signed.length) mine.splice(0, mine.length, ...signed)
     const wanted = mine.filter((t) => suits(t.looks, mood))
     if (wanted.length) mine.splice(0, mine.length, ...wanted)
+    // Une distance précise passe avant les beaux endroits.
+    const exact = strict(goal) ? mine.filter((t) => off(t) < close) : []
+    if (exact.length) mine.splice(0, mine.length, ...exact)
     const kept: Found[] = []
     for (const t of mine) if (kept.length < EACH && score(t) <= score(mine[0]) + 1 && [...others, ...kept].every((k) => common(t.track, k.track) < 0.7)) kept.push(t)
     return kept
@@ -367,12 +395,13 @@ async function trailOutings(req: Request, signal: AbortSignal, onStep: Step): Pr
   /** Le secteur suivant se charge pendant qu'on calcule. */
   let ahead: ReturnType<typeof load> | null = null
   for (const [rank, zone] of zones.entries()) {
-    const where = zone.name || 'Autour du départ'
+    const where = zone.name || (reach && via.length ? `Autour de ${names(via)}` : 'Autour du départ')
     onStep(`${where} : chargement des sentiers et du relief…`)
     let net: Trails
     let ele: Awaited<ReturnType<typeof overview>>
     let parked: LonLat[] = [zone.at]
     let placed: Placed[]
+    let goals: number[] = []
     let world: World
     try {
       const loading = ahead ?? load(zone)
@@ -381,6 +410,11 @@ async function trailOutings(req: Request, signal: AbortSignal, onStep: Step): Pr
       const [n, p, e, s, waters] = await loading
       ;[net, ele] = [n, e]
       placed = place(net, s)
+      // Après les autres lieux : couper un tronçon ajoute des nœuds sans changer ceux qui existent.
+      const own = via.map((v) => place(net, [{ kind: 'heritage', name: v.name, at: v.at, ele: null, weight: 0 }])[0]?.node ?? nearest(net, v.at, REACH, { road: true }))
+      const lost = via.filter((_, i) => own[i] === null)
+      if (lost.length) throw new Error(`Aucun chemin ouvert et sans difficulté alpine à moins de ${REACH} m de ${names(lost)}. Trace ce passage à la main, ou choisis un autre lieu.`)
+      goals = own.filter((n) => n !== null)
       world = { net, ele, waters }
       if (reach) parked = spread(shuffle(lots(net.parks, p).filter((s) => inside(s.at, reach))).sort((a, b) => Number(b.main) - Number(a.main)), 300, 400).map((s) => s.at)
     } catch (e) {
@@ -409,7 +443,7 @@ async function trailOutings(req: Request, signal: AbortSignal, onStep: Step): Pr
         legs = loop ? [way.legs[0], ...legs, way.legs[0].toReversed()] : [way.legs[0], ...legs]
       }
       const track = whole(legs)
-      if (!fresh(track, seen)) continue
+      if (!fresh(track, seen) || via.some((v) => gapTo(track, v.at) > 100)) continue
       const m = sketch(track, sport, ele)
       if (!m) continue
       walks++
@@ -417,19 +451,25 @@ async function trailOutings(req: Request, signal: AbortSignal, onStep: Step): Pr
     }
 
     let doors: number[] = []
-    if (reach) {
+    if (reach && via.length) {
+      // Au plus près des lieux demandés, de bord de route compris.
+      const close = parked.toSorted((a, b) => distance(a, zone.at) - distance(b, zone.at))
+      doors = spread(close.map((at) => ({ at })), 800, 5).flatMap((p) => nearest(net, p.at, 300, { road: true }) ?? [])
+      if (!doors.length) throw new Error(NO_LOT(via))
+    } else if (reach) {
       const signed = parked.slice(0, 60).filter((p) => nearest(net, p, 400, { marked: true }) !== null)
       doors = spread(signed.map((at) => ({ at })), 1200, 6).flatMap((p) => nearest(net, p.at, 300, { road: true }) ?? [])
     } else {
       const here = nearest(net, zone.at, 600, { road: true })
       if (here !== null) doors = [here]
     }
-    const assemble = async (stops: number[], keep: boolean, metres: number, bearing: number): Promise<Found | null> => {
+    /** `keep` : étapes où un aller-retour est voulu. */
+    const assemble = async (stops: number[], keep: Set<number>, metres: number, bearing: number): Promise<Found | null> => {
       await breathe(signal)
       const found = link(net, stops, metres * 1.5)
       if (!found) return null
       // Un détour jusqu'à un but se garde ; un crochet pour rien se retire.
-      let legs = trimSpurs(found.legs, new Set(keep ? found.legs.keys() : []))
+      let legs = trimSpurs(found.legs, keep)
       let seenOn = looks(joined(legs), placed, net, ele, mood, loop)
       if (loop && seenOn.peak < 0.5 && Math.abs(1 - seenOn.peak - 0.55) < Math.abs(seenOn.peak - 0.55)) {
         // Dans l'autre sens, le point haut arrive au meilleur moment.
@@ -442,13 +482,48 @@ async function trailOutings(req: Request, signal: AbortSignal, onStep: Step): Pr
     }
     const accept = (t: Found | null) => t !== null && t.again < 0.5 && off(t) < 0.6 && fresh(t.track, seen) && all.push(t)
 
+    if (via.length) {
+      onStep(`${where} : passage par ${names(via)}…`)
+      type Goal = { at: LonLat; weight: number; node: number; aim: boolean }
+      const wanted = goals.map((node): Goal => ({ at: net.nodes[node], weight: 0, node, aim: true }))
+      for (const door of doors) {
+        const from = net.nodes[door]
+        const left = guess - Math.min(...orders(wanted).map((path) => rough(from, path, loop)))
+        const mid = centre([{ at: from }, ...wanted])
+        const seenOn = placed.filter((s) => !goals.includes(s.node) && s.node !== door && distance(net.nodes[s.node], mid) < Math.max(1500, guess * 0.4))
+          .map((s): Goal => ({ at: net.nodes[s.node], weight: s.weight * (0.75 + 0.5 * Math.random()), node: s.node, aim: true })).sort((a, b) => b.weight - a.weight)
+        const blind = left < 500 ? [] : ring(mid, left / 2.7, 8, Math.random() * 45).flatMap((p): Goal[] => {
+          const node = nearest(net, p, Math.max(300, left * 0.1))
+          return node === null || node === door || goals.includes(node) ? [] : [{ at: net.nodes[node], weight: 0, node, aim: false }]
+        })
+        const extras = [...spread(seenOn, 200, 18), ...blind]
+        // La première série dit de combien les chemins d'ici rallongent la ligne droite ; la seconde vise juste.
+        let aimed = guess
+        for (const round of [0, 1]) {
+          const over: number[] = []
+          for (const path of tours(from, wanted, extras, aimed, loop, reach ? 6 : 14)) {
+            const metres = Math.max(guess, rough(from, path, loop) * 1.5)
+            // Sans borne de durée : un lieu imposé peut demander plus que prévu, et une remarque le dira.
+            const t = await assemble([door, ...path.map((p) => p.node), ...(loop ? [door] : [])], new Set(path.flatMap((p, i) => (p.aim ? [i] : []))), metres, 0)
+            if (!t) continue
+            over.push(ratio(goal, t.m))
+            if (t.again < 0.52 && fresh(t.track, seen)) all.push(t)
+          }
+          const usual = over.sort((a, b) => a - b)[over.length >> 1]
+          if (round || !usual || Math.abs(Math.log(usual)) < 0.1) break
+          aimed = guess / Math.min(2, Math.max(0.5, usual))
+        }
+      }
+      continue
+    }
+
     onStep(`${where} : beaux endroits à relier…`)
     const share = (metres: number, dz: number) => {
       const rolling = metres * 0.02
       const [up, down] = [Math.max(0, dz) + rolling, Math.max(0, -dz) + rolling]
       return ratio(goal, { metres, up, down, hours: duration(sport, metres, up, down), top: null })
     }
-    for (const { door, stops } of ideas(net, doors, placed, ele, share, guess, loop, mood, reach ? 14 : 24)) accept(await assemble(loop ? [door, ...stops, door] : [door, ...stops], true, guess, 0))
+    for (const { door, stops } of ideas(net, doors, placed, ele, share, guess, loop, mood, reach ? 14 : 24)) accept(await assemble(loop ? [door, ...stops, door] : [door, ...stops], new Set([0, 1, 2, 3]), guess, 0))
 
     // Secteur sans lieu remarquable accessible : des boucles au jugé, notées de la même façon.
     const attempt = async (door: number, metres: number, bearing: number): Promise<Found | null> => {
@@ -456,25 +531,25 @@ async function trailOutings(req: Request, signal: AbortSignal, onStep: Step): Pr
       const wide = Math.max(400, metres * 0.12)
       const via = (loop ? circuit(at, metres, bearing) : [offset(at, metres / 2 / 1.4, bearing)]).map((p) => nearest(net, p, wide))
       const stops = via.filter((n) => n !== null)
-      return stops.length < via.length ? null : assemble(loop ? [door, ...stops, door] : [door, ...stops], false, metres, bearing)
+      return stops.length < via.length ? null : assemble(loop ? [door, ...stops, door] : [door, ...stops], new Set(), metres, bearing)
     }
     const first = Math.random() * 360
-    const count = all.filter((t) => t.known === null && t.place === zone.name && off(t) < 0.3).length >= 5 ? 0 : reach ? 8 : 14
+    const count = all.filter((t) => t.known === null && t.place === zone.name && off(t) < close).length >= 5 ? 0 : reach ? 8 : 14
     for (let i = 0; i < count && doors.length; i++) {
       const door = doors[i % doors.length]
       let t = await attempt(door, guess, first + i * (360 / count))
       // La durée réelle dépend du relief : deux corrections de taille suffisent en général.
-      for (let k = 0; t && k < 2 && off(t) > 0.12; k++) {
+      for (let k = 0; t && k < (strict(goal) ? 3 : 2) && off(t) > (strict(goal) ? 0.05 : 0.12); k++) {
         const better = await attempt(door, t.metres * Math.min(1.8, Math.max(0.5, 1 / ratio(goal, t.m))), t.bearing)
         if (better && score(better) < score(t)) t = better
         else break
       }
       accept(t)
     }
-    const good = (known: boolean) => pick(known).filter((t) => off(t) < 0.3 && suits(t.looks, mood) && t.looks.value > 0.8 && t.quality.road < 0.15 && t.quality.marked > 0.4).length
+    const good = (known: boolean) => pick(known).filter((t) => off(t) < close && suits(t.looks, mood) && t.looks.value > 0.8 && t.quality.road < 0.15 && t.quality.marked > 0.4).length
     if (good(true) >= 3 && good(false) >= 3) break
   }
-  if (!all.length) throw new Error(NONE)
+  if (!all.length) throw new Error(via.length ? `Aucun itinéraire trouvé par ${names(via)}. Essaie un autre départ, ou une autre durée.` : NONE)
   const known = pick(true)
   let kept = [...known, ...pick(false, known)].sort((a, b) => score(a) - score(b))
   const wanted = kept.filter((t) => suits(t.looks, mood))
@@ -491,54 +566,140 @@ async function trailOutings(req: Request, signal: AbortSignal, onStep: Step): Pr
     const built = toPlan(t.legs, SPORTS[sport].network)
     const r = ratio(goal, t.m)
     const by = t.quality.names[0]
-    const goals = title(t.looks.sights)
+    const others = title(t.looks.sights.filter((s) => via.every((v) => distance(v.at, s.at) > 300)))
+    const goals = via.length ? `Par ${names(via)}${others && ` : ${others}`}` : others
     return {
       ...(loop ? built : { ...built, plan: outAndBack(built.plan), track: joined([built.track, built.track.toReversed()]) }),
       name: t.known ?? (goals || `${loop ? 'Boucle' : 'Aller-retour'}${t.place && ` ${t.place}`}${by ? ` par ${by}` : `, ${comma(t.m.metres / 1000)} km`}`),
       total: t.m, days: [], nights: [], paved: null, sights: t.looks.sights, ridge: t.looks.ridge, place: t.place,
       guide: guideFor({ ...t.world, track: joined(t.legs), back: !loop, sights: t.looks.sights, hours: t.m.hours, top: t.m.top, date: req.date }), trail: t.quality, date: req.date, drive: drives[i] ?? null, origin: t.known === null ? 'new' : 'known',
       remarks: [
-        r > 1.2 && 'Plus long que demandé.',
-        r < 0.8 && 'Plus court que demandé.',
+        ...sized(goal, r),
         reliefGap(relief, sport, t.m) > 0.15 && `Relief différent de ta demande : ${Math.round(t.m.up / (t.m.metres / 1000))} m de montée par km.`,
         t.again > 0.25 && `${Math.round(t.again * 100)} % du parcours se fait deux fois.`,
         !suits(t.looks, mood) && 'Rien trouvé ici pour ton envie : voici ce qui s’en approche.',
         ...trailRemarks(t.quality),
+        ...missed(t.track, via),
       ].filter((x) => x !== false),
     }
   })
   return closeEnough(out, req.drive)
 }
 
+/** Les lieux demandés, au plus court, puis un crochet dans la direction donnée s'il reste de la distance. */
+export function detour(from: LonLat, via: Via[], metres: number, bearing: number, loop: boolean): LonLat[] {
+  const path = orders(via).reduce((a, b) => (rough(from, b, loop) < rough(from, a, loop) ? b : a)).map((v) => v.at)
+  const left = metres - rough(from, path.map((at) => ({ at })), loop)
+  return left < metres * 0.1 ? path : [...path, offset(path.at(-1)!, left / 2 / 1.3, bearing)]
+}
+
+/** Parcours de trail publiés par d'autres, mesurés comme les nôtres. */
+async function races(req: Request, within: Promise<Polygons> | null, signal: AbortSignal): Promise<Proposal[]> {
+  const { sport, from, goal, relief, loop, seen, mood = 'any', via = [] } = req
+  const reach = await within
+  const metres = guessed(req) / (loop ? 1 : 2)
+  // Pour une durée, la distance n'est qu'une supposition : on en mesure de plus variées.
+  const found = await racesNear({ from, inReach: reach && ((p) => inside(p, reach)), metres, spread: strict(goal) ? 0.25 : 0.6 }, loop, 10, signal)
+  const off = (m: Measure) => Math.abs(Math.log(ratio(goal, m)))
+  const measured: ((typeof found)[number] & { way: LonLat[]; m: Measure })[] = []
+  // Une à la fois : l'altimétrie de l'IGN refuse les rafales, et les sentiers assemblés s'en servent en même temps.
+  for (const r of found) {
+    const track = loop ? r.track : joined([r.track, r.track.toReversed()])
+    if (!fresh(track, seen) || via.some((v) => gapTo(track, v.at) > 100)) continue
+    try {
+      measured.push({ ...r, track, way: r.track, m: await measure(track, sport, signal) })
+    } catch (e) {
+      signal.throwIfAborted()
+      console.error(e)
+    }
+  }
+  const best = measured.filter((r) => off(r.m) < 0.25 && reliefGap(relief, sport, r.m) < 0.3).sort((a, b) => off(a.m) - off(b.m))
+  const kept: ((typeof best)[number] & { sights: Sight[] })[] = []
+  for (const r of best) {
+    if (kept.length >= EACH) break
+    // Le même parcours est parfois publié par deux sources.
+    if (kept.some((k) => k.name === r.name || common(r.track, k.track) >= 0.7)) continue
+    const [xs, ys] = [r.way.map((p) => p[0]), r.way.map((p) => p[1])]
+    const [low, high] = [(v: number[]) => v.reduce((a, b) => Math.min(a, b)), (v: number[]) => v.reduce((a, b) => Math.max(a, b))]
+    const all = await sightsIn([low(xs), low(ys), high(xs), high(ys)], () => null, signal).catch((e) => (signal.throwIfAborted(), console.error(e), [] as Sight[]))
+    const sights = all.filter((s) => gapTo(r.way, s.at) < 70).sort((a, b) => b.weight - a.weight)
+    // Les crêtes ne sont pas mesurées ici : dans le doute, le parcours reste.
+    if (mood === 'ridge' || suits({ sights, ridge: 0, value: 0, peak: 0 }, mood)) kept.push({ ...r, sights })
+  }
+  const drives = req.drive ? await driveTimes(from, kept.map((r) => r.way[0]), signal) : []
+  return closeEnough(kept.map((r, i): Proposal => {
+    const count = Math.min(4, r.way.length - 1)
+    const marks = Array.from({ length: count + 1 }, (_, k) => Math.round((k * (r.way.length - 1)) / count))
+    const built = toPlan(marks.slice(1).map((to, k) => r.way.slice(marks[k], to + 1)), SPORTS[sport].network)
+    return {
+      ...(loop ? built : { ...built, plan: outAndBack(built.plan), track: joined([built.track, built.track.toReversed()]) }),
+      name: r.name, total: r.m, days: [], nights: [], paved: null, origin: 'known', trail: null, date: req.date, drive: drives[i] ?? null, sights: r.sights, place: r.by,
+      remarks: [
+        ...sized(goal, ratio(goal, r.m)),
+        !req.drive && r.away > 150 && `Le parcours commence à ${comma(r.away / 1000)} km de ton départ, à vol d’oiseau.`,
+        r.m.top !== null && r.m.top > 1800 && wintry(req.date) && `Monte à ${Math.round(r.m.top)} m : neige probable à cette date.`,
+        ...missed(r.track, via),
+      ].filter((x) => x !== false),
+    }
+  }), req.drive)
+}
+
+/** Sentiers assemblés ici et, en trail, parcours déjà publiés, en tête. */
+async function trailOutings(req: Request, signal: AbortSignal, onStep: Step): Promise<Proposal[]> {
+  const within = req.drive ? reachable(req.from, req.drive, signal) : null
+  if (req.sport !== 'trail' && req.sport !== 'run') return assembled(req, within, signal, onStep)
+  const [known, made] = await Promise.allSettled([races(req, within, signal), assembled(req, within, signal, onStep)])
+  signal.throwIfAborted()
+  if (known.status === 'rejected') console.error(known.reason)
+  const first = known.status === 'fulfilled' ? known.value : []
+  if (made.status === 'rejected') {
+    if (!first.length) throw made.reason
+    console.error(made.reason)
+    return first
+  }
+  const all = [...first, ...made.value.filter((p) => first.every((r) => common(p.track, r.track) < 0.7))]
+  if (!strict(req.goal)) return all
+  // Une distance précise : avec assez de choix, ce qui s'en écarte trop disparaît.
+  const right = all.filter((p) => Math.abs(Math.log(ratio(req.goal, p.total))) < 0.12)
+  return right.length >= 3 ? right : all
+}
+
 type Try = { legs: LonLat[][]; track: LonLat[]; m: Measure; again: number; bearing: number; metres: number; place: string; from: LonLat; paved: number | null }
 
 /** Une sortie à la journée, sauf à ski. */
 async function outings(req: Request, signal: AbortSignal, onStep: Step): Promise<Proposal[]> {
-  const { sport, goal, relief, ground, loop } = req
+  const { sport, goal, relief, ground, loop, via = [] } = req
   const network = SPORTS[sport].network as Network
   const cost = costing(sport, relief, ground)
   const places = await starts(req, signal, onStep)
-  // Première idée de la distance : la montée supposée dépend du relief demandé.
-  const [flat, steep] = RISE[sport]
-  const rise = relief === 'flat' ? flat / 2 : relief === 'steep' ? steep : (flat + steep) / 2
-  const guess = 'km' in goal ? goal.km * 1000 : (goal.hours / duration(sport, 1000, rise, rise)) * 1000
+  const guess = guessed(req)
 
   const attempt = async (place: (typeof places)[number], metres: number, bearing: number): Promise<Try | null> => {
-    const via = loop ? circuit(place.at, metres, bearing) : [offset(place.at, metres / 2 / 1.3, bearing)]
-    const found = await through(loop ? [place.at, ...via, place.at] : [place.at, ...via], cost, signal)
+    const plain = loop ? circuit(place.at, metres, bearing) : [offset(place.at, metres / 2 / 1.3, bearing)]
+    const points = via.length ? detour(place.at, via, metres, bearing, loop) : plain
+    const found = await through(loop ? [place.at, ...points, place.at] : [place.at, ...points], cost, signal, new Set(via.map((_, i) => i + 1)))
     // Départ loin de tout chemin : relier en ligne droite n'aurait pas de sens.
     if (!found || distance(found[0][0], place.at) > 400) return null
-    const legs = trimSpurs(found)
+    if (via.some((v) => gapTo(joined(found), v.at) > 2 * REACH)) return null
+    const legs = trimSpurs(found, new Set(via.keys()))
     const track = joined(loop ? legs : [...legs, legs[0].toReversed()])
     return { legs, track, m: await measure(track, sport, signal), again: loop ? repeated(track) : 0, bearing, metres, place: place.name, from: place.at, paved: null }
   }
   /** Tout sauf la durée, qu'un second essai corrige. */
   const shape = (t: Try) => 1.5 * t.again + 1.5 * reliefGap(relief, sport, t.m) + (t.paved === null || ground === 'any' ? 0 : 1.2 * (ground === 'road' ? 1 - t.paved : t.paved))
-  const total = (t: Try) => 2 * Math.abs(Math.log(ratio(goal, t.m))) + shape(t)
+  const total = (t: Try) => (strict(goal) ? 3.5 : 2) * Math.abs(Math.log(ratio(goal, t.m))) + shape(t)
 
-  const COUNT = 6
+  // Les lieux demandés remplissent déjà la sortie : il n'y a qu'un chemin à essayer par départ.
+  const COUNT = via.length && places.every((p) => detour(p.at, via, guess, 0, loop).length === via.length) ? places.length : 6
   onStep('Repérage du relief alentour…')
-  const ways = await Promise.all(places.map((p) => bearings(p.at, guess, sport, relief, ground, signal)))
+  const ways = await Promise.all(places.map(async (p) => {
+    const all = await bearings(p.at, guess, sport, relief, ground, signal)
+    if (!via.length) return all
+    // Un crochet en mer fait expirer le serveur d'itinéraires, et la recherche entière avec lui.
+    const heights = await elevations(all.map((b) => detour(p.at, via, guess, b, loop).at(-1)!).map(([lon, lat]) => ({ lon, lat })), signal)
+    const dry = all.filter((_, i) => heights[i] !== null && heights[i] !== 0)
+    return dry.length ? all.map((_, i) => dry[i % dry.length]) : all
+  }))
   const start = (i: number, scale: number) => attempt(places[i % places.length], guess * scale, ways[i % places.length][Math.floor(i / places.length)])
   // Le premier essai corrige la taille des suivants.
   onStep('Essai de plusieurs parcours…')
@@ -546,7 +707,7 @@ async function outings(req: Request, signal: AbortSignal, onStep: Step): Promise
   const one = await start(0, 1)
   const more = await Promise.all(Array.from({ length: COUNT - 1 }, (_, i) => start(i + 1, one ? Math.sqrt(correct(one)) : 1)))
   const tries = [one, ...more].filter((t) => t !== null && fresh(t.track, req.seen)) as Try[]
-  if (!tries.length) throw new Error(NONE)
+  if (!tries.length) throw new Error(via.length ? `Aucun chemin trouvé par ${names(via)}. Essaie un autre départ ou un autre terrain.` : NONE)
   onStep('Ajustement des meilleurs…')
   const refined = tries.toSorted((a, b) => shape(a) - shape(b)).slice(0, 3).filter((t) => Math.abs(ratio(goal, t.m) - 1) > 0.07)
   const better = await Promise.all(refined.map((t) => attempt(places.find((p) => p.at === t.from)!, t.metres * correct(t), t.bearing)))
@@ -571,7 +732,7 @@ async function outings(req: Request, signal: AbortSignal, onStep: Step): Promise
     const perKm = Math.round(t.m.up / (t.m.metres / 1000))
     out.push({
       ...back,
-      name: `${loop ? 'Boucle' : 'Aller-retour'} ${t.place ? `${t.place}, ` : ''}${comma(t.m.metres / 1000)} km`,
+      name: via.length ? `Par ${names(via)}, ${comma(t.m.metres / 1000)} km` : `${loop ? 'Boucle' : 'Aller-retour'} ${t.place ? `${t.place}, ` : ''}${comma(t.m.metres / 1000)} km`,
       total: t.m,
       days: [],
       nights: [],
@@ -581,13 +742,13 @@ async function outings(req: Request, signal: AbortSignal, onStep: Step): Promise
       date: req.date,
       drive: drives[i] ?? null,
       remarks: [
-        off > 1.2 && 'Plus long que demandé.',
-        off < 0.8 && 'Plus court que demandé.',
+        ...sized(goal, off),
         reliefGap(relief, sport, t.m) > 0.15 && `Relief différent de ta demande : ${perKm} m de montée par km.`,
         t.again > 0.25 && `${Math.round(t.again * 100)} % du parcours se fait deux fois.`,
         ground === 'road' && t.paved !== null && t.paved < 0.8 && `Seulement ${Math.round(t.paved * 100)} % sur revêtement dur.`,
         ground === 'trail' && t.paved !== null && t.paved > 0.4 && `${Math.round(t.paved * 100)} % du parcours est goudronné.`,
         ground !== 'any' && t.paved === null && 'Le revêtement n’a pas pu être vérifié.',
+        ...missed(t.track, via),
       ].filter((r) => r !== false),
     })
   }
@@ -647,4 +808,19 @@ async function skiTours(req: Request, signal: AbortSignal, onStep: Step): Promis
   return closeEnough(out, req.drive)
 }
 
-export const createOuting = (req: Request, signal: AbortSignal, onStep: Step) => (req.sport === 'ski' ? skiTours : onTrails(req.sport, req.ground) ? trailOutings : outings)(req, signal, onStep)
+/** À pied, un lieu trop lointain demanderait de charger les sentiers de tout un département. */
+function tooSpread({ sport, from, drive, via = [] }: Request): string | null {
+  if (!via.length) return null
+  const [start, limit] = drive ? [centre(via), sport === 'bike' ? 40_000 : 8000] : [from, sport === 'bike' ? 80_000 : 14_000]
+  const far = via.find((v) => distance(start, v.at) > limit)
+  if (!far) return null
+  return drive ? `${names(via)} : ces lieux sont trop éloignés les uns des autres pour une seule sortie.`
+    : `${far.name} est à ${Math.round(distance(start, far.at) / 1000)} km du départ, à vol d’oiseau. Choisis un départ plus proche${sport === 'run' || sport === 'bike' ? '' : ', ou accepte un trajet en voiture'}.`
+}
+
+export function createOuting(req: Request, signal: AbortSignal, onStep: Step): Promise<Proposal[]> {
+  const problem = tooSpread(req)
+  if (problem) return Promise.reject(new Error(problem))
+  return run(req, signal, onStep)
+}
+const run = (req: Request, signal: AbortSignal, onStep: Step) => (req.sport === 'ski' ? skiTours : onTrails(req.sport, req.ground) ? trailOutings : outings)(req, signal, onStep)

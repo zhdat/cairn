@@ -28,7 +28,7 @@ const STEPS: Record<TourId, Step[]> = {
     { at: '.toolbar', title: 'Modifier la trace', text: 'Annule, rétablis ou prolonge. Le menu « … » ferme la boucle, fait l\'aller-retour, inverse le sens ou efface tout. Tu peux aussi déplacer les points sur la carte.' },
     { at: '.side .risk-line', title: 'Risque d\'avalanche', text: 'Le résumé de l\'analyse de ta trace. Touche-le pour le détail quand il est disponible. C\'est une aide : elle ne dit jamais qu\'un parcours est sûr.' },
     { at: '.side .tabs', title: 'Les analyses', text: 'Chaque onglet détaille un aspect de la sortie, comme la météo ou, en saison, la vigilance neige. Choisis-y ton jour et ton heure de départ. Ce sont des aides : aucune ne dit qu\'un parcours est sûr.' },
-    { at: '.strip, .show-strip', title: 'Le profil', text: 'Survole-le pour retrouver l\'endroit sur la carte. Les bandes colorées signalent les passages à surveiller.' },
+    { at: '.strip, .show-strip', title: 'Le profil', text: 'Survole-le pour retrouver l\'endroit sur la carte, glisse la souris pour agrandir une partie. Les bandes colorées signalent les passages à surveiller.' },
     { at: '.side [aria-label="Exporter en GPX"]', title: 'Exporter', text: 'Télécharge la trace en GPX, pour une montre ou une autre application.' },
     { at: '.side [aria-label="Envoyer sur le téléphone"]', title: 'Emporter sur le terrain', text: 'Un QR code envoie la trace à Cairn sur ton téléphone, où elle s\'ouvre même sans réseau une fois préparée. De là, tu peux aussi l\'envoyer vers ta montre.' },
   ],

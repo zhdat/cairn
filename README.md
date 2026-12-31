@@ -115,7 +115,7 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
   textes sont à relire quand l'interface change
 - `src/shortcuts.ts`, `src/ShortcutsDialog.tsx` : raccourcis clavier, et leur liste (touche « ? »)
 - `src/Menu.tsx` : menu « … » de la trace
-- `src/Profile.tsx` : profil altimétrique
+- `src/Profile.tsx`, `src/zoom.ts` : profil altimétrique. « Agrandir une partie » (ou glisser la souris dessus) n'affiche que la portion choisie, avec son dénivelé ; « Tout afficher » ou Échap revient à toute la trace
 - `src/ascent.ts`, `src/AscentDialog.tsx` : à vélo, montée choisie entre deux points du profil, détaillée au kilomètre (pente, altitude, durée)
 - `src/Panels.tsx` : vigilance neige et météo
 - `src/Sheet.tsx` : volet du téléphone (sur ordinateur : panneau flottant redimensionnable)

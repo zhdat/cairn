@@ -756,6 +756,9 @@ html { background: #14202b; }
 
 /* Montée à vélo : choix sur le profil, puis détail. */
 .strip figcaption { column-gap: 9px; }
+/* Sans cela, glisser la souris sélectionnerait les graduations. */
+.plot { user-select: none; -webkit-user-select: none; }
+.zoomed { color: var(--text); font-variant-numeric: tabular-nums; }
 .plot.choosing { cursor: crosshair; }
 .plot .span { position: absolute; background: var(--sky); opacity: 0.3; pointer-events: none; }
 .ascent { width: min(860px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }

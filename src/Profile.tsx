@@ -2,7 +2,8 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ascent } from './ascent'
 import { AscentDialog } from './AscentDialog'
 import { useCursor, type Cursor } from './cursor'
-import { gradients, type Sample } from './geo'
+import { climb, gradients, type Sample } from './geo'
+import { within, zoomRange, type Range } from './zoom'
 
 const CLASSES = ['< 10 %', '10–20 %', '20–30 %', '> 30 %']
 const classOf = (g: number) => Math.min(3, Math.floor(Math.abs(g) / 10))
@@ -21,12 +22,12 @@ function ticks(min: number, max: number, count: number): number[] {
 }
 
 type Chart = {
-  total: number
+  view: Range
   x(d: number): number
   y(e: number): number
   runs: { c: number | null; pts: string[] }[]
   areas: string[]
-  xt: number[]
+  xt: { d: number; label: string }[]
   yt: number[]
 }
 type Band = { from: number; to: number; color: string }
@@ -43,9 +44,9 @@ const Drawing = memo(function Drawing({ chart, samples, bands, w, h }: { chart: 
           </text>
         </g>
       ))}
-      {chart.xt.map((v) => (
-        <text key={v} x={chart.x(v)} y={h - 6} textAnchor="middle">
-          {v === 0 ? 'km' : km(v)}
+      {chart.xt.map((t) => (
+        <text key={t.d} x={chart.x(t.d)} y={h - 6} textAnchor="middle">
+          {t.label}
         </text>
       ))}
       {chart.areas.map((d, i) => (
@@ -58,29 +59,33 @@ const Drawing = memo(function Drawing({ chart, samples, bands, w, h }: { chart: 
           style={{ stroke: r.c === null ? 'var(--muted)' : `var(--grade-${r.c})` }}
         />
       ))}
-      {bands.map((b) => (
-        <rect
-          key={b.from}
-          className="band"
-          x={chart.x(samples[b.from].d)}
-          y={h - M.bottom + 2}
-          width={Math.max(3, chart.x(samples[b.to].d) - chart.x(samples[b.from].d))}
-          height={6}
-          rx={2}
-          fill={b.color}
-        />
-      ))}
+      {bands.map((b) => {
+        const seen = within(b, chart.view)
+        return seen && (
+          <rect
+            key={b.from}
+            className="band"
+            x={chart.x(samples[seen.from].d)}
+            y={h - M.bottom + 2}
+            width={Math.max(3, chart.x(samples[seen.to].d) - chart.x(samples[seen.from].d))}
+            height={6}
+            rx={2}
+            fill={b.color}
+          />
+        )
+      })}
     </>
   )
 })
 
-type Mark = { chart: Pick<Chart, 'x' | 'y'>; samples: Sample[]; grads: (number | null)[]; cursor: Cursor; rest: number | null; note?(i: number): string; w: number; bottom?: number }
+type Mark = { chart: Pick<Chart, 'x' | 'y'> & { view?: Range }; samples: Sample[]; grads: (number | null)[]; cursor: Cursor; rest: number | null; note?(i: number): string; w: number; bottom?: number }
 
 /** Point parcouru. Seule cette partie suit le pointeur, par des déplacements qui ne redessinent pas la courbe. */
 export function Follow({ chart, samples, grads, cursor, rest, note, w, bottom = M.bottom }: Mark) {
   const i = useCursor(cursor) ?? rest
   const s = i === null ? undefined : samples[i]
-  if (i === null || !s) return null
+  // Position du téléphone hors de la partie agrandie.
+  if (i === null || !s || (chart.view && (i < chart.view.from || i > chart.view.to))) return null
   const g = grads[i]
   const x = chart.x(s.d)
   return (
@@ -118,16 +123,28 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
   }, [])
 
   const grads = useMemo(() => gradients(samples), [samples])
+  /** Partie agrandie ; null : toute la trace. */
+  const [wanted, setZoom] = useState<Range | null>(null)
+  // La trace vient peut-être de raccourcir : l'ancien choix ne vaut plus.
+  const zoom = wanted && samples[wanted.to] ? wanted : null
+  useEffect(() => setZoom(null), [samples])
+  // Une étape choisie ailleurs doit se voir en entier.
+  const [first, last] = [focus?.from, focus?.to]
+  useEffect(() => {
+    if (first !== undefined && last !== undefined) setZoom((z) => (z && (first < z.from || last > z.to) ? null : z))
+  }, [first, last])
   const chart = useMemo<Chart | null>(() => {
-    const eles = samples.flatMap((s) => (s.ele === null ? [] : [s.ele]))
-    const total = samples.at(-1)?.d ?? 0
-    if (!w || !h || eles.length < 2 || total <= 0) return null
+    const view = zoom ?? { from: 0, to: samples.length - 1 }
+    const eles = samples.slice(view.from, view.to + 1).flatMap((s) => (s.ele === null ? [] : [s.ele]))
+    const start = samples[view.from]?.d ?? 0
+    const end = samples[view.to]?.d ?? 0
+    if (!w || !h || eles.length < 2 || end <= start) return null
     const lo = eles.reduce((a, b) => Math.min(a, b))
     const hi = eles.reduce((a, b) => Math.max(a, b))
     // Au moins 50 m d'amplitude, sinon un terrain plat paraîtrait montagneux.
     const pad = Math.max((hi - lo) * 0.08, (50 - (hi - lo)) / 2)
     const [y0, y1] = [lo - pad, hi + pad]
-    const x = (d: number) => M.left + (d / total) * (w - M.left - M.right)
+    const x = (d: number) => M.left + ((d - start) / (end - start)) * (w - M.left - M.right)
     const y = (e: number) => h - M.bottom - ((e - y0) / (y1 - y0)) * (h - M.top - M.bottom)
     const runs: { c: number | null; pts: string[] }[] = []
     const areas: string[] = []
@@ -139,27 +156,39 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
       }
       area = []
     }
-    samples.forEach((s, i) => {
-      if (s.ele === null) return closeArea()
+    for (let i = view.from; i <= view.to; i++) {
+      const s = samples[i]
+      if (s.ele === null) {
+        closeArea()
+        continue
+      }
       const pt = `${x(s.d).toFixed(1)},${y(s.ele).toFixed(1)}`
       const before = area.at(-1)
       area.push(pt)
-      if (!before) return
+      if (!before) continue
       const g = grads[i]
       const c = g === null ? null : classOf(g)
       const run = runs.at(-1)
       if (run && run.c === c && run.pts.at(-1) === before) run.pts.push(pt)
       else runs.push({ c, pts: [before, pt] })
-    })
+    }
     closeArea()
-    return { total, x, y, runs, areas, xt: ticks(0, total, w < 500 ? 4 : 8), yt: ticks(y0, y1, 4) }
-  }, [samples, grads, w, h])
+    const marks = ticks(start, end, w < 500 ? 4 : 8)
+    // Assez de décimales pour que deux graduations voisines ne portent pas le même nombre.
+    const digits = marks.length > 1 ? Math.min(3, Math.max(0, Math.ceil(3 - Math.log10(marks[1] - marks[0]) - 1e-9))) : 2
+    const xt = marks.map((d, i) => {
+      const n = (d / 1000).toLocaleString('fr-FR', { maximumFractionDigits: digits })
+      return { d, label: d === 0 ? 'km' : i === 0 ? `${n} km` : n }
+    })
+    return { view, x, y, runs, areas, xt, yt: ticks(y0, y1, 4) }
+  }, [samples, grads, zoom, w, h])
+  const climbed = useMemo(() => zoom && climb(samples.slice(zoom.from, zoom.to + 1).flatMap((s) => (s.ele === null ? [] : [s.ele]))), [samples, zoom])
 
   const point = (clientX: number) => {
     if (!chart) return
     const left = box.current!.getBoundingClientRect().left
-    const d = ((clientX - left - M.left) / (w - M.left - M.right)) * chart.total
-    let [a, b] = [0, samples.length - 1]
+    let [a, b] = [chart.view.from, chart.view.to]
+    const d = samples[a].d + ((clientX - left - M.left) / (w - M.left - M.right)) * (samples[b].d - samples[a].d)
     while (b - a > 1) {
       const m = (a + b) >> 1
       if (samples[m].d < d) a = m
@@ -168,40 +197,75 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
     cursor.set(d - samples[a].d < samples[b].d - d ? a : b)
   }
 
-  /** Montée à détailler ; null hors de ce choix. `to` : les deux points sont posés, la fenêtre est ouverte. */
-  const [pick, setPick] = useState<{ from: number | null; to: number | null; short?: boolean } | null>(null)
+  /** Montée à détailler ou partie à agrandir ; null hors de ce choix. `to` : les deux points sont posés, la fenêtre de la montée est ouverte. */
+  const [pick, setPick] = useState<{ zoom: boolean; from: number | null; to: number | null; short?: boolean } | null>(null)
   useEffect(() => setPick(null), [samples, climbs])
   const choosing = chart !== null && pick !== null && pick.to === null
-  /** Appui en cours : on peut toucher deux points, ou glisser de l'un à l'autre. */
-  const press = useRef<{ x: number; first: boolean } | null>(null)
+  /** Partie en cours de sélection à la souris, sans passer par le bouton : son premier point. */
+  const [drag, setDrag] = useState<number | null>(null)
+  /** Appui en cours : on peut toucher deux points, ou glisser de l'un à l'autre. `from` : point de départ d'une sélection à la souris. */
+  const press = useRef<{ x: number; first: boolean; from: number | null; dragged?: boolean } | null>(null)
   const put = (i: number) => {
-    if (!pick || pick.from === null) setPick({ from: i, to: null })
-    else if (ascent(samples, pick.from, i, 1)) setPick({ from: pick.from, to: i })
-    else setPick({ from: null, to: null, short: true })
+    if (!pick || pick.from === null) return setPick({ zoom: !!pick?.zoom, from: i, to: null })
+    if (pick.zoom) {
+      const range = zoomRange(samples, pick.from, i)
+      if (range) setZoom(range)
+      return setPick(range ? null : { zoom: true, from: null, to: null, short: true })
+    }
+    if (ascent(samples, pick.from, i, 1)) setPick({ zoom: false, from: pick.from, to: i })
+    else setPick({ zoom: false, from: null, to: null, short: true })
   }
+  const begin = (zoom: boolean) => {
+    setPick({ zoom, from: null, to: null })
+    box.current!.focus({ preventScroll: true })
+  }
+  const unzoom = () => {
+    setZoom(null)
+    // Le bouton disparaît : sans cela, le clavier repartirait du début de la page.
+    box.current!.focus({ preventScroll: true })
+  }
+  /** Point d'où part le clavier. */
+  const here = () => {
+    const { from, to } = chart?.view ?? { from: 0, to: samples.length - 1 }
+    return Math.min(to, Math.max(from, cursor.get() ?? rest ?? from))
+  }
+  const spanFrom = choosing ? pick.from : drag
+  const lit = focus && chart && within(focus, chart.view)
+  const hint = !pick || pick.from !== null
+    ? 'Touche maintenant la fin.'
+    : pick.zoom
+      ? pick.short ? 'Partie trop courte ou sans altitude. Touche le début.' : 'Touche le début de la partie à agrandir, puis la fin.'
+      : pick.short ? 'Portion trop courte ou sans altitude (300 m au moins). Touche le début.' : 'Touche le début de la montée, puis la fin.'
 
   return (
     <figure
       className="profile"
       onKeyDown={(e) => {
-        if (!choosing || e.key !== 'Escape') return
-        // Échap ne quitte que ce choix, pas le tracé en cours.
+        if (e.key !== 'Escape' || (!choosing && !zoom) || pick?.to != null) return
+        // Échap ne quitte que ce choix ou l'agrandissement, pas le tracé en cours.
         e.stopPropagation()
-        setPick(null)
+        if (choosing) setPick(null)
+        else unzoom()
       }}
     >
       {choosing ? (
         <figcaption>
-          <span role="status">
-            {pick.from !== null ? 'Touche maintenant la fin.' : pick.short ? 'Portion trop courte ou sans altitude (300 m au moins). Touche le début.' : 'Touche le début de la montée, puis la fin.'}
-          </span>
+          <span role="status">{hint}</span>
           <button className="link" onClick={() => setPick(null)}>Annuler</button>
         </figcaption>
       ) : (
       <figcaption>
-        {climbs && chart ? (
-          <button className="link" onClick={() => (setPick({ from: null, to: null }), box.current!.focus({ preventScroll: true }))}>Détailler une montée</button>
-        ) : <span>Pente de la trace</span>}
+        {zoom && climbed && (
+          <>
+            <button className="link" onClick={unzoom}>Tout afficher</button>
+            <span className="zoomed" role="status">
+              {km(samples[zoom.from].d)} → {km(samples[zoom.to].d)} km · +{metres(climbed.up)} m · −{metres(climbed.down)} m
+            </span>
+          </>
+        )}
+        {chart && !zoom && <button className="link" title="Ou glisse la souris sur le profil" onClick={() => begin(true)}>Agrandir une partie</button>}
+        {climbs && chart && <button className="link" onClick={() => begin(false)}>Détailler une montée</button>}
+        {!chart && <span>Pente de la trace</span>}
         {CLASSES.map((label, i) => (
           <span key={label} className="key">
             <i style={{ background: `var(--grade-${i})` }} />
@@ -212,14 +276,14 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
       )}
       <div
         ref={box}
-        className={choosing || onPick ? 'plot choosing' : 'plot'}
+        className={choosing || drag !== null || onPick ? 'plot choosing' : 'plot'}
         tabIndex={chart ? 0 : -1}
         role="img"
-        aria-label="Profil altimétrique. Flèches gauche et droite pour parcourir la trace, Entrée pour poser un point quand on choisit une montée."
+        aria-label="Profil altimétrique. Flèches gauche et droite pour parcourir la trace, Entrée pour poser un point quand on choisit une partie, Échap pour revenir à toute la trace."
         onPointerDown={(e) => {
           point(e.clientX)
-          if (!e.isPrimary || e.button !== 0 || (!choosing && !onPick)) return
-          press.current = { x: e.clientX, first: choosing && pick.from === null }
+          if (!chart || !e.isPrimary || e.button !== 0) return
+          press.current = { x: e.clientX, first: choosing && pick.from === null, from: !choosing && e.pointerType === 'mouse' ? cursor.get() : null }
           if (!choosing) return
           e.currentTarget.setPointerCapture(e.pointerId)
           if (pick.from === null) put(cursor.get()!)
@@ -227,34 +291,55 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
         onPointerUp={(e) => {
           const p = press.current
           press.current = null
-          if (p && !choosing && onPick && cursor.get() !== null && Math.abs(e.clientX - p.x) <= 10) onPick(cursor.get()!)
-          if (p && choosing && (!p.first || Math.abs(e.clientX - p.x) > 10)) put(cursor.get()!)
+          setDrag(null)
+          if (!p) return
+          const moved = Math.abs(e.clientX - p.x) > 10
+          if (p.dragged) {
+            const range = moved && zoomRange(samples, p.from!, cursor.get()!)
+            if (range) setZoom(range)
+          } else if (choosing) {
+            if (!p.first || moved) put(cursor.get()!)
+          } else if (onPick && cursor.get() !== null && !moved) onPick(cursor.get()!)
         }}
         onPointerCancel={() => {
           // Le doigt faisait défiler la page : le point posé par ce geste ne compte pas.
-          if (choosing && press.current?.first) setPick({ from: null, to: null })
+          if (choosing && press.current?.first) setPick({ zoom: pick.zoom, from: null, to: null })
           press.current = null
+          setDrag(null)
         }}
-        onPointerMove={(e) => point(e.clientX)}
+        onPointerMove={(e) => {
+          point(e.clientX)
+          const p = press.current
+          if (!p || p.from === null || p.dragged) return
+          // Bouton relâché hors du profil : la sélection n'a pas commencé.
+          if (!(e.buttons & 1)) press.current = null
+          else if (Math.abs(e.clientX - p.x) > 10) {
+            p.dragged = true
+            e.currentTarget.setPointerCapture(e.pointerId)
+            setDrag(p.from)
+          }
+        }}
         onPointerLeave={() => cursor.set(null)}
         onBlur={() => cursor.set(null)}
         onKeyDown={(e) => {
-          if (choosing && e.key === 'Enter') return put(cursor.get() ?? rest ?? 0)
-          if (onPick && e.key === 'Enter') return onPick(cursor.get() ?? rest ?? 0)
+          if (choosing && e.key === 'Enter') return put(here())
+          if (onPick && e.key === 'Enter') return onPick(here())
           const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
           if (!step) return
           e.preventDefault()
-          const jump = step * Math.max(1, Math.round(samples.length / 100))
-          cursor.set(Math.min(samples.length - 1, Math.max(0, (cursor.get() ?? rest ?? 0) + jump)))
+          if (!chart) return
+          const { from, to } = chart.view
+          const jump = step * Math.max(1, Math.round((to - from + 1) / 100))
+          cursor.set(Math.min(to, Math.max(from, here() + jump)))
         }}
       >
         {chart ? (
           <svg width={w} height={h}>
-            {focus && samples[focus.to] && (
-              <rect className="focus" x={chart.x(samples[focus.from].d)} y={M.top} width={Math.max(3, chart.x(samples[focus.to].d) - chart.x(samples[focus.from].d))} height={h - M.top - M.bottom} />
+            {lit && samples[lit.to] && (
+              <rect className="focus" x={chart.x(samples[lit.from].d)} y={M.top} width={Math.max(3, chart.x(samples[lit.to].d) - chart.x(samples[lit.from].d))} height={h - M.top - M.bottom} />
             )}
             <Drawing chart={chart} samples={samples} bands={bands} w={w} h={h} />
-            {stops?.map((i, k) => samples[i] && (
+            {stops?.map((i, k) => samples[i] && chart && i >= chart.view.from && i <= chart.view.to && (
               <g key={i} className="stop" transform={`translate(${chart.x(samples[i].d)}, 0)`}>
                 <line y1={M.top} y2={h - M.bottom} />
                 <circle cy={M.top} r={8} />
@@ -265,7 +350,7 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
         ) : (
           <p className="empty">{message}</p>
         )}
-        {choosing && pick.from !== null && <Span chart={chart} samples={samples} cursor={cursor} from={pick.from} />}
+        {chart && spanFrom !== null && <Span chart={chart} samples={samples} cursor={cursor} from={spanFrom} />}
         {chart && <Follow chart={chart} samples={samples} grads={grads} cursor={cursor} rest={rest} note={note} w={w} />}
       </div>
       {pick?.from != null && pick.to !== null && samples[pick.from] && samples[pick.to] && (

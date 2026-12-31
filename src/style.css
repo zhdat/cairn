@@ -509,6 +509,9 @@ tbody th { font-weight: 600; }
 .phone .notices { top: calc(12px + env(safe-area-inset-top)); left: 12px; }
 .phone .legend { top: calc(12px + env(safe-area-inset-top)); left: 12px; right: auto; }
 .phone:has(.legend .mark) .notices { top: calc(68px + env(safe-area-inset-top)); }
+.phone .help-button { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 16px; z-index: 3; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow); }
+.phone:has(.help-button) :is(.notices, .legend) { max-width: calc(100vw - 84px); }
+.welcome p .link { font-weight: 600; }
 .map-buttons { position: absolute; right: 12px; z-index: 3; display: grid; gap: 10px; transition: bottom 0.2s ease-out; }
 .map-buttons button { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow); }
 .map-buttons [aria-pressed='true'] { background: var(--accent); color: #fff; }
@@ -531,6 +534,7 @@ tbody th { font-weight: 600; }
 .update .outing select { height: 40px; }
 .update > button, .phone .watch, .phone .others button { display: flex; align-items: center; justify-content: center; gap: 7px; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 22px; font-weight: 600; }
 .phone .watch { width: 100%; margin-top: 16px; }
+.phone .to-watch { margin: 4px 0 14px; }
 .phone .others { display: flex; gap: 6px; margin-top: 16px; }
 .phone .others button { flex: auto; padding: 0 8px; font-size: 14px; }
 .welcome .second { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 50px; border: 1px solid var(--line); border-radius: 25px; background: var(--surface); font-size: 16px; font-weight: 600; }
@@ -638,6 +642,23 @@ html { background: #14202b; }
 .contact label { display: grid; gap: 4px; width: 100%; font-weight: 600; text-align: left; }
 .contact :is(input, textarea) { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; font: inherit; font-size: 16px; font-weight: 400; resize: vertical; }
 .contact pre { width: 100%; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--soft); font: inherit; font-size: 14px; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.guided { width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; font-size: 16px; }
+.guided p { margin: 0; text-wrap: pretty; font-size: 15px; }
+.guided fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; padding: 0; border: 0; }
+.guided legend { margin-bottom: 8px; padding: 0; font-weight: 600; }
+.guided label { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; font-weight: 600; }
+.guided label:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.guided input { accent-color: var(--accent); }
+.guided ol { display: grid; list-style: decimal; gap: 12px; margin: 0; padding-left: 24px; line-height: 1.4; }
+.guided li::marker { font-weight: 600; }
+.guided li > .primary { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 48px; margin: 8px 0; }
+.guided li > [role='status'] { display: block; font-weight: 600; }
+.guided a { color: inherit; }
+.guided > div > .link { min-height: 44px; }
+.guided summary { padding: 12px 0; font-weight: 600; cursor: pointer; }
+.guided details + details { border-top: 1px solid var(--line); }
+.guided details p { padding-bottom: 14px; }
 
 .quiet { flex: none; margin-top: 8px; padding: 0 12px; border-radius: 10px; background: color-mix(in srgb, #0f766e 14%, var(--surface)); font-size: 14px; }
 .quiet summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; font-weight: 600; }

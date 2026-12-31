@@ -1,4 +1,4 @@
-import { Ban, Bike, ChartNoAxesColumn, CircleUserRound, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, UserCheck, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
+import { Ban, Bike, ChartNoAxesColumn, CircleQuestionMark, CircleUserRound, Footprints, LocateFixed, Mountain, MountainSnow, QrCode, RefreshCw, Trash2, UserCheck, TreePine, TriangleAlert, Upload, WandSparkles, Watch } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AccountDialog } from './AccountDialog'
 import { ContactDialog } from './ContactDialog'
@@ -17,6 +17,7 @@ import { METHOD, savedMethod, worst } from './method'
 import { appKept, canStore } from './offline'
 import { portions, upcoming, widen } from './guide'
 import { GuideView } from './GuideView'
+import { HelpDialog } from './HelpDialog'
 import { GlassSwitch } from './theme'
 import { OutingPicker, Vigilance, type Analysis } from './Panels'
 import { JudgedKey } from './JudgedKey'
@@ -43,6 +44,7 @@ import { alpine, assess, forget, hear, inSeason, loadAll, MOST, opening, ordered
 import { coming, lighten, partsOn } from './oneway'
 import { idOf } from './route'
 import { clean, codeIn, receiveTrace, type Trace } from './transfer'
+import { WatchDialog } from './WatchDialog'
 import { usePosition, type Fix, type Trouble } from './usePosition'
 import { around, follow, LOST, spotsNear, type Spot } from './where'
 
@@ -128,6 +130,9 @@ export function Phone() {
   const [draft, setDraft] = useState<Trace | null>(null)
   const [scanning, setScanning] = useState(false)
   const [rescue, setRescue] = useState(false)
+  const [help, setHelp] = useState<'help' | 'watch' | null>(null)
+  // Une trace arrivée par QR code passe avant la visite.
+  const [tour, setTour] = useState(() => !toured('home') && !codeIn(location.hash))
   const [creating, setCreating] = useState(false)
   const [account, setAccount] = useState(false)
   const [more, setMore] = useState<More | null>(null)
@@ -382,7 +387,7 @@ export function Phone() {
           onWatch={async (marks) => {
             const done = await toWatch(trip, marks)
             if (done !== 'cancelled') count('Export GPX')
-            if (done === 'saved') setNotice('GPX téléchargé : ouvre-le depuis tes téléchargements avec Garmin Connect, Coros ou l\'application de ta montre.')
+            return done
           }}
           onImport={() => file.current!.click()}
           onScan={() => setScanning(true)}
@@ -407,7 +412,7 @@ export function Phone() {
         <>
           <h1>{draft.name}</h1>
           <OutingPicker outing={outing} onChange={setOuting} />
-          <p>L'analyse{alpine(draft) && ', le bulletin'} et la carte autour de la trace vont être gardés sur ce téléphone. Compte quelques dizaines de Mo, de préférence en Wi-Fi.</p>
+          <p>L'analyse{alpine(draft) && ', le bulletin'} et la carte autour de la trace vont être gardés sur ce téléphone. Compte quelques dizaines de Mo, de préférence en Wi-Fi. Tu pourras ensuite envoyer l'itinéraire vers ta montre.</p>
           {elsewhere && <p className="problem">Tu es dans le navigateur. Si Cairn est sur ton écran d'accueil, ouvre-le et scanne le code depuis là : la sortie préparée ici ne s'y retrouvera peut-être pas.</p>}
           {trips.length > 0 && (
             <>
@@ -445,16 +450,12 @@ export function Phone() {
         <>
           <h1>Cairn</h1>
           {rescue && <Rescue onClose={() => setRescue(false)} />}
-          <p>Importe la trace préparée sur ton ordinateur. Sur le terrain, tu verras où tu en es et les passages à surveiller, même sans réseau.</p>
-          <button className="primary" onClick={() => setScanning(true)}>
-            <QrCode size={20} />
-            Scanner le QR code
-          </button>
-          <button className="second" onClick={() => setCreating(true)}>
+          <p>Trouve un itinéraire, prépare-le chez toi, puis suis-le sur ton téléphone, même sans réseau, ou sur ta montre.</p>
+          <button className="primary to-create" onClick={() => setCreating(true)}>
             <WandSparkles size={20} />
             Créer un itinéraire
           </button>
-          <button className="second" onClick={() => file.current!.click()}>
+          <button className="second to-import" onClick={() => file.current!.click()}>
             <Upload size={20} />
             Importer un GPX
           </button>
@@ -462,12 +463,19 @@ export function Phone() {
             <CircleUserRound size={20} />
             Mes traces
           </button>
-          <p>Le QR code s'affiche sur l'ordinateur avec « Envoyer sur le téléphone », à côté du nom de la trace.</p>
+          <button className="second help-button" onClick={() => setHelp('help')}>
+            <CircleQuestionMark size={20} />
+            Aide
+          </button>
+          <p>Itinéraire préparé sur un ordinateur ? Touche-y « Envoyer sur le téléphone », à côté du nom de la trace, puis <button className="link" onClick={() => setScanning(true)}>scanne le QR code</button>.</p>
           {elsewhere && <p>Ajoute d'abord Cairn à ton écran d'accueil et ouvre-le de là : une sortie préparée dans le navigateur peut ne pas s'y retrouver.</p>}
           <button className="link" onClick={() => setRescue(true)}>Secours : appeler et donner ma position</button>
           {!canStore() && <p className="problem">Adresse sans HTTPS : ni la position ni le hors ligne ne fonctionneront ici.</p>}
           <GlassSwitch />
           <a href="/?complet">Ouvrir le site complet</a>
+          {help === 'help' && <HelpDialog onWatch={() => setHelp('watch')} onTour={() => (setHelp(null), setTour(true))} onClose={() => setHelp((h) => (h === 'help' ? null : h))} />}
+          {help === 'watch' && <WatchDialog onClose={() => setHelp(null)} />}
+          {tour && !scanning && !account && <Tour id="home" onClose={() => setTour(false)} />}
         </>
       )}
       {message}
@@ -487,7 +495,7 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
   onChange(patch: Partial<Pick<Kept, 'sport' | 'back' | 'role'>>): void
   onUpdate(): void
   onReported(notice: string | null): void
-  onWatch(marks: { name: string; at: LonLat }[]): void
+  onWatch(marks: { name: string; at: LonLat }[]): ReturnType<typeof toWatch>
   onImport(): void
   onScan(): void
   onCreate(): void
@@ -583,6 +591,7 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
   const [snap, setSnap] = useState<Snap>('peek')
   // Qui s'est déjà situé sur une trace connaît l'application.
   const [tour, setTour] = useState(() => !locate && !toured('field'))
+  const [help, setHelp] = useState<'help' | 'watch' | null>(null)
   const [slopes, setSlopes] = useState(false)
   const [cursor] = useState(createCursor)
   const [picked, setPicked] = useState<number | null>(null)
@@ -661,6 +670,11 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
         </button>
         <button className="sos" onClick={() => setRescue(true)} aria-label="Secours">SOS</button>
       </div>
+      {snap === 'peek' && (
+        <button className="help-button" onClick={() => setHelp('help')} aria-label="Aide">
+          <CircleQuestionMark size={22} />
+        </button>
+      )}
       {judged.length > 0 && (
         <div className="legend" aria-label="Légende de la trace">
           <JudgedKey judged={judged} method={settings.method} />
@@ -737,6 +751,10 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
         </div>
         <div className="analysis">
           <h2>{trip.name}</h2>
+          <button className="watch to-watch" onClick={() => setHelp('watch')}>
+            <Watch size={18} />
+            Envoyer vers ma montre
+          </button>
           {trips.length > 1 && (
             <label className="outing">
               <span>Place</span>
@@ -819,7 +837,7 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
             done={(d) => checked[d.i] ?? []} onToggle={toggle}
             onSwitch={rivals.filter((t) => t.role !== 'goal').map((t) => ({ name: called(t), go: () => onSwitch(t) }))}
           />
-          <button className="watch" onClick={() => setContact(true)}>
+          <button className="watch to-contact" onClick={() => setContact(true)}>
             <UserCheck size={18} />
             Prévenir un proche
           </button>
@@ -846,10 +864,6 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
             picked={picked}
             onPick={show}
           />}
-          <button className="watch" onClick={() => onWatch(decisionMarks(decided, line, plan))}>
-            <Watch size={18} />
-            Envoyer vers ma montre
-          </button>
           <button className="watch" onClick={() => setReviewing(true)}>
             <ChartNoAxesColumn size={18} />
             Retour de sortie
@@ -878,7 +892,7 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
             </button>
           </div>
           <GlassSwitch />
-          <button className="link" onClick={() => (setSnap('peek'), setTour(true))}>Revoir le tutoriel</button>
+          <button className="link" onClick={() => setHelp('help')}>Aide et tutoriel</button>
         </div>
       </Sheet>
       {reporting && ('at' in reporting || openReport) && (
@@ -894,7 +908,9 @@ function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, on
       {rescue && <Rescue line={line} onClose={() => setRescue(false)} />}
       {reviewing && <ReviewDialog sport={sport} onPace={() => tick((n) => n + 1)} onClose={() => setReviewing(false)} />}
       {contact && <ContactDialog name={trip.name} sport={sport} line={line} start={trip.start} plan={plan} others={rivals} onClose={() => setContact(false)} />}
-      {tour && <Tour id="field" onClose={() => setTour(false)} />}
+      {help === 'help' && <HelpDialog onWatch={() => setHelp('watch')} onTour={() => (setHelp(null), setSnap('peek'), setTour(true))} onClose={() => setHelp((h) => (h === 'help' ? null : h))} />}
+      {help === 'watch' && <WatchDialog onSend={() => onWatch(decisionMarks(decided, line, plan))} onClose={() => setHelp(null)} />}
+      {tour && <Tour id="field" onInside={(inside) => setSnap(inside ? 'half' : 'peek')} onClose={() => (setSnap('peek'), setTour(false))} />}
     </div>
   )
 }

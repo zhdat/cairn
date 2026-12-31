@@ -105,7 +105,9 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/MapView.tsx` : carte et édition de la trace
 - `src/Layers.tsx` : volet des calques (`src/thumbs` : vignettes, tirées de la carte)
 - `src/Start.tsx` : écran de départ, sans trace
-- `src/Tour.tsx`, `src/tourPlace.ts` : tutoriel (première visite, première trace, première sortie sur téléphone), rouvert par le bouton « Aide » ; ses
+- `src/watch.ts`, `src/WatchDialog.tsx` : envoi guidé vers la montre, étape par étape selon la marque ; à relire quand les applications des fabricants changent
+- `src/HelpDialog.tsx` : aide du téléphone, questions courantes
+- `src/Tour.tsx`, `src/tourPlace.ts` : tutoriel (première visite sur ordinateur et sur téléphone, première trace, première sortie sur téléphone), rouvert par le bouton « Aide » ; ses
   textes sont à relire quand l'interface change
 - `src/shortcuts.ts`, `src/ShortcutsDialog.tsx` : raccourcis clavier, et leur liste (touche « ? »)
 - `src/Menu.tsx` : menu « … » de la trace

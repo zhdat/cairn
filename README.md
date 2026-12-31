@@ -211,6 +211,12 @@ superposés bougent ensemble. Au doigt, toucher d'abord le point, puis le glisse
 « Calques » > « Masquer les points de la trace » ne laisse que la ligne, alors protégée des modifications sur la carte ;
 les points reviennent le temps de « Prolonger ».
 
+« Modifier une partie » (touche D) : toucher le début puis la fin sur la trace ou sur son profil ; toucher ailleurs déplace
+le bout le plus proche. On peut alors la retracer point par point, la recalculer par les chemins, la passer en ligne droite,
+ne garder qu'elle, ou la supprimer si elle touche le départ ou l'arrivée. Les bouts se posent n'importe où, même entre deux
+points : `src/portion.ts` coupe le chemin déjà trouvé au lieu de le redemander, donc le reste de la trace ne bouge pas.
+Sur un aller-retour, les deux bouts sont pris sur le même passage ; le profil permet de choisir le retour.
+
 ## Méthodes de réduction du risque
 
 Chaque point de la trace est jugé avec le niveau du bulletin à son altitude (ou un niveau forcé à la main) :

@@ -70,6 +70,12 @@ type Props = {
   legs: Leg[]
   /** Un clic sur la carte prolonge la trace. Déplacer un point reste possible dans tous les cas. */
   drawing: boolean
+  /** Le prochain clic sur la trace choisit un bout de la portion à modifier. */
+  parting: boolean
+  /** Portion choisie, ou en cours de retraçage. */
+  portion: { path: LonLat[]; ends: LonLat[] } | null
+  /** Retraçage : points entre lesquels on trace ; le reste ne se modifie pas. */
+  retrace: { from: number; to: number } | null
   /** Points masqués : seule la ligne reste, et elle ne se modifie plus. */
   bare: boolean
   selected: number | null
@@ -154,6 +160,8 @@ type Props = {
   onView(center: LonLat, zoom: number, bounds: Bounds): void
   onReliefLoading(loading: boolean): void
   onPastState(s: PastState): void
+  /** `reach` : marge du doigt ou de la souris, en mètres. */
+  onPart(at: LonLat, reach: number): void
   onAdd(p: LonLat): void
   onInsert(index: number, p: LonLat): void
   onMove(index: number, p: LonLat): void
@@ -419,6 +427,7 @@ export const MapView = memo(function MapView(props: Props) {
           },
           track: { type: 'geojson', data: trackData([], [], null), tolerance: 0, attribution: 'Itinéraires © OpenStreetMap' },
           judged: { type: 'geojson', data: NOTHING, tolerance: 0 },
+          portion: { type: 'geojson', data: NOTHING, tolerance: 0 },
           walks: { type: 'geojson', data: NOTHING, tolerance: 0 },
           previews: { type: 'geojson', data: NOTHING },
           rings: { type: 'geojson', data: NOTHING },
@@ -496,6 +505,13 @@ export const MapView = memo(function MapView(props: Props) {
             source: 'spots',
             layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: { 'line-color': '#00b0f0', 'line-width': 30, 'line-opacity': SHOWN },
+          },
+          {
+            id: 'portion',
+            type: 'line',
+            source: 'portion',
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: { 'line-color': '#00b0f0', 'line-width': 22, 'line-opacity': 0.75 },
           },
           {
             id: 'casing',
@@ -580,6 +596,13 @@ export const MapView = memo(function MapView(props: Props) {
               'circle-stroke-width': 2,
             },
           },
+          {
+            id: 'portion-ends',
+            type: 'circle',
+            source: 'portion',
+            filter: ['==', ['geometry-type'], 'Point'],
+            paint: { 'circle-radius': 9, 'circle-color': '#00b0f0', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 },
+          },
         ],
       },
     })
@@ -647,6 +670,11 @@ export const MapView = memo(function MapView(props: Props) {
       return !(Math.hypot(back.x - pt.x, back.y - pt.y) < 25)
     }
     let margin = 5
+    /** Point modifiable : pendant un retraçage, seulement ceux de la portion, sans ses bouts. */
+    const inside = (i: number) => {
+      const { retrace: r } = latest.current
+      return !r || (i > r.from && i < r.to)
+    }
     /** `pull` : on tire sur la ligne, ce qui y crée un point. */
     let drag: { i: number; at: LonLat; from: { x: number; y: number }; pull: boolean; moved: boolean } | null = null
     let swallowClick = false
@@ -665,14 +693,14 @@ export const MapView = memo(function MapView(props: Props) {
       if (!touch && (e.originalEvent as MouseEvent).button !== 0) return
       // On tourne la vue, même en partant de la trace ; un geste trop court ne pose pas de point.
       if (!touch && turning(e.originalEvent as MouseEvent)) return void (swallowClick = true)
-      const { drawing, selected, placing } = latest.current
-      if (placing) return
+      const { drawing, selected, placing, parting, retrace } = latest.current
+      if (placing || parting) return
       const start = { at: e.lngLat.toArray() as LonLat, from: e.point, moved: false }
       const v = hit(e.point, ['vertices'], margin)
       // Au doigt, hors tracé, il faut d'abord toucher le point : sinon on le déplacerait en bougeant la carte.
-      if (v && (!touch || drawing || v.i === selected)) drag = { i: v.i, pull: false, ...start }
+      if (v && inside(v.i) && (!touch || drawing || v.i === selected)) drag = { i: v.i, pull: false, ...start }
       const l = !v && !touch && (drawing || !hit(e.point, MARKS, margin)) && hitLine(e.point, margin)
-      if (l) drag = { i: l.leg + 1, pull: true, ...start }
+      if (l && (!retrace || (l.leg >= retrace.from && l.leg < retrace.to))) drag = { i: l.leg + 1, pull: true, ...start }
       if (drag) e.preventDefault()
     }
     const preview = ({ i, at, pull }: NonNullable<typeof drag>) => {
@@ -699,8 +727,9 @@ export const MapView = memo(function MapView(props: Props) {
         if (Math.hypot(e.point.x - drag.from.x, e.point.y - drag.from.y) > 3) drag.moved = true
         if (drag.moved) source().setData(preview(drag))
       } else if (!('touches' in e.originalEvent) && !map.isMoving()) {
-        const { drawing, previews, placing } = latest.current
+        const { drawing, previews, placing, parting } = latest.current
         if (placing) return void (map.getCanvas().style.cursor = 'crosshair')
+        if (parting) return void (map.getCanvas().style.cursor = hit(e.point, LINES, 12) ? 'pointer' : '')
         if (previews) return void (map.getCanvas().style.cursor = hit(e.point, ['previews-others'], 6) ? 'pointer' : '')
         const v = hit(e.point, ['vertices'], 6)
         const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, [...MARKS, 'parcours'], 6) ? 'pointer' : hitLine(e.point, 6) ? 'grab' : drawing ? 'crosshair' : ''
@@ -739,7 +768,7 @@ export const MapView = memo(function MapView(props: Props) {
     window.addEventListener('touchend', up)
     map.on('contextmenu', (e) => {
       const v = hit(e.point, ['vertices'], 10)
-      if (v) latest.current.onSelect(v.i)
+      if (v && inside(v.i) && !latest.current.parting) latest.current.onSelect(v.i)
     })
     map.on('click', (e) => {
       if (swallowClick) {
@@ -755,9 +784,16 @@ export const MapView = memo(function MapView(props: Props) {
         return
       }
       const at = e.lngLat.toArray() as LonLat
+      if (p.parting) {
+        // Marge mesurée au sol, à cet endroit : en 3D, un pixel ne vaut pas la même distance partout.
+        const reach = margin * 2
+        const aside = map.unproject([e.point.x + reach, e.point.y])
+        return p.onPart(at, Math.min(5000, e.lngLat.distanceTo(aside)))
+      }
       const v = hit(e.point, ['vertices'], margin)
       if (p.drawing) {
         if (!v) return p.onAdd(at)
+        if (p.retrace) return p.onLink(v.i)
         const last = p.points.at(-1)!
         const here = p.points[v.i]
         // Le dernier point ne peut pas être relié à lui-même.
@@ -877,7 +913,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, shadows, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, closed, seen, reports, day, placing, choice, danger, rings, walks, webcams, caves, parcours, found, nights, park, keys, previews } = props
+  const { parting, portion, retrace, points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, shadows, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, closed, seen, reports, day, placing, choice, danger, rings, walks, webcams, caves, parcours, found, nights, park, keys, previews } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -908,7 +944,25 @@ export const MapView = memo(function MapView(props: Props) {
   useEffect(() => whenReady((m) => m.setLayoutProperty('vertices', 'visibility', bare ? 'none' : 'visible')), [bare])
   useEffect(() => {
     if (!drawing) mapRef.current!.getCanvas().style.cursor = placing ? 'crosshair' : ''
-  }, [drawing, placing])
+  }, [drawing, placing, parting])
+  // Sur téléphone, les sources dépliées couvriraient la trace à toucher.
+  useEffect(() => {
+    const el = mapRef.current!.getContainer()
+    if (parting && el.clientWidth < 900) el.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')
+  }, [parting])
+  useEffect(
+    () =>
+      whenReady((m) =>
+        (m.getSource('portion') as maplibregl.GeoJSONSource).setData({
+          type: 'FeatureCollection',
+          features: !portion ? [] : [
+            ...(portion.path.length > 1 ? [{ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: portion.path } }] : []),
+            ...portion.ends.map((at) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'Point' as const, coordinates: at } })),
+          ],
+        }),
+      ),
+    [portion],
+  )
   // Actions sur le point sélectionné
   const place = selected === null ? undefined : points[selected]
   useEffect(() => {
@@ -922,7 +976,7 @@ export const MapView = memo(function MapView(props: Props) {
       box.append(b)
     }
     const end = latest.current.points.at(-1)!
-    if (end[0] !== place[0] || end[1] !== place[1]) action("Relier l'arrivée ici", () => latest.current.onLink(selected))
+    if (!retrace && (end[0] !== place[0] || end[1] !== place[1])) action("Relier l'arrivée ici", () => latest.current.onLink(selected))
     action('Supprimer', () => latest.current.onRemove(selected))
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 14, maxWidth: 'none', focusAfterOpen: false })
       .setLngLat(place)

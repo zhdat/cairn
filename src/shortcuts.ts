@@ -1,8 +1,9 @@
-export type Command = 'draw' | 'follow' | 'create' | 'import' | 'export' | 'search' | 'layers' | 'tilt' | 'photo' | 'slopes' | 'base' | 'panel' | 'keys'
+export type Command = 'draw' | 'part' | 'follow' | 'create' | 'import' | 'export' | 'search' | 'layers' | 'tilt' | 'photo' | 'slopes' | 'base' | 'panel' | 'keys'
 
 /** Une lettre seule, la même sur tous les claviers : on lit le caractère, pas la place de la touche. */
 export const KEYS: Record<Command, [key: string, label: string]> = {
   draw: ['T', 'Tracer, prolonger ou terminer'],
+  part: ['D', 'Modifier une partie de la trace'],
   follow: ['S', 'Suivre les chemins ou aller tout droit, en traçant'],
   create: ['N', 'Créer un nouvel itinéraire'],
   import: ['I', 'Importer un GPX'],

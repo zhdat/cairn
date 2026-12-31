@@ -3,8 +3,8 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { place, type Box } from './tourPlace'
 
 /** `at` : élément montré, en CSS ; sans lui, la bulle est au centre. Une étape dont l'élément n'est pas à l'écran est sautée. */
-type Step = { at?: string; title: string; text: string }
-export type TourId = 'start' | 'trace' | 'field'
+type Step = { at?: string; /** L'élément est dans le volet du téléphone, à ouvrir d'abord. */ inside?: boolean; title: string; text: string }
+export type TourId = 'start' | 'trace' | 'home' | 'field'
 
 const STEPS: Record<TourId, Step[]> = {
   start: [
@@ -30,15 +30,28 @@ const STEPS: Record<TourId, Step[]> = {
     { at: '.side .tabs', title: 'Les analyses', text: 'Chaque onglet détaille un aspect de la sortie, comme la météo ou, en saison, la vigilance neige. Choisis-y ton jour et ton heure de départ. Ce sont des aides : aucune ne dit qu\'un parcours est sûr.' },
     { at: '.strip, .show-strip', title: 'Le profil', text: 'Survole-le pour retrouver l\'endroit sur la carte. Les bandes colorées signalent les passages à surveiller.' },
     { at: '.side [aria-label="Exporter en GPX"]', title: 'Exporter', text: 'Télécharge la trace en GPX, pour une montre ou une autre application.' },
-    { at: '.side [aria-label="Envoyer sur le téléphone"]', title: 'Emporter sur le terrain', text: 'Un QR code envoie la trace à Cairn sur ton téléphone, où elle s\'ouvre même sans réseau une fois préparée.' },
+    { at: '.side [aria-label="Envoyer sur le téléphone"]', title: 'Emporter sur le terrain', text: 'Un QR code envoie la trace à Cairn sur ton téléphone, où elle s\'ouvre même sans réseau une fois préparée. De là, tu peux aussi l\'envoyer vers ta montre.' },
+  ],
+  home: [
+    { title: 'Bienvenue sur Cairn', text: 'Cairn t\'aide à trouver un itinéraire, à vérifier ce qui t\'attend et à le suivre, sur ton téléphone ou ta montre. Tu n\'as pas besoin d\'ordinateur.' },
+    { at: '.welcome .to-create', title: '1. Trouver un itinéraire', text: 'Décris la sortie que tu veux : Cairn te propose des parcours, et tu choisis celui qui te plaît.' },
+    { title: '2. Préparer la sortie', text: 'Choisis le jour, puis touche « Préparer la sortie ». La carte et l\'analyse sont gardées sur ton téléphone, pour t\'en servir même sans réseau.' },
+    { title: '3. L\'envoyer vers ta montre', text: 'Une fois la sortie prête, ouvre le volet du bas et touche « Envoyer vers ma montre ». Cairn te guide pas à pas selon ta marque. Pas de montre ? Ton téléphone suffit.' },
+    { at: '.welcome .to-import', title: 'Tu as déjà un itinéraire ?', text: 'Importe le fichier GPX qu\'on t\'a envoyé, ou retrouve une trace de ton compte dans « Mes traces ».' },
+    { at: '.help-button', title: 'Besoin d\'aide ?', text: 'Ce bouton répond aux questions courantes et rouvre ce tutoriel à tout moment.' },
   ],
   field: [
     { title: 'Ta sortie est sur ce téléphone', text: 'Voici ce que tu verras sur le terrain.' },
+    { at: '.phone .to-watch', inside: true, title: 'Envoyer vers ta montre', text: 'Dis quelle montre tu as : Cairn te donne les étapes une par une, jusqu\'au départ. À faire chez toi, avec du réseau.' },
     { at: '.now', title: 'L\'essentiel d\'un coup d\'œil', text: 'Une fois ta position activée : où tu en es, ce qu\'il reste, et le prochain passage à surveiller. Tire ce volet vers le haut pour tout voir.' },
     { at: '.map-buttons [aria-label="Me situer"]', title: 'Me situer', text: 'Recentre la carte sur toi. La position n\'est lue que quand l\'écran est allumé.' },
     { at: '.map-buttons [aria-label="Carte des pentes"]', title: 'Carte des pentes', text: 'Colore les pentes raides, à partir de 30°.' },
     { at: '.map-buttons .sos', title: 'Secours', text: 'Appelle le 112 et lis ta position aux secours, même sans internet.' },
+    { at: '.map-buttons [aria-label="Sentiers interdits"]', title: 'Sentiers interdits', text: 'Montre ou cache en rouge les sentiers interdits au public.' },
+    { at: '.map-buttons [aria-label="Signaler un endroit"]', title: 'Signaler un endroit', text: 'Un danger, ou l\'état de la neige ? Préviens les autres utilisateurs de Cairn.' },
     { at: '.now .risk-line', title: 'Risque d\'avalanche', text: 'Le résumé de l\'analyse. Avant de partir, ouvre le volet et touche « Mettre à jour » tant que tu as du réseau. C\'est une aide : elle ne dit jamais qu\'un parcours est sûr.' },
+    { at: '.phone .to-contact', inside: true, title: 'Prévenir un proche', text: 'Prépare un message avec ton itinéraire et l\'heure à partir de laquelle s\'inquiéter. C\'est toi qui l\'envoies.' },
+    { at: '.help-button', title: 'Besoin d\'aide ?', text: 'Ce bouton répond aux questions courantes et rouvre ce tutoriel à tout moment.' },
   ],
 }
 
@@ -50,14 +63,14 @@ const find = (at: string) => [...document.querySelectorAll(at)].find((el) => el.
 const MARGIN = 6
 
 /** Visite guidée : montre un élément après l'autre. Quittée ou finie, elle ne s'ouvre plus d'elle-même. */
-export function Tour({ id, onClose }: { id: TourId; onClose(): void }) {
+export function Tour({ id, onInside, onClose }: { id: TourId; /** Ouvre ou referme le volet, selon l'élément montré. */ onInside?(inside: boolean): void; onClose(): void }) {
   const box = useRef<HTMLDialogElement>(null)
   const card = useRef<HTMLDivElement>(null)
   const next = useRef<HTMLButtonElement>(null)
   const [steps, setSteps] = useState(() => STEPS[id].slice(0, 1))
   const [i, setI] = useState(0)
   const [spot, setSpot] = useState<{ hole: Box | null; x: number; y: number } | null>(null)
-  const { at, title, text } = steps[i]
+  const { at, inside = false, title, text } = steps[i]
   const last = i === steps.length - 1
 
   useLayoutEffect(() => {
@@ -66,6 +79,10 @@ export function Tour({ id, onClose }: { id: TourId; onClose(): void }) {
     box.current!.showModal()
     next.current!.focus()
   }, [id])
+  useLayoutEffect(() => {
+    onInside?.(inside)
+    if (inside) find(at!)?.scrollIntoView({ block: 'center' })
+  }, [at, inside])
   // L'élément montré peut bouger : volet qui glisse, fenêtre redimensionnée, téléphone tourné.
   useLayoutEffect(() => {
     let frame = 0

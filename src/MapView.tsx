@@ -62,6 +62,8 @@ maplibregl.addProtocol('sun', async ({ url }, abort) => {
 
 export type Base = 'plan' | 'photo' | 'snow'
 export type PastState = 'loading' | 'ok' | 'error'
+/** Itinéraires d'hiver, en lignes. */
+const TRACES = ['traces', 'traces-tricky']
 /** Itinéraires au même endroit. `id` : parcours OpenStreetMap ; sans lui, trace d'hiver, désignée par son nom. */
 export type Choice = { at: LonLat; routes: { name: string; note?: string; id?: string }[] }
 type Props = {
@@ -732,7 +734,7 @@ export const MapView = memo(function MapView(props: Props) {
         if (parting) return void (map.getCanvas().style.cursor = hit(e.point, LINES, 12) ? 'pointer' : '')
         if (previews) return void (map.getCanvas().style.cursor = hit(e.point, ['previews-others'], 6) ? 'pointer' : '')
         const v = hit(e.point, ['vertices'], 6)
-        const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, [...MARKS, 'parcours'], 6) ? 'pointer' : hitLine(e.point, 6) ? 'grab' : drawing ? 'crosshair' : ''
+        const over = v ? (drawing ? 'pointer' : 'grab') : !drawing && hit(e.point, [...MARKS, 'parcours', ...TRACES], 6) ? 'pointer' : hitLine(e.point, 6) ? 'grab' : drawing ? 'crosshair' : ''
         map.getCanvas().style.cursor = over
       }
     }
@@ -842,7 +844,11 @@ export const MapView = memo(function MapView(props: Props) {
         new maplibregl.Popup({ closeButton: false, maxWidth: '300px', focusAfterOpen: false }).setLngLat(at).setDOMContent(quietCard(zones)).addTo(map)
         return
       }
-      if (p.known) p.onLook(at, ((2 * margin * 360) / (512 * 2 ** map.getZoom())) * Math.cos((at[1] * Math.PI) / 180))
+      if (!p.known) return
+      // Lignes chargées : à côté, il n'y a rien à demander. Sinon, seule l'image est là, et l'IGN dit ce qui passe tout près.
+      const drawn = p.traces.ready
+      if (drawn && !hit(e.point, TRACES, margin + 2)) return
+      p.onLook(at, (((drawn ? 2 : 1) * margin * 360) / (512 * 2 ** map.getZoom())) * Math.cos((at[1] * Math.PI) / 180))
     })
     map.doubleClickZoom.disable()
 
@@ -1318,7 +1324,7 @@ export const MapView = memo(function MapView(props: Props) {
     const box = document.createElement('div')
     box.className = 'routes-menu'
     const title = document.createElement('p')
-    title.textContent = choice.routes.length ? 'Charger un itinéraire' : 'Aucun itinéraire connu ici'
+    title.textContent = 'Charger un itinéraire'
     box.append(title)
     for (const route of choice.routes) {
       const b = document.createElement('button')

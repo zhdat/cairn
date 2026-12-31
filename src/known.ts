@@ -43,11 +43,26 @@ export function distinct(traces: Trace[]): Trace[] {
   return [...all.values()]
 }
 
+/** Distance d'un point au tracé, en degrés de latitude. */
+export function gap(path: LonLat[], [lon, lat]: LonLat): number {
+  const k = Math.cos((lat * Math.PI) / 180)
+  const flat = path.map(([x, y]) => [(x - lon) * k, y - lat])
+  let least = Math.hypot(flat[0][0], flat[0][1])
+  for (let i = 1; i < flat.length; i++) {
+    const [ax, ay] = flat[i - 1]
+    const [dx, dy] = [flat[i][0] - ax, flat[i][1] - ay]
+    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)))
+    least = Math.min(least, Math.hypot(ax + t * dx, ay + t * dy))
+  }
+  return least
+}
+
 /** Noms des itinéraires qui passent à moins de `radius` degrés de latitude. */
 export async function routesNear([lon, lat]: LonLat, radius: number): Promise<string[]> {
   const w = radius / Math.cos((lat * Math.PI) / 180)
   const parts = await ask(`COUNT=200&BBOX=${lon - w},${lat - radius},${lon + w},${lat + radius},EPSG:4326`)
-  return [...new Set(parts.map((p) => p.name))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'fr'))
+  // L'IGN compare les rectangles englobants : une longue diagonale répondrait loin de son tracé.
+  return [...new Set(parts.filter((p) => gap(p.path, [lon, lat]) <= radius).map((p) => p.name))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'fr'))
 }
 
 const key = (p: LonLat) => p.join()

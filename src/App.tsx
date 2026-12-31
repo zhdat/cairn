@@ -3,7 +3,7 @@ import {
   PencilLine, Redo2, Scale, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, TriangleAlert, Undo2, Upload, WandSparkles, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { nextOuting, startIndex, startTime, useAvalanche, useExposures, useKnownZones, useQuiet, useReports, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
+import { nextOuting, startIndex, startTime, useAvalanche, useCaves, useExposures, useKnownZones, useQuiet, useReports, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
 import { MethodControls, OutingPicker, SafeDistance, totals, Vigilance, WeatherTable, type Analysis, type Totals } from './Panels'
 import { cause, CAUSES, type Avalanche, type Cause } from './avalanches'
 import { createCursor } from './cursor'
@@ -73,6 +73,7 @@ import { SECTORS, sector, TooLong } from './terrain'
 import { Tour, toured, type TourId } from './Tour'
 import { onFoot, rings, typical } from './typical'
 import { windLoading } from './weather'
+import type { Lieu } from './lieux'
 import type { Webcam } from './webcams'
 
 const STORE = 'cairn.track'
@@ -88,6 +89,7 @@ const TILTED = 'cairn.3d'
 const SHADOWS = 'cairn.shadows'
 const NONE: Avalanche[] = []
 const NO_CAMS: Webcam[] = []
+const NO_CAVES: Lieu[] = []
 const NO_NIGHTS: Night[] = []
 const NO_KEYS: LonLat[] = []
 const NOTHING: never[] = []
@@ -272,6 +274,8 @@ export function App() {
   const [dangerState, setDangerState] = useState<PastState>('loading')
   const [cams, setCams] = useState(false)
   const [webcams, retryWebcams] = useWebcams(cams)
+  const [holes, setHoles] = useState(false)
+  const [caves, retryCaves] = useCaves(holes)
   const [calm, setCalm] = useState(false)
   /** Itinéraire mis de côté pour le comparer au suivant. */
   const [planA, setPlanA] = useState(savedPlanA)
@@ -1234,6 +1238,7 @@ export function App() {
         walks={scenic || picking ? NOTHING : walked}
         keys={scenic || picking ? NOTHING : keyed}
         webcams={!scenic && cams && webcams.state === 'ok' ? webcams.value : NO_CAMS}
+        caves={!scenic && holes && caves.state === 'ok' ? caves.value : NO_CAVES}
         relief={tilted}
         sun={shadows ? sunTime : null}
         shadows={shadows}
@@ -1650,6 +1655,18 @@ export function App() {
               <p>D'après OpenStreetMap, qui peut être incomplet ou en retard : un sentier sans rouge n'est pas forcément autorisé.</p>
             </More>
           </Overlay>
+          <Overlay label="Grottes" on={holes} onChange={(on) => (setHoles(on), on && setDrawing(false))}>
+            {caves.state === 'loading' && <p>Chargement…</p>}
+            {caves.state === 'error' && (
+              <p>
+                La liste des grottes ne répond pas.{' '}
+                <button className="link" onClick={retryCaves}>
+                  Réessayer
+                </button>
+              </p>
+            )}
+            {caves.state === 'ok' && <p>Zoome pour toutes les voir, puis touche une grotte pour son nom. Entrées relevées dans OpenStreetMap : ni l'accès ni le danger ne sont vérifiés.</p>}
+          </Overlay>
           <Overlay label="Webcams" on={cams} onChange={(on) => (setCams(on), on && setDrawing(false))}>
             {webcams.state === 'loading' && <p>Chargement…</p>}
             {webcams.state === 'error' && (
@@ -1811,7 +1828,7 @@ function Search({ onPick }: { onPick(p: Place): void }) {
         onKeyDown={(e) => {
           if (e.key === 'Escape') (setQ(''), e.currentTarget.blur())
         }}
-        placeholder="Sommet, village, adresse…"
+        placeholder="Sommet, col, grotte, village…"
         aria-label="Rechercher un lieu"
       />
       {found && (

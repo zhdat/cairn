@@ -90,6 +90,10 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/sights.ts` : ce qui rend un parcours inédit intéressant. On choisit d'abord un à trois beaux endroits (sommets, cols, cascades, lacs,
   points de vue, lieux anciens de la BD TOPO) puis la boucle qui les relie. La note tient compte des lieux, des crêtes, de la place du point haut
   et des crochets inutiles. Poids et seuils choisis ici, sans autre preuve que des essais
+- `src/races.ts` : en trail et en course sur chemins, parcours de trail déjà publiés (mêmes sources que le calque), proposés en tête : à portée de voiture, ou à moins de
+  3 km du départ sans voiture. Un parcours incomplet est écarté
+- `src/via.ts` : « Passer par » : jusqu'à trois lieux imposés, dans l'ordre le plus court, complétés par d'autres beaux endroits si la demande est plus longue.
+  Ni à ski, ni en bivouac. Un lieu sans chemin ouvert à moins de 250 m est refusé ; au-delà de 60 m, une remarque le dit
 - `src/parking.ts` : où se garer. Parkings publics d'OpenStreetMap (copie locale) et de l'IGN, places de bord de route comprises, reliés à
   pied au départ. Un départ sans stationnement connu passe après les autres
 - `src/camp.ts` : places de tente. Autour de chaque nuit (150 m), cherche dans le LiDAR HD de l'IGN un carré de 4 × 4 m par tente, plat (8 % au plus),
@@ -131,6 +135,8 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/typical.ts` : terrain avalancheux typique et passages à pied probables
 - `src/parcours.ts`, `server/parcours.ts` : parcours de trail et de vélo (OpenStreetMap, Geotrek)
 - `src/noBounce.ts` : pas de rebond de la page sur iPhone
+- `server/lieux.ts`, `src/lieux.ts` : cols, sommets, points de vue et grottes d'OpenStreetMap (ODbL), en une demande à Overpass, gardés un mois dans
+  `data/parcours/lieux.json.gz`. Ils complètent la recherche de l'IGN, à qui il manque des cols, et donnent le calque « Grottes ». La commune vient de geo.api.gouv.fr
 - `src/webcams.ts` : webcams, `server/webcams.ts` : relais vers Camptocamp, liste gardée une semaine
 - `src/method.ts` : méthodes de réduction MRD, MRE et MRP, verdict en chaque point
 - `src/summary.ts` : verdict en une ligne, visible dans tous les onglets

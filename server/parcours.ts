@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import type { Reply } from './bra.ts'
 import { cheminsQuery, toCell, type Cell, type Element } from './chemins.ts'
+import { LIEUX_QUERY, toLieux, type Lieu } from './lieux.ts'
 import { installedCell, installedClosed } from './sentiers.ts'
 
 /**
@@ -263,10 +264,10 @@ const reply = (body: Buffer): Reply => ({ status: 200, type: 'application/json',
 const refuse = (status: number, reason: string): Reply => ({ status, type: 'application/json', body: JSON.stringify({ reason }) })
 
 /**
- * Ce que veut dire l'adresse : `trails` (toute la France), `geotrek/0` (une source), `sentier/x,y` et `route/x,y` (un carré), `chemins/x,y` (tous les chemins d'un quart de degré),
+ * Ce que veut dire l'adresse : `trails` et `lieux` (toute la France), `geotrek/0` (une source), `sentier/x,y` et `route/x,y` (un carré), `chemins/x,y` (tous les chemins d'un quart de degré),
  * `r123` et `g0-123` (un parcours entier).
  */
-function plan(id: string, keep: (id: string, value: Whole) => void): (() => Promise<Parcours[] | Whole | Cell>) | null {
+function plan(id: string, keep: (id: string, value: Whole) => void): (() => Promise<Parcours[] | Whole | Cell | Lieu[]>) | null {
   const whole = (r: Relation): Whole => ({ name: nameOf(r.tags ?? {}), ...follow(pieces(r)) })
   const list = async (query: string, line = map) => {
     const found = await ask(query, line)
@@ -282,6 +283,13 @@ function plan(id: string, keep: (id: string, value: Whole) => void): (() => Prom
     return out
   }
   if (id === 'trails') return () => list('area["ISO3166-1"="FR"][admin_level=2]->.a;rel[type=route][route=running][name](area.a);out geom;', nation)
+  if (id === 'lieux')
+    return async () => {
+      const all = toLieux(await ask(LIEUX_QUERY, nation))
+      // Une liste vide gardée un mois priverait la recherche de tous ses cols.
+      if (!all.length) throw new Error('liste vide')
+      return all
+    }
   const paths = /^chemins\/(-?\d{1,2}),(\d{1,3})$/.exec(id)
   if (paths) {
     const [x, y] = [Number(paths[1]), Number(paths[2])]

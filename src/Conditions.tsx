@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchAvalanches, type Store } from './avalanches'
 import { knownAt } from './clpa'
 import { fetchQuiet, type Zone } from './quiet'
+import { fetchCaves, type Lieu } from './lieux'
 import { fetchWebcams, type Webcam } from './webcams'
 import { fetchBulletin, locate, type Answer } from './bra'
 import { inDays, LAST_FORECAST } from './season'
@@ -80,6 +81,7 @@ export const useSeen = (active: boolean) => useAsync<Store>('avalanches', active
 export const useReports = (round: number) => useAsync<Report[]>(`${round}-${Math.floor(Date.now() / 600_000)}`, true, fetchReports)
 
 export const useWebcams = (active: boolean) => useAsync<Webcam[]>('webcams', active, fetchWebcams)
+export const useCaves = (active: boolean) => useAsync<Lieu[]>('caves', active, fetchCaves)
 export const useQuiet = (active: boolean) => useAsync<Zone[]>('quiet', active, fetchQuiet)
 /** Points de la trace situés dans une zone d'avalanche connue. */
 export const useKnownZones = (line: { lon: number; lat: number }[], active: boolean) =>

@@ -25,6 +25,7 @@ import { TRACES_ZOOM, type Traces } from './useTraces'
 import { sunAt } from './sun'
 import { SUN, SUN_ZOOMS, sunTile } from './sunTile'
 import { REPORT_LAYER, reportFeatures, reportIcon, type Report } from './reports'
+import type { Lieu } from './lieux'
 import type { Webcam } from './webcams'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -84,6 +85,8 @@ type Props = {
   /** Points clés, numérotés dans l'ordre. */
   keys: LonLat[]
   webcams: Webcam[]
+  /** Entrées de grottes. */
+  caves: Lieu[]
   /** Vue en relief, orientable. */
   relief: boolean
   /** Vue photo : instant (ms) dont on montre le soleil ; null = lumière ordinaire. */
@@ -172,7 +175,7 @@ const PETZL = 'Itinéraires d’hiver © <a href="https://www.petzl.com/fondatio
 const STEADY = { 'raster-fade-duration': 0 }
 const LINES = ['line', 'line-unsure']
 /** Repères qui ouvrent une fiche. */
-const MARKS = ['seen', 'webcams', 'reports']
+const MARKS = ['seen', 'webcams', 'caves', 'reports']
 
 const trackData = (points: LonLat[], legs: Leg[], selected: number | null): GeoJSON.FeatureCollection => ({
   type: 'FeatureCollection',
@@ -272,6 +275,42 @@ function camCard(c: Webcam): HTMLElement {
   link('Ouvrir la webcam', c.url)
   link('Fiche Camptocamp', `https://www.camptocamp.org/waypoints/${c.id}`)
   return box
+}
+
+function caveCard(c: Lieu): HTMLElement {
+  const box = document.createElement('div')
+  box.className = 'seen-card'
+  const add = (tag: string, text: string) => box.append(Object.assign(document.createElement(tag), { textContent: text }))
+  add('b', c.name || 'Grotte sans nom')
+  if (c.ele !== undefined) add('span', `${c.ele} m`)
+  if (c.closed) add('p', 'Accès interdit ou privé.')
+  return box
+}
+
+/** Entrée de grotte : une arche sombre. */
+function caveIcon(): ImageData {
+  const size = 44
+  const ctx = new OffscreenCanvas(size, size).getContext('2d')!
+  const disc = (r: number, color: string) => {
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(size / 2, size / 2, r, 0, 2 * Math.PI)
+    ctx.fill()
+  }
+  disc(22, '#fff')
+  disc(18, '#5b4636')
+  ctx.fillStyle = '#fff'
+  ctx.beginPath()
+  ctx.moveTo(12, 31)
+  ctx.lineTo(12, 23)
+  ctx.arc(22, 23, 10, Math.PI, 0)
+  ctx.lineTo(32, 31)
+  ctx.lineTo(27, 31)
+  ctx.lineTo(27, 25)
+  ctx.arc(22, 25, 5, 0, Math.PI, true)
+  ctx.lineTo(17, 31)
+  ctx.fill()
+  return ctx.getImageData(0, 0, size, size)
 }
 
 /** Pictogramme dessiné ici : une image chargée arriverait après les points. */
@@ -384,6 +423,7 @@ export const MapView = memo(function MapView(props: Props) {
           previews: { type: 'geojson', data: NOTHING },
           rings: { type: 'geojson', data: NOTHING },
           reports: { type: 'geojson', data: NOTHING },
+          caves: { type: 'geojson', data: NOTHING, attribution: 'Grottes © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
           webcams: {
             type: 'geojson',
             data: NOTHING,
@@ -559,6 +599,9 @@ export const MapView = memo(function MapView(props: Props) {
     map.once('style.load', () => {
       addArrows(map, 'track', ['has', 'whole'], 'vertices')
       addArrows(map, 'previews', SHOWN_PREVIEW, 'previews-start')
+      map.addImage('cave', caveIcon(), { pixelRatio: 2 })
+      // De loin, celles qui se chevauchent sont omises : il y en a plus de dix mille.
+      map.addLayer({ id: 'caves', type: 'symbol', source: 'caves', layout: { 'icon-image': 'cave', 'icon-allow-overlap': ['step', ['zoom'], false, 13, true] } }, 'vertices')
       map.addImage('webcam', camIcon(), { pixelRatio: 2 })
       map.addLayer({ id: 'webcams', type: 'symbol', source: 'webcams', layout: { 'icon-image': 'webcam', 'icon-allow-overlap': true } }, 'vertices')
       map.addImage('danger-mark', reportIcon(true), { pixelRatio: 2 })
@@ -740,6 +783,13 @@ export const MapView = memo(function MapView(props: Props) {
         new maplibregl.Popup({ closeButton: false, maxWidth: '300px', focusAfterOpen: false }).setLngLat([cam.lon, cam.lat]).setDOMContent(camCard(cam)).addTo(map)
         return
       }
+      const hole = hit(e.point, ['caves'], margin)
+      const cave = hole && p.caves.find((g) => g.id === hole.id)
+      if (cave) {
+        p.onSelect(null)
+        new maplibregl.Popup({ closeButton: false, maxWidth: '300px', focusAfterOpen: false }).setLngLat(cave.at).setDOMContent(caveCard(cave)).addTo(map)
+        return
+      }
       const l = hitLine(e.point, margin)
       if (l) return p.onInsert(l.leg + 1, at)
       p.onSelect(null)
@@ -827,7 +877,7 @@ export const MapView = memo(function MapView(props: Props) {
     }
   }, [])
 
-  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, shadows, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, closed, seen, reports, day, placing, choice, danger, rings, walks, webcams, parcours, found, nights, park, keys, previews } = props
+  const { points, legs, selected, drawing, bare, base, snowDay, slopes, relief, sun, shadows, hd, winter, cursor, line, target, judged, spots, spot, known, traces, past, quiet, closed, seen, reports, day, placing, choice, danger, rings, walks, webcams, caves, parcours, found, nights, park, keys, previews } = props
   /** Applique une mise à jour dès que le style est prêt. */
   const whenReady = (fn: (map: maplibregl.Map) => void) => {
     const map = mapRef.current!
@@ -942,6 +992,16 @@ export const MapView = memo(function MapView(props: Props) {
         set('webcams', webcams.map((w) => point([w.lon, w.lat], { id: w.id })))
       }),
     [rings, walks, webcams],
+  )
+  useEffect(
+    () =>
+      whenReady((m) => {
+        ;(m.getSource('caves') as maplibregl.GeoJSONSource).setData({
+          type: 'FeatureCollection',
+          features: caves.map((c) => ({ type: 'Feature', properties: { id: c.id }, geometry: { type: 'Point', coordinates: c.at } })),
+        })
+      }),
+    [caves],
   )
   useEffect(
     () => whenReady((m) => (m.getSource('quiet') as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features: quietData(quiet) })),

@@ -1,4 +1,5 @@
-import type { LonLat } from './geo'
+import { distance, type LonLat } from './geo'
+import { matchLieux } from './lieux'
 
 export const PLAN = 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2'
 export const SLOPES = 'GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN'
@@ -58,11 +59,12 @@ export async function elevations(
 export type Place = { label: string; at: LonLat }
 
 const SHOWN = 6
+const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '')
 
-/** Sommets, cols, communes et adresses. L'IGN note les deux index à part : sans correction, des rues homonymes passent devant les sommets. */
+/** Sommets, cols, grottes, communes et adresses, chez l'IGN et dans OpenStreetMap. L'IGN note les deux index à part : sans correction, des rues homonymes passent devant les sommets. */
 export async function searchPlaces(q: string): Promise<Place[]> {
   // Ne pas passer lat/lon : l'IGN écarte alors les lieux lointains, même le Mont Blanc.
-  const res = await fetch(`https://data.geopf.fr/geocodage/search?index=address,poi&limit=20&q=${encodeURIComponent(q)}`)
+  const [res, more] = await Promise.all([fetch(`https://data.geopf.fr/geocodage/search?index=address,poi&limit=20&q=${encodeURIComponent(q)}`), matchLieux(q)])
   if (!res.ok) throw new Error(`Recherche IGN : HTTP ${res.status}`)
   const first = (v: unknown) => (Array.isArray(v) ? v[0] : v) as string | undefined
   const json: { features: { geometry: { coordinates: LonLat }; properties: Record<string, unknown> }[] } =
@@ -77,8 +79,13 @@ export async function searchPlaces(q: string): Promise<Place[]> {
     })
     .sort((a, b) => b.rank - a.rank)
   // Une commune est dans les deux index. Deux lacs du même nom dans une commune restent, eux, distincts.
-  return ranked
-    .filter((p, i) => !p.address || !ranked.slice(0, i).some((o) => o.label === p.label))
+  const known = ranked.filter((p, i) => !p.address || !ranked.slice(0, i).some((o) => o.label === p.label))
+  // Un nom exact d'OpenStreetMap passe après un nom exact de l'IGN, mais avant une rue qui y ressemble.
+  const added = more
+    .filter((m) => !known.some((p) => !p.address && distance(p.at, m.at) < 500 && plain(p.label).startsWith(plain(m.name))))
+    .map((m) => ({ label: [m.name, m.where].filter(Boolean).join(', '), at: m.at, rank: 0.85 * m.score }))
+  return [...known, ...added]
+    .sort((a, b) => b.rank - a.rank)
     .slice(0, SHOWN)
     .map(({ label, at }) => ({ label, at }))
 }

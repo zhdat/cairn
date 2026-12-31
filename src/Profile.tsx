@@ -106,9 +106,9 @@ function Span({ chart, samples, cursor, from }: { chart: Chart; samples: Sample[
   return <i className="span" style={{ top: M.top, bottom: M.bottom, left: Math.min(a, b), width: Math.max(2, Math.abs(b - a)) }} />
 }
 
-type Props = { samples: Sample[]; cursor: Cursor; /** Point montré quand rien n'est parcouru. */ rest?: number | null; message: string; note(i: number): string; bands: Band[]; /** Portion choisie dans le carnet. */ focus?: { from: number; to: number } | null; /** Points de décision, numérotés dans l'ordre. */ stops?: number[]; /** À vélo : détailler une montée entre deux points. */ climbs?: boolean }
+type Props = { samples: Sample[]; cursor: Cursor; /** Point montré quand rien n'est parcouru. */ rest?: number | null; message: string; note(i: number): string; bands: Band[]; /** Portion choisie dans le carnet. */ focus?: { from: number; to: number } | null; /** Points de décision, numérotés dans l'ordre. */ stops?: number[]; /** À vélo : détailler une montée entre deux points. */ climbs?: boolean; /** Toucher le profil choisit un endroit de la trace. */ onPick?(i: number): void }
 
-export function Profile({ samples, cursor, rest = null, message, note, bands, focus, stops, climbs = false }: Props) {
+export function Profile({ samples, cursor, rest = null, message, note, bands, focus, stops, climbs = false, onPick }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const [{ w, h }, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -212,25 +212,27 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
       )}
       <div
         ref={box}
-        className={choosing ? 'plot choosing' : 'plot'}
+        className={choosing || onPick ? 'plot choosing' : 'plot'}
         tabIndex={chart ? 0 : -1}
         role="img"
         aria-label="Profil altimétrique. Flèches gauche et droite pour parcourir la trace, Entrée pour poser un point quand on choisit une montée."
         onPointerDown={(e) => {
           point(e.clientX)
-          if (!choosing || !e.isPrimary || e.button !== 0) return
-          press.current = { x: e.clientX, first: pick.from === null }
+          if (!e.isPrimary || e.button !== 0 || (!choosing && !onPick)) return
+          press.current = { x: e.clientX, first: choosing && pick.from === null }
+          if (!choosing) return
           e.currentTarget.setPointerCapture(e.pointerId)
           if (pick.from === null) put(cursor.get()!)
         }}
         onPointerUp={(e) => {
           const p = press.current
           press.current = null
+          if (p && !choosing && onPick && cursor.get() !== null && Math.abs(e.clientX - p.x) <= 10) onPick(cursor.get()!)
           if (p && choosing && (!p.first || Math.abs(e.clientX - p.x) > 10)) put(cursor.get()!)
         }}
         onPointerCancel={() => {
           // Le doigt faisait défiler la page : le point posé par ce geste ne compte pas.
-          if (press.current?.first) setPick({ from: null, to: null })
+          if (choosing && press.current?.first) setPick({ from: null, to: null })
           press.current = null
         }}
         onPointerMove={(e) => point(e.clientX)}
@@ -238,6 +240,7 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
         onBlur={() => cursor.set(null)}
         onKeyDown={(e) => {
           if (choosing && e.key === 'Enter') return put(cursor.get() ?? rest ?? 0)
+          if (onPick && e.key === 'Enter') return onPick(cursor.get() ?? rest ?? 0)
           const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
           if (!step) return
           e.preventDefault()

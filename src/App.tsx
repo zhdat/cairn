@@ -1,6 +1,6 @@
 import {
   ArrowLeftRight, Bike, Camera, Check, ChevronLeft, ChevronRight, CircleMinus, CircleQuestionMark, CircleUserRound, Download, Eraser, Footprints, Layers, Mountain, MountainSnow, PanelLeftClose, PanelLeftOpen,
-  PencilLine, Redo2, Scale, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, TriangleAlert, Undo2, Upload, WandSparkles, type LucideIcon,
+  PencilLine, Redo2, Scale, Repeat, RotateCcwSquare, Route, Smartphone, Search as SearchIcon, TreePine, TriangleAlert, Undo2, Upload, WandSparkles, type LucideIcon, Crop, Scissors, Slash, Trash2, X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { nextOuting, startIndex, startTime, useAvalanche, useCaves, useExposures, useKnownZones, useQuiet, useReports, useSeen, useSticky, useWeather, useWebcams } from './Conditions'
@@ -30,9 +30,10 @@ import { loadParcours, PATHS, useParcours, type Bounds, type Kind } from './parc
 import { MapView, type Base, type Choice, type PastState } from './MapView'
 import { Menu } from './Menu'
 import { judgeAll, levelsOf, METHOD, savedMethod } from './method'
+import { choose as chooseSpot, isolate, join, only, spotAt, spotsNear, trim, via, type Picked, type Spot } from './portion'
 import { km, metres, Profile } from './Profile'
 import {
-  add, convert, idOf, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan,
+  add, convert, idOf, isLoop, EMPTY, flatten, insert, move, outAndBack, recall, remember, remove, reverse, straight, useRoutes, type Plan, type Leg,
 } from './route'
 import { commandOf, TURN_KEY, type Command } from './shortcuts'
 import { ShortcutsDialog } from './ShortcutsDialog'
@@ -181,6 +182,22 @@ export function App() {
   const [hidePoints, setHidePoints] = useState(false)
   // Pour prolonger la trace, il faut voir ses points : ils reviennent le temps du tracé.
   const bare = hidePoints && !drawing
+  /** Choix d'une portion à modifier. Il ne vaut que pour les tronçons où il a été fait. */
+  const [part, setPart] = useState<{ legs: Leg[]; picked: Picked | null } | null>(null)
+  const portion = part?.legs === legs ? part.picked : null
+  const chosenPart = portion && 'from' in portion ? portion : null
+  /** Portion en cours de retraçage : son premier point, le nombre de points après elle, et la trace d'avant. */
+  const [redraw, setRedraw] = useState<{ from: number; after: number; before: Plan } | null>(null)
+  // Annuler jusqu'à la trace d'avant met fin au retraçage.
+  const redrawing = redraw !== null && history.past.includes(redraw.before)
+  const retrace = useMemo(() => (drawing && redraw && redrawing ? { from: redraw.from, to: points.length - 1 - redraw.after } : null), [drawing, redraw, redrawing, points])
+  useEffect(() => {
+    if (redraw && !redrawing) setDrawing(false)
+  }, [redraw, redrawing])
+  useEffect(() => {
+    if (drawing) setPart(null)
+    else setRedraw(null)
+  }, [drawing])
   const [base, setBase] = useState<Base>('plan')
   const [slopes, setSlopes] = useState(SPORTS[initial.sport].snow ? 0.5 : 0)
   const [view, setView] = useState<{ center: LonLat; zoom: number; bounds: Bounds } | null>(null)
@@ -347,7 +364,7 @@ export function App() {
         else undo()
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') (e.preventDefault(), redo())
       else if (e.key === 'Delete' || e.key === 'Backspace') removeSelected()
-      else if (e.key === 'Escape') (setPlacing(false), setSelected(null), setDrawing(false), setPicked(null), setStep(null))
+      else if (e.key === 'Escape') (setPlacing(false), setSelected(null), setDrawing(false), setPart(null), setPicked(null), setStep(null))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -638,9 +655,54 @@ export function App() {
     setLayers(false)
   })
   // Tracer demande les points et les pentes.
+  const parting = part !== null
   useEffect(() => {
-    if (drawing) leaveScenic()
-  }, [drawing, leaveScenic])
+    if (drawing || parting) leaveScenic()
+  }, [drawing, parting, leaveScenic])
+  useEffect(() => {
+    if (creating || picking || placing || points.length < 2) setPart(null)
+  }, [creating, picking, placing, points])
+  const startPart = () => {
+    setPart({ legs, picked: null })
+    setDrawing(false)
+    setSelected(null)
+    setPlacing(false)
+    setPicked(null)
+    setStep(null)
+    setChoice(null)
+    if (snap === 'full') setSnap('half')
+  }
+  const pickPart = (spots: Spot[]) => part && setPart({ legs, picked: chooseSpot(portion, spots) })
+  /** Isole la portion choisie, puis la remplace. */
+  const editPart = (change: (p: Plan, from: number, to: number) => Plan) => {
+    if (!chosenPart) return null
+    const cut = isolate(plan, legs, chosenPart.from, chosenPart.to)
+    remember(cut.routes)
+    const next = change(cut.plan, cut.from, cut.to)
+    commit(() => next)
+    setPart(null)
+    return cut
+  }
+  const retracePart = () => {
+    const cut = editPart((p, from, to) => join(p, from, to, modeFor(sport, follow, anyway), true))
+    if (!cut) return
+    setRedraw({ from: cut.from, after: cut.plan.points.length - 1 - cut.to, before: plan })
+    setDrawing(true)
+  }
+  const partShown = useMemo(() => {
+    if (retrace) return { path: flatten([], legs.slice(retrace.from, retrace.to)), ends: [shown[retrace.from], shown[retrace.to]] }
+    if (!portion) return null
+    if ('first' in portion) return { path: [], ends: [portion.first[0].at] }
+    const { from, to } = portion
+    const inner = line.filter((q) => q.d > from.d && q.d < to.d).map((q): LonLat => [q.lon, q.lat])
+    return { path: [from.at, ...inner, to.at], ends: [from.at, to.at] }
+  }, [retrace, portion, legs, shown, line])
+  const partSpan = useMemo(() => {
+    if (!chosenPart) return null
+    const from = line.findIndex((q) => q.d >= chosenPart.from.d)
+    const to = line.findIndex((q) => q.d >= chosenPart.to.d - 0.01)
+    return { from: Math.max(0, from), to: to < 0 ? line.length - 1 : to }
+  }, [chosenPart, line])
   // Le soleil change à peine d'un bout à l'autre d'un massif : ses heures suivent la carte au degré près.
   const [sunLon, sunLat] = view ? view.center.map(Math.round) : [6, 45]
   const sunDay = start.slice(0, 10)
@@ -730,6 +792,7 @@ export function App() {
   const openSaved = (content: Content, id: string | null) => {
     const t = restore(content)
     if (!t) return setNotice('Cette trace enregistrée est illisible.')
+    setDrawing(false)
     commit(() => t.plan)
     setName(t.name)
     setSport(t.sport)
@@ -813,6 +876,7 @@ export function App() {
   const command = useStable((c: Command) => {
     const run: Record<Command, () => void> = {
       draw: () => !creating && !picking && (setDrawing(!drawing), setSelected(null)),
+      part: () => enough && !creating && !picking && (part ? setPart(null) : startPart()),
       follow: () => drawing && setFollow(!follow),
       create: () => !drawing && (setCreating(true), setOpen(true), setSnap('full')),
       import: () => !creating && !picking && !drawing && file.current!.click(),
@@ -864,7 +928,11 @@ export function App() {
       message={message}
       bands={bands}
       stops={tab === 'schedule' ? decided.map((d) => d.i) : undefined}
-      focus={stepAt === null ? null : parts?.[stepAt]}
+      focus={partSpan ?? (stepAt === null ? null : parts?.[stepAt])}
+      onPick={part ? (i) => {
+        const spot = line[i] && spotAt(legs, line[i].d)
+        if (spot) pickPart([spot])
+      } : undefined}
       note={(i) => {
         const e = exposures.state === 'ok' ? exposures.value[i] : undefined
         return e?.slope == null ? '' : ` · terrain ${Math.round(e.slope)}° ${SECTORS[sector(e.aspect)]}`
@@ -879,7 +947,38 @@ export function App() {
   )
   const network = sport === 'bike' ? 'routes' : 'chemins'
   // En traçant : corriger, choisir le mode, terminer. Ensuite : prolonger ou transformer la trace.
-  const toolbar = tools && (
+  const partbar = part && (
+    <div className="toolbar" role="toolbar" aria-label="Modifier une partie">
+      {tool('Quitter la sélection', X, () => setPart(null))}
+      <span className="told" role="status">
+        {chosenPart ? `${km(chosenPart.to.d - chosenPart.from.d)} km` : portion ? 'Touche la fin de la partie' : 'Touche le début, sur la trace'}
+      </span>
+      {chosenPart && (
+        <>
+          <Menu
+            label="Autres modifications de la partie"
+            actions={[
+              { label: `Recalculer par les ${network}`, icon: Route, run: () => editPart((p, a, b) => join(p, a, b, modeFor(sport, true, anyway))) },
+              { label: 'Mettre en ligne droite', icon: Slash, run: () => editPart((p, a, b) => join(p, a, b, 'line')) },
+              { label: 'Ne garder que cette partie', icon: Crop, run: () => editPart(only) },
+              {
+                label: 'Supprimer cette partie',
+                icon: Trash2,
+                run: () => editPart(trim),
+                // Au milieu, la trace serait coupée en deux.
+                disabled: (chosenPart.from.vertex === 0) === (chosenPart.to.vertex === points.length - 1),
+              },
+            ]}
+          />
+          <button className="draw" onClick={retracePart}>
+            <PencilLine size={19} />
+            Retracer
+          </button>
+        </>
+      )}
+    </div>
+  )
+  const toolbar = partbar || tools && (
     <div className="toolbar" role="toolbar" aria-label="Outils de tracé">
       {tool('Annuler', Undo2, undo, !history.past.length)}
       {tool('Rétablir', Redo2, redo, !history.future.length)}
@@ -907,10 +1006,18 @@ export function App() {
           <span>Sens uniques</span>
         </button>
       )}
+      {!drawing && enough && wide && (
+        <button className="follow" onClick={startPart} title="Choisir une partie de la trace, pour la retracer ou la retirer">
+          <Scissors size={18} />
+          <span>Modifier une partie</span>
+        </button>
+      )}
       {!drawing && enough && (
         <Menu
           label="Transformer la trace"
           actions={[
+            // Sur téléphone, la barre n'a pas la place d'un bouton de plus.
+            ...(wide ? [] : [{ label: 'Modifier une partie', icon: Scissors, run: startPart }]),
             {
               label: 'Fermer la boucle',
               icon: RotateCcwSquare,
@@ -1210,10 +1317,18 @@ export function App() {
     onDangerState: setDangerState,
     onView: useStable((center: LonLat, zoom: number, bounds: Bounds) => setView({ center, zoom, bounds })),
     onReliefLoading: setReliefLoading,
-    onAdd: useStable((p: LonLat) => commit((all) => add(all, p, modeFor(sport, follow, anyway)))),
+    onPart: useStable((at: LonLat, reach: number) => pickPart(spotsNear(legs, at, reach))),
+    onAdd: useStable((p: LonLat) => commit((all) => (retrace ? via(all, retrace.to, p, modeFor(sport, follow, anyway)) : add(all, p, modeFor(sport, follow, anyway))))),
     onInsert: useStable((i: number, p: LonLat) => (commit((all) => insert(all, i, p)), setSelected(drawing ? null : i))),
     onMove: useStable((i: number, p: LonLat) => commit((all) => move(all, i, p))),
-    onLink: useStable((i: number) => commit((all) => add(all, all.points[i], modeFor(sport, follow, anyway)))),
+    onLink: useStable((i: number) => {
+      const mode = modeFor(sport, follow, anyway)
+      if (!retrace) return commit((all) => add(all, all.points[i], mode))
+      // Toucher l'autre bout de la portion termine ; retoucher le dernier passage ne fait rien.
+      const [at, end, last] = [points[i], points[retrace.to], points[retrace.to - 1]]
+      if (at[0] === end[0] && at[1] === end[1]) return setDrawing(false)
+      if (at[0] !== last[0] || at[1] !== last[1]) commit((all) => via(all, retrace.to, at, mode))
+    }),
     onRemove: useStable((i: number) => commit((all) => remove(all, i))),
     onSelect: useStable((i: number | null) => (setSelected(i), setPicked(null), setStep(null))),
     onSlopeError: useStable(() => setSlopeError(true)),
@@ -1228,6 +1343,9 @@ export function App() {
         points={picking ? NOTHING : shown}
         legs={picking ? NOTHING : legs}
         drawing={drawing}
+        parting={parting}
+        portion={partShown}
+        retrace={retrace}
         bare={bare || scenic}
         selected={selected}
         base={base}
@@ -1251,7 +1369,7 @@ export function App() {
         controls={controls}
         judged={scenic || picking ? NOTHING : judged}
         spots={scenic || picking ? NOTHING : spots}
-        spot={scenic || picking ? -1 : spot}
+        spot={scenic || picking || partShown ? -1 : spot}
         known={known && !scenic}
         traces={traces}
         past={past && !scenic}
@@ -1293,6 +1411,12 @@ export function App() {
             <button className="link" onClick={() => setPlacing(false)}>Annuler</button>
           </p>
         )}
+        {retrace && (
+          <p className="notice" role="status">
+            Pose les passages dans l'ordre, entre les deux bouts.
+          </p>
+        )}
+        {chosenPart && <p className="notice" role="status">Touche ailleurs sur la trace pour ajuster.</p>}
         {routing && <p className="notice" role="status">Calcul de l'itinéraire…</p>}
         {tilted && reliefLoading && <p className="notice" role="status">Chargement du relief…</p>}
         {notice && (

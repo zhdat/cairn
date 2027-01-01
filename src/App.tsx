@@ -861,6 +861,7 @@ export function App() {
         keys={traced ? keyed : NOTHING}
         webcams={!scenic && layers.cams && layers.webcams.state === 'ok' ? layers.webcams.value : NO_CAMS}
         caves={!scenic && layers.holes && layers.caves.state === 'ok' ? layers.caves.value : NO_CAVES}
+        massifs={!scenic && layers.ranges && layers.massifs.state === 'ok' ? layers.massifs.value : NOTHING}
         relief={tilted}
         sun={scenery.shadows ? scenery.time : null}
         shadows={scenery.shadows}

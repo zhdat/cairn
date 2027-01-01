@@ -47,3 +47,24 @@ export function camIcon(): ImageData {
   ctx.fill()
   return ctx.getImageData(0, 0, w, h)
 }
+
+/** Nom écrit sur la carte. En image : le style n'a pas de police, et en charger une demanderait un service de plus. */
+export function nameIcon(name: string, color: string): ImageData {
+  const font = '600 27px system-ui, sans-serif'
+  const ctx = new OffscreenCanvas(1, 1).getContext('2d')!
+  ctx.font = font
+  const [w, h] = [Math.ceil(ctx.measureText(name).width) + 16, 44]
+  // Changer la taille remet le dessin à zéro, police comprise.
+  ctx.canvas.width = w
+  ctx.canvas.height = h
+  ctx.font = font
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 8
+  ctx.strokeStyle = '#fff'
+  ctx.strokeText(name, w / 2, h / 2)
+  ctx.fillStyle = color
+  ctx.fillText(name, w / 2, h / 2)
+  return ctx.getImageData(0, 0, w, h)
+}

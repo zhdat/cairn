@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Avalanche } from './avalanches'
-import { useCaves, useSeen, useWebcams } from './Conditions'
+import { useCaves, useMassifs, useSeen, useWebcams } from './Conditions'
 import type { LonLat } from './geo'
 import type { Base, PastState } from './mapProps'
 import { useParcours, type Bounds } from './parcours'
@@ -51,6 +51,8 @@ export function useLayers(sport: Sport, view: View | null) {
   const [holes, setHoles] = useState(false)
   const [caves, retryCaves] = useCaves(holes)
   const [calm, setCalm] = useState(false)
+  const [ranges, setRanges] = useState(false)
+  const [massifs, retryMassifs] = useMassifs(ranges)
   return {
     alpine, base, setBase,
     slopes, setSlopes, slopeWait, setSlopeLoading, slopeError, setSlopeError,
@@ -59,6 +61,7 @@ export function useLayers(sport: Sport, view: View | null) {
     seen, setSeen, reports, retryReports, reported, told, setTold,
     dangerOn, danger, setDanger, dangerState, setDangerState,
     cams, setCams, webcams, retryWebcams, holes, setHoles, caves, retryCaves, calm, setCalm,
+    ranges, setRanges, massifs, retryMassifs,
   }
 }
 export type Layers = ReturnType<typeof useLayers>

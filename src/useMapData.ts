@@ -2,8 +2,10 @@ import type * as maplibregl from 'maplibre-gl'
 import { useEffect, useRef } from 'react'
 import { closedData } from './closed'
 import { line, point, seenData, trackData } from './mapData'
+import { nameIcon } from './mapIcons'
 import type { MapProps } from './mapProps'
 import { setData, setFeatures, whenReady, type MapRef } from './mapReady'
+import { MASSIF_COLOR, massifData, massifImage } from './massifs'
 import { PATHS } from './parcours'
 import { quietData } from './quiet'
 import { reportFeatures } from './reports'
@@ -15,7 +17,7 @@ const FADE = 280
 
 /** La trace et les données posées sur la carte. Chaque source n'est remplie que si ce qu'elle montre change. */
 export function useMapData(mapRef: MapRef, props: MapProps) {
-  const { points, legs, selected, previews, bare, portion, rings, walks, webcams, caves, quiet, closed, parcours, judged, known, past, traces, spots, spot, seen, reports, day } = props
+  const { points, legs, selected, previews, bare, portion, rings, walks, webcams, caves, quiet, massifs, closed, parcours, judged, known, past, traces, spots, spot, seen, reports, day } = props
   useEffect(
     () => whenReady(mapRef, (m) => setData(m, 'track', trackData(points, legs, selected))),
     [points, legs, selected],
@@ -53,6 +55,14 @@ export function useMapData(mapRef: MapRef, props: MapProps) {
   useEffect(
     () => whenReady(mapRef, (m) => setFeatures(m, 'quiet', quietData(quiet))),
     [quiet],
+  )
+  useEffect(
+    () =>
+      whenReady(mapRef, (m) => {
+        for (const { id, name } of massifs) if (!m.hasImage(massifImage(id))) m.addImage(massifImage(id), nameIcon(name, MASSIF_COLOR), { pixelRatio: 2 })
+        setFeatures(m, 'massifs', massifData(massifs))
+      }),
+    [massifs],
   )
   useEffect(
     () => whenReady(mapRef, (m) => setFeatures(m, 'closed', closedData(closed))),

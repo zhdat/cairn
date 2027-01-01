@@ -4,6 +4,7 @@ import type { Async, Outing } from './Conditions'
 import { DangerLayer } from './DangerLayer'
 import { BaseChoice, Group, LayersPanel, More, Overlay } from './Layers'
 import { sumUp } from './layerGroup'
+import { MASSIF_COLOR } from './massifs'
 import type { Settings } from './method'
 import { PathLayers } from './PathLayers'
 import type { Zone } from './quiet'
@@ -39,7 +40,7 @@ export function LayersMenu({ layers, view, snow, scenic, bare, outing, settings,
   onKeys?: () => void
   onClose(): void
 }) {
-  const { alpine, base, setBase, slopes, setSlopes, known, setKnown, danger, setDanger, told, setTold, setSeen, calm, setCalm, barred, setBarred, closed, holes, setHoles, caves, retryCaves, cams, setCams, webcams, retryWebcams } = layers
+  const { alpine, base, setBase, slopes, setSlopes, known, setKnown, danger, setDanger, told, setTold, setSeen, calm, setCalm, barred, setBarred, closed, holes, setHoles, caves, retryCaves, cams, setCams, webcams, retryWebcams, ranges, setRanges, massifs, retryMassifs } = layers
   const relief = [
     { label: 'Pentes', on: slopes > 0, failed: layers.slopeError },
     // Course et vélo : aucune mention d'avalanche.
@@ -58,6 +59,7 @@ export function LayersMenu({ layers, view, snow, scenic, bare, outing, settings,
     { label: 'Signalements', on: told, failed: heard.state === 'error' },
     { label: 'Sentiers interdits', on: barred, failed: closed.state === 'error' },
     { label: 'Zones sensibles', on: calm, failed: quiet.state === 'error' },
+    { label: 'Massifs', on: ranges, failed: massifs.state === 'error' },
     { label: 'Grottes', on: holes, failed: caves.state === 'error' },
     { label: 'Webcams', on: cams, failed: webcams.state === 'error' },
   ]
@@ -163,6 +165,24 @@ export function LayersMenu({ layers, view, snow, scenic, bare, outing, settings,
           <More>
             <p>D'après Biodiv'Sports (LPO et gestionnaires d'espaces naturels). Une zone absente de la carte peut quand même être protégée.</p>
           </More>
+        </Overlay>
+        <Overlay label="Massifs" on={ranges} onChange={setRanges}>
+          {massifs.state === 'loading' && <p>Chargement…</p>}
+          {massifs.state === 'error' && (
+            <p>
+              Les contours n'ont pas pu se charger.{' '}
+              <button className="link" onClick={retryMassifs}>
+                Réessayer
+              </button>
+            </p>
+          )}
+          {massifs.state === 'ok' && (
+            <p>
+              <span className="path-key"><i style={{ background: MASSIF_COLOR }} />Limite de massif</span>
+              {alpine ? 'Découpage de Météo-France : un bulletin avalanche par massif. ' : 'Découpage de Météo-France. '}
+              Alpes, Pyrénées et Corse seulement.
+            </p>
+          )}
         </Overlay>
         <Overlay label="Grottes" on={holes} onChange={(on) => (setHoles(on), on && onTouch())}>
           {caves.state === 'loading' && <p>Chargement…</p>}

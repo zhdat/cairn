@@ -152,9 +152,9 @@ export function rate(
   return r
 }
 
-type Massif = { id: number; name: string; polygons: LonLat[][][] }
+export type Massif = { id: number; name: string; polygons: LonLat[][][] }
 
-const inside = ([x, y]: LonLat, ring: LonLat[]) => {
+export const inside = ([x, y]: LonLat, ring: LonLat[]) => {
   let odd = false
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [[xi, yi], [xj, yj]] = [ring[i], ring[j]]

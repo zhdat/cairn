@@ -47,7 +47,8 @@ même sans réseau. Elle montre la position sur la trace, le passage en cours et
 quand l'écran est allumé. L'analyse, le bulletin et la carte (jusqu'à 600 m autour de la trace) sont gardés sur le téléphone.
 Il faut le site en HTTPS. `/carte?complet` ouvre le site entier. Le hors ligne s'essaie avec `npm run build`, pas avec `npm run dev`.
 
-- `src/Phone.tsx` : sorties gardées, accueil et préparation ; `src/PhoneField.tsx` : la sortie sur le terrain ; `src/PhoneNow.tsx` : où j'en suis, heure limite, décision proche ; `src/PhoneChoose.tsx` : propositions ; `src/PhoneMap.tsx` : carte ; `src/notes.ts` : ce qu'on coche et l'avancée, par sortie
+- `src/Phone.tsx` : état des sorties gardées, préparation et onglets ; `src/PhoneTabs.tsx` : barre d'onglets du bas (Carte, Sorties, Créer, Traces, Plus), pages et lignes groupées ; `src/PhoneTrips.tsx` : sorties gardées et ajout ; `src/PhoneMore.tsx` : secours, aide, questions courantes et réglages ; `src/PhoneField.tsx` : la sortie sur le terrain ; `src/PhoneNow.tsx` : où j'en suis, heure limite, décision proche ; `src/PhoneChoose.tsx` : propositions ; `src/PhoneMap.tsx` : carte ; `src/notes.ts` : ce qu'on coche et l'avancée, par sortie
+- La carte reste ouverte sous les autres onglets, pour que le suivi continue ; une recherche lancée dans « Créer » se poursuit aussi, et une pastille signale les propositions trouvées
 - `src/trip.ts` : préparation, sauvegarde et jugement d'une sortie
 - `src/SendDialog.tsx`, `src/Scanner.tsx`, `src/transfer.ts` : QR code de l'ordinateur au téléphone ; `server/transfer.ts` garde la trace un jour, en mémoire, chiffrée (la clé n'est que dans le QR code)
 - `src/share.ts` : GPX vers l'application de la montre par le partage du téléphone, ou téléchargé quand le navigateur refuse (Chrome)
@@ -131,8 +132,7 @@ Il faut le site en HTTPS. `/carte?complet` ouvre le site entier. Le hors ligne s
 - `src/LayersMenu.tsx` : volet des calques, par groupes à déplier ; replié, un groupe dit ce qu'il affiche ou ce qui n'a pas pu se charger (`src/layerGroup.ts`) ; avec `src/SnowChoice.tsx`, `src/DangerLayer.tsx`, `src/PathLayers.tsx` et `src/AvalancheLayers.tsx` ; `src/Layers.tsx` : ses éléments communs (`src/thumbs` : vignettes, tirées de la carte) ; `src/Legends.tsx` : légendes
 - `src/Start.tsx` : écran de départ, sans trace ; sur ordinateur, `src/RecentTraces.tsx` y propose les dernières traces du compte (`src/recent.ts`), rien de plus n'étant gardé sur l'appareil
 - `src/watch.ts`, `src/WatchDialog.tsx` : envoi guidé vers la montre, étape par étape selon la marque ; à relire quand les applications des fabricants changent
-- `src/HelpDialog.tsx` : aide du téléphone, questions courantes
-- `src/Tour.tsx`, `src/tourPlace.ts` : tutoriel (première visite sur ordinateur et sur téléphone, première trace, première sortie sur téléphone), rouvert par le bouton « Aide » ; ses
+- `src/Tour.tsx`, `src/tourPlace.ts` : tutoriel (première visite sur ordinateur et sur téléphone, première trace, première sortie sur téléphone), rouvert par le bouton « Aide » (onglet « Plus » sur téléphone) ; ses
   textes sont à relire quand l'interface change
 - `src/shortcuts.ts`, `src/ShortcutsDialog.tsx` : raccourcis clavier, et leur liste (touche « ? »)
 - `src/Menu.tsx` : menu « Modifier » de la trace

@@ -13,8 +13,9 @@ import { newCode, readCode } from './vault'
 type View = 'home' | 'enter' | 'list' | 'privacy' | { code: string; replace: boolean }
 const date = (t: number) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })
 
-/** Fenêtre « Mes traces » : connexion, liste et réglages du compte. */
-export function AccountDialog({ current, linked, onOpen, onSaved, onClose }: {
+/** « Mes traces » : connexion, liste et réglages du compte. Une fenêtre, ou le contenu d'un onglet du téléphone avec `page`. */
+export function AccountDialog({ page = false, current, linked, onOpen, onSaved, onClose }: {
+  page?: boolean
   /** Trace affichée, prête à être enregistrée ; null s'il n'y en a pas. */
   current: (() => Content) | null
   /** Trace du compte d'où vient celle affichée. */
@@ -58,7 +59,7 @@ export function AccountDialog({ current, linked, onOpen, onSaved, onClose }: {
   }
   const go = (v: View) => (setError(null), setDone(null), setNoted(false), setTyped(''), setView(v))
   useEffect(() => {
-    box.current!.showModal()
+    box.current?.showModal()
     legal().then(setInfo, (e) => setInfo(e.message))
     if (signedIn()) void act(refresh)
   }, [])
@@ -183,12 +184,12 @@ export function AccountDialog({ current, linked, onOpen, onSaved, onClose }: {
             {button('Mettre à jour', () => save(linked), 'primary')}
             {button('Enregistrer à part', () => save())}
           </div>
-        ) : current && button('Enregistrer la trace affichée', () => save(), 'primary')}
+        ) : current && button(page ? 'Enregistrer la sortie ouverte' : 'Enregistrer la trace affichée', () => save(), 'primary')}
         {entries === null ? <p>{busy && 'Chargement…'}</p> : entries.length === 0 ? <p>Aucune trace enregistrée pour l'instant.</p> : (
           <ul>
             {entries.map((e) => (
               <li key={e.id}>
-                <button disabled={busy} aria-current={e.id === linked} onClick={() => act(async () => (onOpen(await load(e.id), e.id), box.current!.close()))}>
+                <button disabled={busy} aria-current={e.id === linked} onClick={() => act(async () => (onOpen(await load(e.id), e.id), box.current?.close()))}>
                   <b>{e.name}</b>
                   <small>{[`${km(e.distance)} km`, e.up !== null && `${metres(e.up)} m de montée`, date(e.updated)].filter(Boolean).join(' · ')}</small>
                 </button>
@@ -220,13 +221,28 @@ export function AccountDialog({ current, linked, onOpen, onSaved, onClose }: {
       </>
     )
 
+  const messages = (
+    <>
+      {error && <p className="problem" role="alert">{error}</p>}
+      <p role="status">{done}</p>
+    </>
+  )
+  if (page)
+    return (
+      <section className="send account">
+        <div>
+          {view !== 'list' && view !== 'home' && <h2>{title}</h2>}
+          {content}
+          {messages}
+        </div>
+      </section>
+    )
   return (
     <dialog ref={box} className="send account" aria-labelledby="account-title" onClose={onClose} onClick={(e) => e.target === box.current && box.current.close()}>
       <div>
         <h2 id="account-title">{title}</h2>
         {content}
-        {error && <p className="problem" role="alert">{error}</p>}
-        <p role="status">{done}</p>
+        {messages}
         <button className="link" onClick={() => box.current!.close()}>Fermer</button>
       </div>
     </dialog>

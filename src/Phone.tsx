@@ -1,4 +1,4 @@
-import { CircleQuestionMark, CircleUserRound, Upload, WandSparkles } from 'lucide-react'
+import { WandSparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { guideOf, type Content } from './account'
 import { AccountDialog } from './AccountDialog'
@@ -9,13 +9,15 @@ import { DayCompare } from './DayCompare'
 import type { Proposal } from './proposal'
 import { climb, simplify, type LonLat } from './geo'
 import { parseGpx } from './gpx'
-import { HelpDialog } from './HelpDialog'
 import { forgetNotes } from './notes'
 import { appKept, canStore } from './offline'
 import { lighten, partsOn } from './oneway'
 import { OutingPicker } from './OutingPicker'
 import { Choose } from './PhoneChoose'
 import { called, Field, weekday } from './PhoneField'
+import { More as MorePage } from './PhoneMore'
+import { Page, TabBar, type Tab } from './PhoneTabs'
+import { Trips } from './PhoneTrips'
 import { flush } from './reports'
 import { Rescue } from './Rescue'
 import { idOf } from './route'
@@ -25,7 +27,6 @@ import { toWatch } from './share'
 import { SportPicker } from './SportPicker'
 import { adopt, type Sport } from './sport'
 import { count } from './stats'
-import { GlassSwitch } from './theme'
 import { Tour, toured } from './Tour'
 import { clean, codeIn, receiveTrace, type Trace } from './transfer'
 import { alpine, forget, hear, inSeason, loadAll, MOST, opening, ordered, prepare, ROLES, sameDay, save, type Kept, type Role, type Trip } from './trip'
@@ -58,10 +59,19 @@ export function Phone() {
   const [draft, setDraft] = useState<Trace | null>(null)
   const [scanning, setScanning] = useState(false)
   const [rescue, setRescue] = useState(false)
-  const [help, setHelp] = useState<'help' | 'watch' | null>(null)
+  const [watch, setWatch] = useState(false)
   // Une trace arrivée par QR code passe avant la visite.
   const [tour, setTour] = useState(() => !toured('home') && !codeIn(location.hash))
-  const [creating, setCreating] = useState(asksCreate)
+  const [tab, setTab] = useState<Tab>(() => (asksCreate() ? 'create' : 'trips'))
+  /** Le formulaire reste en place une fois ouvert : changer d'onglet n'arrête pas une recherche. */
+  const [opened, setOpened] = useState(tab === 'create')
+  /** Le formulaire est rouvert par-dessus des propositions. */
+  const [creating, setCreating] = useState(false)
+  const [ask, setAsk] = useState<'tour' | 'watch' | null>(null)
+  const go = (t: Tab) => {
+    if (t === 'create') setOpened(true)
+    setTab(t)
+  }
   const [account, setAccount] = useState(false)
   const [more, setMore] = useState<More | null>(null)
   const [sport, setSport] = useState<Sport>('run')
@@ -82,7 +92,7 @@ export function Phone() {
       .then((all) => {
         const first = opening(all, localStorage.getItem(CURRENT), dayNow())
         setTrips((old) => (old.length ? old : all))
-        if (first) (setCurrent((old) => old ?? first.id), setOuting(outingOf(first)))
+        if (first) (setCurrent((old) => old ?? first.id), setOuting(outingOf(first)), setTab((old) => (old === 'create' ? old : 'map')))
         setLoaded(true)
       })
     return () => abort.current?.abort()
@@ -120,7 +130,7 @@ export function Phone() {
     addEventListener('online', send)
     return () => removeEventListener('online', send)
     // Se connecter peut débloquer un envoi.
-  }, [account])
+  }, [account, tab === 'traces'])
   const kept = trips.map((t) => t.id).join()
   useEffect(() => {
     if (!kept || !hearing) return
@@ -193,6 +203,7 @@ export function Phone() {
         if (!again) {
           if (replaced) await remove(replaced.id, [...trips.filter((o) => o.id !== replaced.id), t])
           show(t)
+          setTab('map')
           setDraft(null)
           setFound(null)
           // « Mettre à jour » n'est pas une nouvelle sortie.
@@ -240,8 +251,10 @@ export function Phone() {
     </p>
   )
   const scanner = scanning && <Scanner onCode={receive} onClose={() => setScanning(false)} />
-  const traces = account && (
+  /** Le compte, en onglet, ou en fenêtre quand un signalement demande de se connecter. */
+  const traces = (page: boolean) => (
     <AccountDialog
+      page={page}
       // Une trace venue de l'ordinateur y a plus de détails : ici, on n'enregistre qu'à part.
       current={trip && !draft ? () => contentOf(trip) : null}
       linked={null}
@@ -254,46 +267,34 @@ export function Phone() {
       onClose={() => setAccount(false)}
     />
   )
+  const drop = (t: Kept) => {
+    if (!confirm(`Supprimer « ${called(t)} » de ce téléphone ?`)) return
+    const rest = trips.filter((o) => o.id !== t.id)
+    void remove(t.id, rest)
+    const next = rest.find((o) => sameDay(o, t)) ?? rest[0]
+    if (t.id === trip?.id && next) show(next)
+  }
   if (!loaded) return null
-  if (creating)
-    return (
-      <main className="welcome short">
-        <Create
-          sport={sport}
-          sports={<SportPicker sport={sport} onChange={setSport} />}
-          multiday={false}
-          onClose={() => setCreating(false)}
-          onDone={(all, again) => (setCreating(false), setFound(all), setShown(0), setAsked(sport), setMore(() => again))}
-        />
-      </main>
-    )
-  if (found && more && !draft)
-    return (
-      <Choose
-        found={found}
-        shown={shown}
-        more={more}
-        onShow={setShown}
-        onFound={setFound}
-        onChoose={(p) => (setOuting({ day: Math.max(0, daysTo(p.date)), hour: 8 }), setDraft({ name: p.name, points: p.track, guide: p.guide, sport: asked }))}
-        onAgain={() => setCreating(true)}
-        onClose={() => setFound(null)}
-      />
-    )
-  if (trip && !draft)
-    return (
-      <>
-        {input}
-        {scanner}
-        {traces}
+  const elsewhere = !matchMedia('(display-mode: standalone)').matches && canStore()
+  const choosing = found !== null && more !== null && !creating
+  const onMap = tab === 'map' && !draft
+  return (
+    <div className="shell">
+      {input}
+      {/* La carte reste ouverte sous les autres onglets, pour ne perdre ni le suivi ni le cadrage. Une seule à la fois : celle des
+          propositions la remplace, deux cartes pèseraient trop sur un téléphone. */}
+      {trip && !(choosing && tab === 'create') && (
         <Field
           key={`${trip.id}|${trip.line.length}`}
           trip={trip}
           trips={trips}
+          front={onMap}
+          ask={ask}
+          onAsked={() => setAsk(null)}
           onSwitch={show}
           days={(answers) => <DayCompare line={trip.line} sport={trip.sport ?? (inSeason(trip) ? 'ski' : 'hike')} back={trip.back} outing={outing} each={trip.each} answers={answers} onPick={setOuting} />}
           step={step}
-          notice={message}
+          notice={onMap && message}
           outing={<OutingPicker outing={outing} onChange={setOuting} />}
           onChange={(patch) => change(trip.id, patch)}
           onUpdate={() => run(trip)}
@@ -303,27 +304,94 @@ export function Phone() {
             if (done !== 'cancelled') count('Export GPX')
             return done
           }}
-          onImport={() => file.current!.click()}
-          onScan={() => setScanning(true)}
-          onCreate={() => setCreating(true)}
           onAccount={() => setAccount(true)}
-          onForget={() => {
-            if (!confirm(`Supprimer « ${trip.name} » de ce téléphone ?`)) return
-            const next = trips.find((t) => t.id !== trip.id && sameDay(t, trip)) ?? trips.find((t) => t.id !== trip.id)
-            void remove(trip.id, trips.filter((t) => t.id !== trip.id))
-            if (next) show(next)
-          }}
         />
-      </>
-    )
-  const elsewhere = !matchMedia('(display-mode: standalone)').matches && canStore()
-  return (
-    <main className="welcome short">
-      {input}
-      {scanner}
-      {traces}
-      {draft ? (
-        <>
+      )}
+      {tab === 'map' && !trip && (
+        <Page title="Carte">
+          <p>Aucune sortie sur ce téléphone pour l'instant. Une fois préparée, elle s'ouvre ici, même sans réseau.</p>
+          <button className="primary" onClick={() => go('create')}>
+            <WandSparkles size={20} />
+            Créer un itinéraire
+          </button>
+          <button className="link" onClick={() => go('trips')}>J'ai déjà un itinéraire</button>
+          {message}
+        </Page>
+      )}
+      {tab === 'trips' && (
+        <Page title="Sorties">
+          {message}
+          <Trips
+            trips={trips}
+            current={trip?.id ?? null}
+            busy={step !== null}
+            onOpen={(t) => {
+              if (t.id !== trip?.id) show(t)
+              setTab('map')
+            }}
+            onForget={drop}
+            onCreate={() => go('create')}
+            onScan={() => setScanning(true)}
+            onImport={() => file.current!.click()}
+          />
+          {elsewhere && <p className="hint">Ajoute Cairn à ton écran d'accueil et ouvre-le de là : une sortie préparée dans le navigateur peut ne pas s'y retrouver.</p>}
+          {!canStore() && <p className="problem">Adresse sans HTTPS : ni la position ni le hors ligne ne fonctionneront ici.</p>}
+        </Page>
+      )}
+      {opened && !choosing && (
+        <Page title="Créer" hidden={tab !== 'create'}>
+          {message}
+          <Create
+            sport={sport}
+            sports={<SportPicker sport={sport} onChange={setSport} />}
+            multiday={false}
+            onClose={found ? () => setCreating(false) : undefined}
+            onDone={(all, again) => (setCreating(false), setFound(all), setShown(0), setAsked(sport), setMore(() => again))}
+          />
+        </Page>
+      )}
+      {choosing && tab === 'create' && (
+        <Choose
+          found={found}
+          shown={shown}
+          more={more}
+          onShow={setShown}
+          onFound={setFound}
+          onChoose={(p) => (setOuting({ day: Math.max(0, daysTo(p.date)), hour: 8 }), setDraft({ name: p.name, points: p.track, guide: p.guide, sport: asked }))}
+          onAgain={() => setCreating(true)}
+          onClose={() => setFound(null)}
+        />
+      )}
+      {tab === 'traces' && (
+        <Page title="Mes traces">
+          {message}
+          {traces(true)}
+        </Page>
+      )}
+      {tab === 'more' && (
+        <Page title="Plus">
+          {message}
+          <MorePage
+            onRescue={() => setRescue(true)}
+            // Avec une sortie ouverte, c'est elle qu'on envoie.
+            onWatch={() => (trip ? (setTab('map'), setAsk('watch')) : setWatch(true))}
+            onTour={() => (trip ? (setTab('map'), setAsk('tour')) : (setTab('trips'), setTour(true)))}
+          />
+        </Page>
+      )}
+      <TabBar tab={tab} news={found ? 'create' : null} onTab={go} />
+      {draft && (
+        <main className="page modal">
+          <button
+            className="cancel"
+            onClick={() => {
+              abort.current?.abort()
+              setStep(null)
+              setDraft(null)
+            }}
+          >
+            {found && tab === 'create' ? 'Voir les autres itinéraires' : 'Annuler'}
+          </button>
           <h1>{draft.name}</h1>
           <OutingPicker outing={outing} onChange={setOuting} />
           <p>L'analyse{alpine(draft) && ', le bulletin'} et la carte autour de la trace vont être gardés sur ce téléphone. Compte quelques dizaines de Mo, de préférence en Wi-Fi. Tu pourras ensuite envoyer l'itinéraire vers ta montre.</p>
@@ -349,50 +417,14 @@ export function Phone() {
           <button className="primary" disabled={step !== null || !place} onClick={() => run(draft)}>
             {step ?? 'Préparer la sortie'}
           </button>
-          <button
-            className="link"
-            onClick={() => {
-              abort.current?.abort()
-              setStep(null)
-              setDraft(null)
-            }}
-          >
-            {found ? 'Voir les autres itinéraires' : 'Annuler'}
-          </button>
-        </>
-      ) : (
-        <>
-          <h1>Cairn</h1>
-          {rescue && <Rescue onClose={() => setRescue(false)} />}
-          <p>Trouve un itinéraire, prépare-le chez toi, puis suis-le sur ton téléphone, même sans réseau, ou sur ta montre.</p>
-          <button className="primary to-create" onClick={() => setCreating(true)}>
-            <WandSparkles size={20} />
-            Créer un itinéraire
-          </button>
-          <button className="second to-import" onClick={() => file.current!.click()}>
-            <Upload size={20} />
-            Importer un GPX
-          </button>
-          <button className="second" onClick={() => setAccount(true)}>
-            <CircleUserRound size={20} />
-            Mes traces
-          </button>
-          <button className="second help-button" onClick={() => setHelp('help')}>
-            <CircleQuestionMark size={20} />
-            Aide
-          </button>
-          <p>Itinéraire préparé sur un ordinateur ? Touche-y « Envoyer sur le téléphone », à côté du nom de la trace, puis <button className="link" onClick={() => setScanning(true)}>scanne le QR code</button>.</p>
-          {elsewhere && <p>Ajoute d'abord Cairn à ton écran d'accueil et ouvre-le de là : une sortie préparée dans le navigateur peut ne pas s'y retrouver.</p>}
-          <button className="link" onClick={() => setRescue(true)}>Secours : appeler et donner ma position</button>
-          {!canStore() && <p className="problem">Adresse sans HTTPS : ni la position ni le hors ligne ne fonctionneront ici.</p>}
-          <GlassSwitch />
-          <a href="/carte?complet">Ouvrir le site complet</a>
-          {help === 'help' && <HelpDialog onWatch={() => setHelp('watch')} onTour={() => (setHelp(null), setTour(true))} onClose={() => setHelp((h) => (h === 'help' ? null : h))} />}
-          {help === 'watch' && <WatchDialog onClose={() => setHelp(null)} />}
-          {tour && !scanning && !account && <Tour id="home" onClose={() => setTour(false)} />}
-        </>
+          {message}
+        </main>
       )}
-      {message}
-    </main>
+      {scanner}
+      {account && traces(false)}
+      {rescue && <Rescue line={trip?.line} onClose={() => setRescue(false)} />}
+      {watch && <WatchDialog onClose={() => setWatch(false)} />}
+      {tour && !trip && tab === 'trips' && !draft && !scanning && <Tour id="home" onClose={() => setTour(false)} />}
+    </div>
   )
 }

@@ -97,7 +97,8 @@ export function Create({ sport, sports, multiday, onClose, onDone }: {
   sports: ReactNode
   /** Propose aussi plusieurs jours en bivouac, à la randonnée. */
   multiday: boolean
-  onClose(): void
+  /** Absent quand il n'y a rien derrière : premier écran d'un onglet du téléphone. */
+  onClose?(): void
   onDone(found: Proposal[], more: More): void
 }) {
   const [ask, setAsk] = useState(() => lastAsk())
@@ -212,12 +213,14 @@ export function Create({ sport, sports, multiday, onClose, onDone }: {
         void run()
       }}
     >
-      <header>
-        <button type="button" className="icon" onClick={onClose} aria-label="Retour" title="Retour">
-          <ArrowLeft size={20} />
-        </button>
-        <h3>Créer un itinéraire</h3>
-      </header>
+      {onClose && (
+        <header>
+          <button type="button" className="icon" onClick={onClose} aria-label="Retour" title="Retour">
+            <ArrowLeft size={20} />
+          </button>
+          <h3>Créer un itinéraire</h3>
+        </header>
+      )}
       <fieldset disabled={step !== null}>
         {sports}
         {multiday && sport === 'hike' && <Pick label="Sortie" value={bivouac ? 'trek' : 'day'} options={[['day', 'À la journée', Sun], ['trek', 'Bivouac', Tent]]} onChange={(v) => set('bivouac')(v === 'trek')} />}

@@ -39,6 +39,11 @@ export function reliefGap(relief: Relief, sport: Sport, { metres, up }: Measure)
   return 0
 }
 
+/** Poids de cet écart dans la note d'un essai : deux beaux sommets ne doivent pas faire oublier qu'on a demandé du plat. */
+export const RELIEF_WEIGHT = 4
+/** Ce que coûte la montée en cherchant un chemin, en mètres de plat par mètre de dénivelé. */
+export const CLIMB_COST: Record<Relief, number> = { any: 0, flat: 12, hilly: 5, steep: 0 }
+
 /** Distance que représente la demande. La montée supposée dépend du relief voulu. */
 export function guessed({ sport, goal, relief }: Request): number {
   const [flat, steep] = RISE[sport]

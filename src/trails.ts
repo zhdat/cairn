@@ -97,6 +97,15 @@ export function build(cells: Cell[], box = WORLD, loaded = WORLD, running = fals
   return { nodes, edges, from, cut, signs, parks, running }
 }
 
+/** Rend la montée coûteuse : `weight` mètres de chemin par mètre de dénivelé, dans les deux sens puisqu'on ignore lequel sera pris. */
+export function avoidClimbs(net: Network, ele: (p: { lon: number; lat: number }) => number | null, weight: number) {
+  const z = net.nodes.map(([lon, lat]) => ele({ lon, lat }))
+  for (const e of net.edges) {
+    const [a, b] = [z[e.a], z[e.b]]
+    if (a !== null && b !== null && e.metres) e.cost *= 1 + (weight * Math.abs(b - a)) / e.metres
+  }
+}
+
 const PER_DEGREE = 4
 export function cellsOf([w, s, e, n]: Box): string[] {
   const out: string[] = []

@@ -26,8 +26,9 @@ export const rough = (door: LonLat, path: { at: LonLat }[], loop: boolean) => {
 
 /**
  * Suites de lieux depuis `door` : tous ceux de `via`, et jusqu'à deux d'`extras` pour approcher `metres`. Les plus prometteuses d'abord.
+ * `away` : ce qui éloigne une suite de la demande, en plus de sa longueur (relief).
  */
-export function tours<T extends Stop>(door: LonLat, via: T[], extras: T[], metres: number, loop: boolean, max: number): T[][] {
+export function tours<T extends Stop>(door: LonLat, via: T[], extras: T[], metres: number, loop: boolean, max: number, away: (path: T[], metres: number) => number = () => 0): T[][] {
   const far = (path: T[]) => rough(door, path, loop)
   const bases = orders(via).sort((a, b) => far(a) - far(b)).slice(0, 2)
   /** Au meilleur endroit de la suite. */
@@ -39,7 +40,7 @@ export function tours<T extends Stop>(door: LonLat, via: T[], extras: T[], metre
     const two = one.filter((p) => far(p) < metres * 0.8).flatMap((p) => extras.filter((x) => !p.includes(x)).map((x) => insert(p, x)))
     return [base, ...one, ...two]
   })
-  const value = (path: T[]) => 2 * Math.abs(Math.log(far(path) / metres)) - 0.3 * path.reduce((s, x) => s + (via.includes(x) ? 0 : x.weight), 0)
+  const value = (path: T[]) => 2 * Math.abs(Math.log(far(path) / metres)) - 0.3 * path.reduce((s, x) => s + (via.includes(x) ? 0 : x.weight), 0) + away(path, far(path))
   const uses = new Map<T, number>()
   const done = new Set<string>()
   const kept: T[][] = []

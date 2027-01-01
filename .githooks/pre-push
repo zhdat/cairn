@@ -1,0 +1,36 @@
+#!/bin/sh
+# Contrôles rapides avant un push, en parallèle. À lancer aussi avec « npm run verifier ».
+# Ils portent sur les fichiers du dossier, modifications non commitées comprises. La CI refait tout, build compris.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+# Git donne une ligne par branche envoyée. Supprimer une branche ne demande aucun contrôle.
+if [ -n "$1" ]; then
+	sent=
+	while read -r _ sha _; do
+		case $sha in *[!0]*) sent=1 ;; esac
+	done
+	[ -n "$sent" ] || exit 0
+fi
+
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+
+run() {
+	name=$1
+	shift
+	if "$@" >"$logs/$name" 2>&1; then
+		echo "✓ $name"
+	else
+		cut -c1-300 "$logs/$name" | tail -n 80
+		echo "✗ $name"
+		return 1
+	fi
+}
+
+run lint npm run lint & lint=$!
+run types npx --no-install tsc --noEmit & types=$!
+run tests npm test & tests=$!
+
+status=0
+for pid in $lint $types $tests; do wait "$pid" || status=1; done
+exit $status

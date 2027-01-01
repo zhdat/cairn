@@ -163,7 +163,8 @@ Il faut le site en HTTPS. `/carte?complet` ouvre le site entier. Le hors ligne s
 - `src/method.ts` : méthodes de réduction MRD, MRE et MRP, verdict en chaque point
 - `src/summary.ts` : verdict en une ligne, visible dans tous les onglets (sur ordinateur, sauf « Neige », qui donne le détail)
 - `src/known.ts` : itinéraires d'hiver connus (Fondation Petzl, flux IGN), assemblage des morceaux
-- `src/massifs.json` : contours officiels 2026 (data.gouv.fr, « Archive des bulletins avalanches », Licence Ouverte 2.0)
+- `src/massifs.json` : contours officiels 2026 (data.gouv.fr, « Archive des bulletins avalanches », Licence Ouverte 2.0) : Alpes, Pyrénées et Corse.
+  `src/massifs.ts` : calque « Massifs », contours et noms (écrits en images, le style n'a pas de police)
 - `server/bra.ts` : relais vers l'API Météo-France, cache de 10 min (branché par `server/vite.ts` en développement)
 - `server/main.ts` : serveur de production, fichiers et relais
 - `src/Conditions.tsx` : chargement du relief, de la météo et des bulletins

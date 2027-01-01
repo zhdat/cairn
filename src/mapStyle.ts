@@ -4,6 +4,7 @@ import { CLPA } from './clpa'
 import { PLAN, SLOPES, tiles } from './ign'
 import { KNOWN } from './known'
 import { NOTHING, seenData, trackData } from './mapData'
+import { MASSIF_COLOR } from './massifs'
 import { AGAINST_PAINT } from './oneway'
 import { QUIET_COLOR } from './quiet'
 import { RELIEF, RELIEF_ZOOM, SHADE, SHADE_SIZE, SHADE_ZOOM } from './relief'
@@ -57,6 +58,7 @@ export const mapStyle = (): maplibregl.StyleSpecification => ({
       attribution: 'CLPA © <a href="https://www.avalanches.fr">INRAE</a>, <a href="https://www.georisques.gouv.fr">Géorisques</a>',
     },
     quiet: { type: 'geojson', data: NOTHING, attribution: 'Zones sensibles © <a href="https://biodiv-sports.fr">Biodiv\'Sports</a> (LPO)' },
+    massifs: { type: 'geojson', data: NOTHING, attribution: 'Massifs © <a href="https://www.data.gouv.fr">Météo-France</a>' },
     closed: { type: 'geojson', data: NOTHING, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
     relief: {
       type: 'raster-dem',
@@ -117,6 +119,15 @@ export const mapStyle = (): maplibregl.StyleSpecification => ({
     { id: 'past', type: 'raster', source: 'past', layout: { visibility: 'none' }, paint: { ...STEADY, 'raster-opacity': 0.45 } },
     { id: 'quiet', type: 'fill', source: 'quiet', filter: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false], paint: { 'fill-color': QUIET_COLOR, 'fill-opacity': 0.25 } },
     { id: 'quiet-edge', type: 'line', source: 'quiet', paint: { 'line-color': QUIET_COLOR, 'line-width': 2, 'line-dasharray': [3, 1.5] } },
+    // Trait plein : deux massifs voisins ont le même bord, et des pointillés dessinés deux fois se combleraient.
+    ...[['massifs-casing', '#fff', 2.5], ['massifs', MASSIF_COLOR, 1]].map(([id, color, width]): maplibregl.LineLayerSpecification => ({
+      id: id as string,
+      type: 'line',
+      source: 'massifs',
+      filter: ['!=', ['geometry-type'], 'Point'],
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': color as string, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, width as number, 12, (width as number) * 2.2] },
+    })),
     { id: 'known', type: 'raster', source: 'known', layout: { visibility: 'none' }, paint: STEADY },
     // Comme sur l'image de l'IGN : même bleu, passages délicats en pointillés.
     ...[false, true].map((tricky): maplibregl.LineLayerSpecification => ({
@@ -140,6 +151,8 @@ export const mapStyle = (): maplibregl.StyleSpecification => ({
         'line-width': ['interpolate', ['linear'], ['zoom'], 6, id === 'parcours' ? 1.5 : 3, 13, id === 'parcours' ? 3.5 : 6.5],
       },
     })),
+    // De loin, les noms qui se chevauchent sont omis.
+    { id: 'massifs-names', type: 'symbol', source: 'massifs', filter: ['has', 'image'], layout: { 'icon-image': ['get', 'image'] } },
     {
       id: 'spot-casing',
       type: 'line',

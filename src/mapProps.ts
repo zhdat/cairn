@@ -6,6 +6,7 @@ import type { LonLat } from './geo'
 import type { Judged } from './hazard'
 import type { Place } from './ign'
 import type { Lieu } from './lieux'
+import type { MassifArea } from './massifs'
 import type { Bounds, Parcours } from './parcours'
 import type { Night } from './proposal'
 import type { Zone } from './quiet'
@@ -79,6 +80,8 @@ export type MapProps = {
   past: boolean
   /** Zones sensibles pour la faune à montrer. */
   quiet: Zone[]
+  /** Massifs dont on trace le contour et le nom. */
+  massifs: MassifArea[]
   /** Sentiers interdits au public. */
   closed: ClosedPath[]
   /** Avalanches signalées à afficher. */

@@ -14,10 +14,11 @@ et mets-la à jour dans le même commit quand un comportement change.
 
 ## Repères
 
+- `index.html` : accueil (présentation) ; `carte.html` : l'application, à l'adresse `/carte`.
 - `src/App.tsx` : assemblage du site ; l'état vit dans des hooks `src/use*.ts` par sujet (`useAnalysis` : risque, `useLayers` : calques, `usePortion` : modifier une partie).
 - `src/MapView.tsx` : carte ; `src/mapStyle.ts` (calques), `src/mapPointer.ts` (gestes et édition), `src/useMap*.ts` (mises à jour).
 - `src/Vigilance.tsx` : neige ; `src/WeatherTable.tsx` : météo ; `src/style.css` importe `src/styles/`, dans un ordre qui compte.
-- `src/Phone.tsx` : **application distincte** pour le téléphone. Toute évolution visible : se demander si elle la concerne aussi. `src/PhoneField.tsx` : l'écran du terrain. `/?complet` y ouvre le site entier.
+- `src/Phone.tsx` : **application distincte** pour le téléphone. Toute évolution visible : se demander si elle la concerne aussi. `src/PhoneField.tsx` : l'écran du terrain. `/carte?complet` y ouvre le site entier.
 - `src/generate.ts` (sorties à la journée, une méthode par fichier `src/*Outings.ts`), `src/bivouac.ts` (plusieurs jours), `src/sights.ts` (intérêt d'un parcours) : création d'itinéraires.
 - `src/method.ts`, `src/hazard.ts`, `src/danger.ts` : risque d'avalanche.
 - `server/main.ts` : production ; `server/vite.ts` : mêmes relais en développement. Une nouvelle route `/api` se branche dans les deux.

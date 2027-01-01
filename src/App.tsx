@@ -7,6 +7,7 @@ import { CompareDialog } from './CompareDialog'
 import { nextOuting, startTime, useQuiet, useSticky } from './Conditions'
 import { ContactDialog } from './ContactDialog'
 import { Create, Details, Proposals, Stages, type More as Search } from './Create'
+import { asksCreate, forgetEntry } from './entry'
 import { createCursor } from './cursor'
 import { DANGER } from './dangerTile'
 import { DayCompare } from './DayCompare'
@@ -112,7 +113,8 @@ export function App() {
   const [wish, setWish] = useState(initial.anyway === true)
   const anyway = plan.modes.includes('bikeAny') || (wish && !plan.modes.includes('bike'))
   const [drawing, setDrawing] = useState(false)
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(asksCreate)
+  useEffect(forgetEntry, [])
   /** `open` : on les compare sur la carte, la trace en cours est mise de côté. */
   const [proposals, setProposals] = useState<{ found: Proposal[]; shown: number; more: Search; sport: Sport; open: boolean } | null>(null)
   const picking = !creating && proposals?.open === true
@@ -138,7 +140,7 @@ export function App() {
   // Ordinateur : panneau latéral et profil sur la carte. Téléphone : volet, le profil y est un onglet.
   const wide = useMedia('(min-width: 900px)')
   const [chosen, setTab] = useState<(typeof TABS)[number][0]>('profile')
-  const [snap, setSnap] = useState<Snap>('peek')
+  const [snap, setSnap] = useState<Snap>(creating ? 'full' : 'peek')
   const [strip, setStrip] = useState(true)
   const [layersOpen, setLayersOpen] = useState(false)
   const [sending, setSending] = useState(false)

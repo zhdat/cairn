@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 28 13 7l6 10 3-4 8 15z' fill='%231b64be'/></svg>" />
+    <!-- iPhone, depuis l'écran d'accueil : la page passe sous l'heure et la batterie, au lieu d'une bande noire. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <title>Cairn : itinéraires de montagne, pentes, neige et météo</title>
+    <!-- Nom sous l'icône de l'écran d'accueil de l'iPhone, à la place du titre. -->
+    <meta name="apple-mobile-web-app-title" content="Cairn" />
+    <!-- Aperçu du lien partagé. L'image et l'adresse, qui dépendent du domaine, sont ajoutées par server/share.ts. -->
+    <meta name="description" content="Prépare ta sortie en montagne, de l'idée au terrain : itinéraire, pentes, neige, météo et plan B, même sans réseau." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Cairn" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:title" content="Cairn : prépare ta sortie en montagne" />
+    <meta property="og:description" content="Itinéraire, pentes, neige, météo et plan B, de l'idée au terrain, même sans réseau. Ski de rando, rando, trail et vélo." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Cairn",
+        "description": "Préparation de sorties en montagne en France : itinéraire, pentes, neige, météo et suivi sans réseau.",
+        "applicationCategory": "SportsApplication",
+        "operatingSystem": "Web",
+        "inLanguage": "fr",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      <h1>Cairn : prépare ta sortie en montagne</h1>
+      <p>Cairn a besoin de JavaScript pour afficher la carte. <a href="/">Découvrir ce que fait Cairn</a></p>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,6 +1,6 @@
 /** Partage des liens et moteurs de recherche : tout ce qui demande une adresse absolue. */
 
-const PAGES = ['/', '/decouvrir']
+const PAGES = ['/', '/carte']
 
 /** Adresse du site (ORIGIN), ou rien si elle manque ou est incorrecte. */
 export function siteOrigin(origin: string | undefined): string | undefined {
@@ -29,7 +29,7 @@ export const robots = (origin: string) => `User-agent: *\nAllow: /\n\nSitemap: $
 export const sitemap = (origin: string) =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${PAGES.map((p) => `  <url><loc>${origin}${p}</loc></url>\n`).join('')}</urlset>\n`
 
-/** Présente la vidéo de la page « Découvrir » aux moteurs de recherche. */
+/** Présente la vidéo de la page d'accueil aux moteurs de recherche. */
 export function videoTags(origin: string | undefined): string {
   if (!origin) return ''
   const video = {

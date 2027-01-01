@@ -45,7 +45,7 @@ confidentialité annonce Google Drive et deux mois au plus (30 jours, puis 30 jo
 Une autre application s'ouvre sur téléphone : importer un GPX, préparer la sortie avec du réseau, puis la rouvrir sur le terrain,
 même sans réseau. Elle montre la position sur la trace, le passage en cours et le suivant. La position n'est lue que
 quand l'écran est allumé. L'analyse, le bulletin et la carte (jusqu'à 600 m autour de la trace) sont gardés sur le téléphone.
-Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essaie avec `npm run build`, pas avec `npm run dev`.
+Il faut le site en HTTPS. `/carte?complet` ouvre le site entier. Le hors ligne s'essaie avec `npm run build`, pas avec `npm run dev`.
 
 - `src/Phone.tsx` : sorties gardées, accueil et préparation ; `src/PhoneField.tsx` : la sortie sur le terrain ; `src/PhoneNow.tsx` : où j'en suis, heure limite, décision proche ; `src/PhoneChoose.tsx` : propositions ; `src/PhoneMap.tsx` : carte ; `src/notes.ts` : ce qu'on coche et l'avancée, par sortie
 - `src/trip.ts` : préparation, sauvegarde et jugement d'une sortie
@@ -66,9 +66,11 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 
 ## Partage et référencement
 
-- `index.html` : titre, description et textes de l'aperçu ; `public/partage.png` : image des liens partagés (1200 × 630)
-- `decouvrir.html`, `src/decouvrir.css` : page de présentation (`/decouvrir`, ou `/decouvrir.html` en développement), avec le style de l'application ;
-  à relire quand les fonctions changent. Vidéo : `public/cairn.mp4` (H.264, 720p) et son image d'attente `public/cairn-video.jpg`
+- `index.html`, `src/accueil.css` : accueil (`/`, et `/decouvrir`, son ancienne adresse), une présentation avec le style de l'application ;
+  à relire quand les fonctions changent. Vidéo : `public/cairn.mp4` (H.264, 720p) et son image d'attente `public/cairn-video.jpg`.
+  Une icône d'écran d'accueil, un QR code de trace ou `/?complet` passent directement à `/carte` : ne pas retirer ce renvoi, des téléphones en dépendent
+- `carte.html` : l'application (`/carte`) ; `/carte#creer` l'ouvre sur la création d'itinéraire (`src/entry.ts`)
+- `public/partage.png` : image des liens partagés (1200 × 630)
 - `server/range.ts` : envoi de la vidéo par morceaux, exigé par Safari
 - `server/share.ts` : ce qui dépend du domaine (`ORIGIN`) : adresse canonique, image, `robots.txt` et `sitemap.xml`. Sans `ORIGIN`, le site
   demande à ne pas être référencé

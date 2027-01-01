@@ -20,3 +20,5 @@ export const daysTo = (date: string, from = today()) => Math.round((Date.parse(d
 export const tooFar = (start: string, from = today()) => daysTo(start.slice(0, 10), from) > LAST_FORECAST
 /** Date AAAA-MM-JJ dans `n` jours. */
 export const inDays = (n: number, from = today()) => new Date(Date.parse(from) + n * 86400_000).toISOString().slice(0, 10)
+/** « 3 février » */
+export const longDay = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Europe/Paris' })

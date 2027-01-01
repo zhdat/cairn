@@ -1,4 +1,4 @@
-import { type LonLat } from './geo'
+import type { LonLat } from './geo'
 import type { Guide } from './guide'
 import { idOf } from './route'
 import type { Sport } from './sport'

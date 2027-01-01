@@ -5,11 +5,11 @@ import { robots, shareTags, siteOrigin, sitemap } from './share.ts'
 const origin = 'https://cairn.example.fr'
 
 it('écrit des adresses absolues, propres à chaque page', () => {
-  const tags = shareTags(origin, '/decouvrir')
-  expect(tags).toContain('rel="canonical" href="https://cairn.example.fr/decouvrir"')
+  const tags = shareTags(origin, '/carte')
+  expect(tags).toContain('rel="canonical" href="https://cairn.example.fr/carte"')
   expect(tags).toContain('property="og:image" content="https://cairn.example.fr/partage.png"')
   expect(robots(origin)).toContain('Sitemap: https://cairn.example.fr/sitemap.xml')
-  expect(sitemap(origin)).toContain('<loc>https://cairn.example.fr/decouvrir</loc>')
+  expect(sitemap(origin)).toContain('<loc>https://cairn.example.fr/carte</loc>')
 })
 
 it('n\'écrit rien sans adresse du site, ou si elle est incorrecte', () => {

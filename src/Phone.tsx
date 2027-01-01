@@ -4,6 +4,7 @@ import { guideOf, type Content } from './account'
 import { AccountDialog } from './AccountDialog'
 import { nextOuting, startTime, type Outing } from './Conditions'
 import { Create, type More } from './Create'
+import { asksCreate, forgetEntry } from './entry'
 import { DayCompare } from './DayCompare'
 import type { Proposal } from './proposal'
 import { climb, simplify, type LonLat } from './geo'
@@ -60,7 +61,7 @@ export function Phone() {
   const [help, setHelp] = useState<'help' | 'watch' | null>(null)
   // Une trace arrivée par QR code passe avant la visite.
   const [tour, setTour] = useState(() => !toured('home') && !codeIn(location.hash))
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(asksCreate)
   const [account, setAccount] = useState(false)
   const [more, setMore] = useState<More | null>(null)
   const [sport, setSport] = useState<Sport>('run')
@@ -73,6 +74,7 @@ export function Phone() {
   const [notice, setNotice] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
   const file = useRef<HTMLInputElement>(null)
+  useEffect(forgetEntry, [])
   useEffect(() => {
     if (import.meta.env.PROD) navigator.serviceWorker?.register('/sw.js').catch(console.error)
     loadAll()
@@ -385,7 +387,7 @@ export function Phone() {
           <button className="link" onClick={() => setRescue(true)}>Secours : appeler et donner ma position</button>
           {!canStore() && <p className="problem">Adresse sans HTTPS : ni la position ni le hors ligne ne fonctionneront ici.</p>}
           <GlassSwitch />
-          <a href="/?complet">Ouvrir le site complet</a>
+          <a href="/carte?complet">Ouvrir le site complet</a>
           {help === 'help' && <HelpDialog onWatch={() => setHelp('watch')} onTour={() => (setHelp(null), setTour(true))} onClose={() => setHelp((h) => (h === 'help' ? null : h))} />}
           {help === 'watch' && <WatchDialog onClose={() => setHelp(null)} />}
           {tour && !scanning && !account && <Tour id="home" onClose={() => setTour(false)} />}

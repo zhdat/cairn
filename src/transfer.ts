@@ -35,7 +35,7 @@ export async function sendTrace({ name, points, guide, sport, back, pace, wrong 
   const res = await fetch('/api/transfer', { method: 'POST', body, signal })
   if (!res.ok) throw new Error(res.status === 413 ? 'Trace trop longue pour être envoyée ainsi : exporte-la en GPX.' : "La trace n'a pas pu être envoyée.")
   // Après le « # », rien n'est envoyé au serveur par le navigateur.
-  return `${location.origin}/#sortie=${(await res.json()).id}.${key}`
+  return `${location.origin}/carte#sortie=${(await res.json()).id}.${key}`
 }
 
 /** Code et clé contenus dans une adresse lue ; null si elle ne vient pas de Cairn. */

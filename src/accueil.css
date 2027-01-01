@@ -1,4 +1,4 @@
-/* Page de présentation (decouvrir.html) : les couleurs et le verre de l'application, sur sa carte. Elle défile, contrairement à l'application. */
+/* Page de présentation (index.html), l'accueil du site : les couleurs et le verre de l'application, sur sa carte. Elle défile, contrairement à l'application. */
 @import '@fontsource/ibm-plex-sans/latin-400.css';
 @import '@fontsource/ibm-plex-sans/latin-600.css';
 @import './style.css';
@@ -7,7 +7,7 @@
 html, body { height: auto; overflow: visible; touch-action: auto; }
 body { position: static; font-size: 17px; line-height: 1.55; }
 /* Un élément fixe et non un fond fixe, que l'iPhone ne sait pas faire. */
-.backdrop { position: fixed; z-index: -1; inset: 0; background: url('./thumbs/decouvrir.jpg') center / cover; }
+.backdrop { position: fixed; z-index: -1; inset: 0; background: url('./thumbs/accueil.jpg') center / cover; }
 .page { display: grid; gap: 16px; max-width: 920px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px 16px; }
 .panel { padding: 28px; border-radius: 26px; background-color: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow); }
 .panel h1 { margin: 0 0 12px; font-size: clamp(32px, 6vw, 48px); font-weight: 600; line-height: 1.1; text-wrap: balance; }
@@ -17,6 +17,8 @@ body { position: static; font-size: 17px; line-height: 1.55; }
 .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; font-weight: 600; }
 .brand img { border-radius: 9px; }
 .page .primary { display: inline-flex; align-items: center; justify-content: center; min-height: 50px; margin-top: 20px; padding: 0 28px; border-radius: 25px; font-weight: 600; text-decoration: none; }
+.ways { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; }
+.ways a:not(.primary) { margin-top: 20px; padding: 12px 0; }
 .film { padding: 10px; }
 .film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 17px; background: #101a24; }
 .film figcaption { padding: 10px 10px 4px; color: var(--muted); font-size: 14.5px; }

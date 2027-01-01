@@ -39,8 +39,8 @@ const pack = (body: Buffer) => ({
 const origin = siteOrigin(process.env.ORIGIN)
 // Ce que le serveur ajoute à l'en-tête de chaque page.
 const heads: Record<string, string> = {
-  'index.html': shareTags(origin, '/') + umamiTag(process.env),
-  'decouvrir.html': shareTags(origin, '/decouvrir') + videoTags(origin),
+  'index.html': shareTags(origin, '/') + videoTags(origin),
+  'carte.html': shareTags(origin, '/carte') + umamiTag(process.env),
 }
 // Tout est lu au démarrage : seuls ces chemins exacts peuvent être servis.
 const files = new Map(
@@ -54,7 +54,9 @@ const files = new Map(
     }),
 )
 files.set('/', files.get('/index.html')!)
-files.set('/decouvrir', files.get('/decouvrir.html')!)
+files.set('/carte', files.get('/carte.html')!)
+// Ancienne adresse de l'accueil, déjà partagée.
+files.set('/decouvrir', files.get('/index.html')!)
 if (origin) {
   files.set('/robots.txt', { type: 'text/plain; charset=utf-8', body: Buffer.from(robots(origin)), packed: undefined })
   files.set('/sitemap.xml', { type: 'application/xml; charset=utf-8', body: Buffer.from(sitemap(origin)), packed: undefined })

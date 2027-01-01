@@ -8,6 +8,7 @@ npm run dev            # http://localhost:5173
 npm run dev -- --host  # accessible sur le même Wi-Fi (sans HTTPS : ni position, ni hors ligne)
 npm run lint
 npm test
+npm run verifier       # lint, types et tests en parallèle ; relancé avant chaque push (.githooks, activé par npm install)
 npm run build
 ```
 

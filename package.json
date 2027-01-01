@@ -11,7 +11,9 @@
     "sentiers": "node server/sentiers.ts",
     "signalements": "node server/signalements.ts",
     "test": "vitest run",
-    "lint": "oxlint --deny-warnings"
+    "lint": "oxlint --deny-warnings",
+    "verifier": "sh .githooks/pre-push",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.1",

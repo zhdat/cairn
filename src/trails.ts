@@ -1,4 +1,4 @@
-import type { Cell, Park } from '../server/chemins'
+import { GROUND, type Cell, type Park } from '../server/chemins'
 import { around, type Box } from './areas'
 import { distance, type LonLat } from './geo'
 
@@ -12,10 +12,15 @@ const COST = [1, 1.1, 2, 5, 14]
 /** Réduction sur un itinéraire balisé : aucun, local, GR. */
 const MARKED = [1, 0.6, 0.5]
 const ROAD = 3
+/** Terrain abandonné ou envahi : à éviter pour tout le monde. */
+const NEGLECTED = 3
+/** En courant, l'état du sentier compte autant que son balisage. Dans l'ordre de `GROUND` ; un sentier balisé est au moins entretenu un peu. */
+const RUN = [1, 1.2, 2, 2.5, 5]
+const RUN_MARKED = [1, 1.2, 1.3, 2.5, 5]
 /** Nœuds ajoutés sur les longs sentiers, pour pouvoir s'y arrêter. */
 const STEP = 250
 
-type Edge = { a: number; b: number; path: LonLat[]; metres: number; cost: number; road: boolean; marked: boolean; names: string[]; /** Nature de la voie, de 0 (sentier) à 4 (route). */ kind: number; hard: boolean; /** Nom propre de la voie. */ title: string | null }
+type Edge = { a: number; b: number; path: LonLat[]; metres: number; cost: number; road: boolean; marked: boolean; names: string[]; /** Nature de la voie, de 0 (sentier) à 4 (route). */ kind: number; hard: boolean; /** Terrain difficile ou mal entretenu. */ rough: boolean; /** Ni balisage ni information sur l'état. */ unsure: boolean; /** Nom propre de la voie. */ title: string | null }
 export type Network = {
   nodes: LonLat[]
   edges: Edge[]
@@ -26,12 +31,14 @@ export type Network = {
   /** Couleur du balisage, par nom d'itinéraire. */
   signs: Map<string, string>
   parks: Park[]
+  /** Calculé pour courir. */
+  running: boolean
 }
 
 const WORLD: Box = [-180, -90, 180, 90]
 const within = ([x, y]: LonLat, [w, s, e, n]: Box) => x >= w && x <= e && y >= s && y <= n
-/** `box` : ce qui n'y passe pas est laissé de côté, sauf les sentiers balisés. `loaded` : au-delà, on ne sait pas ce qu'il y a. */
-export function build(cells: Cell[], box = WORLD, loaded = WORLD): Network {
+/** `running` : préférer les sentiers où l'on peut courir. `box` : ce qui n'y passe pas est laissé de côté, sauf les sentiers balisés. `loaded` : au-delà, on ne sait pas ce qu'il y a. */
+export function build(cells: Cell[], box = WORLD, loaded = WORLD, running = false): Network {
   const cut = new Set<string>()
   const ways = new Map<number, { way: Cell['ways'][number]; names: string[]; title: string | null; points: LonLat[] }>()
   const signs = new Map(cells.flatMap((c) => Object.entries(c.signs ?? {})))
@@ -74,17 +81,20 @@ export function build(cells: Cell[], box = WORLD, loaded = WORLD): Network {
       if (a !== b) {
         const road = way.k >= ROAD
         // Un GR qui suit une route reste une route.
-        const cost = metres * COST[way.k] * (road ? Math.max(0.75, MARKED[way.m]) : MARKED[way.m]) * (way.hard ? 1.5 : 1)
+        // Sans `g`, la région date d'avant : on ne pénalise pas ce qu'on n'a pas lu.
+        const ground = way.g ?? GROUND.smooth
+        const state = running ? (way.m ? RUN_MARKED : RUN)[ground] : Math.max(way.hard ? 1.5 : 1, ground === GROUND.neglected ? NEGLECTED : 1)
+        const cost = metres * COST[way.k] * (road ? Math.max(0.75, MARKED[way.m]) : MARKED[way.m]) * state
         from[a].push(edges.length)
         from[b].push(edges.length)
-        edges.push({ a, b, path, metres, cost, road, marked: way.m > 0, names, kind: way.k, hard: way.hard, title })
+        edges.push({ a, b, path, metres, cost, road, marked: way.m > 0, names, kind: way.k, hard: way.hard, rough: ground >= GROUND.rough, unsure: ground === GROUND.unknown && !way.m, title })
       }
       path = [points[i]]
       metres = 0
     }
   }
   const parks = cells.flatMap((c) => c.parks ?? []).filter((p) => within([p.at[0] / 1e6, p.at[1] / 1e6], box))
-  return { nodes, edges, from, cut, signs, parks }
+  return { nodes, edges, from, cut, signs, parks, running }
 }
 
 const PER_DEGREE = 4
@@ -96,7 +106,7 @@ export function cellsOf([w, s, e, n]: Box): string[] {
 }
 
 /** Tous les chemins autour d'un point. */
-export async function loadNetwork(at: LonLat, metres: number, signal: AbortSignal): Promise<Network> {
+export async function loadNetwork(at: LonLat, metres: number, signal: AbortSignal, running = false): Promise<Network> {
   const box = around(at, metres)
   const cells = await Promise.all(
     cellsOf(box).map(async (c): Promise<Cell> => {
@@ -111,13 +121,13 @@ export async function loadNetwork(at: LonLat, metres: number, signal: AbortSigna
   )
   const corners = [box.slice(0, 2), box.slice(2)].map((c) => c.map((v) => Math.floor(v * PER_DEGREE)))
   const loaded: Box = [corners[0][0], corners[0][1], corners[1][0] + 1, corners[1][1] + 1].map((v) => v / PER_DEGREE) as Box
-  return build(cells, box, loaded)
+  return build(cells, box, loaded, running)
 }
 
-/** Nœud le plus proche, hors route ; un sentier balisé est préféré à un autre un peu plus proche. */
-export function nearest(net: Network, at: LonLat, metres: number, { marked = false, road = false } = {}): number | null {
+/** Nœud le plus proche, hors route ; un sentier balisé est préféré à un autre un peu plus proche ; `sure` : en courant, un sentier douteux ne sert qu'à défaut. */
+export function nearest(net: Network, at: LonLat, metres: number, { marked = false, road = false, sure = false } = {}): number | null {
   const [w, s, e, n] = around(at, metres)
-  let [best, score] = [null as number | null, metres]
+  let [best, score] = [null as number | null, Infinity]
   net.nodes.forEach((p, i) => {
     if (p[0] < w || p[0] > e || p[1] < s || p[1] > n) return
     const d = distance(p, at)
@@ -125,7 +135,8 @@ export function nearest(net: Network, at: LonLat, metres: number, { marked = fal
     const own = net.from[i].map((k) => net.edges[k])
     const sign = own.some((x) => x.marked && !x.road)
     if (marked ? !sign : !road && own.every((x) => x.road)) return
-    const value = sign ? d * 0.5 : d
+    const doubtful = sure && net.running && own.every((x) => x.rough || x.unsure)
+    const value = (sign ? d * 0.5 : d) + (doubtful ? metres : 0)
     if (value < score) [best, score] = [i, value]
   })
   return best
@@ -183,13 +194,13 @@ export function explore(net: Network, start: number, limit: number, { used, goal
   return { cost, metres, poor, by }
 }
 
-export type Quality = { /** Parts, de 0 à 1. */ marked: number; road: number; /** GR et sentiers les plus suivis. */ names: string[] }
+export type Quality = { /** Parts, de 0 à 1. */ marked: number; road: number; /** Terrain difficile ou mal entretenu. */ rough: number; /** État inconnu, sans balisage. */ unsure: number; /** GR et sentiers les plus suivis. */ names: string[] }
 /** Relie des nœuds dans l'ordre, en évitant de repasser par le même chemin. null s'il en manque un morceau. */
 export function link(net: Network, stops: number[], limit: number): { legs: LonLat[][]; quality: Quality } | null {
   const used = new Set<number>()
   const legs: LonLat[][] = []
   const names = new Map<string, number>()
-  let [total, marked, road] = [0, 0, 0]
+  let [total, marked, road, rough, unsure] = [0, 0, 0, 0, 0]
   for (let i = 1; i < stops.length; i++) {
     const { by } = explore(net, stops[i - 1], limit, { used, goal: stops[i] })
     const own: LonLat[][] = []
@@ -202,6 +213,8 @@ export function link(net: Network, stops: number[], limit: number): { legs: LonL
       total += e.metres
       if (e.marked) marked += e.metres
       if (e.road) road += e.metres
+      if (e.rough) rough += e.metres
+      if (e.unsure) unsure += e.metres
       for (const name of e.names) names.set(name, (names.get(name) ?? 0) + e.metres)
       n = e.b === n ? e.a : e.b
     }
@@ -209,7 +222,7 @@ export function link(net: Network, stops: number[], limit: number): { legs: LonL
     legs.push(own.toReversed().flatMap((p, j) => (j ? p.slice(1) : p)))
   }
   const followed = [...names].filter(([name, m]) => m > 1000 && !name.includes('?')).sort((a, b) => Number(b[0].startsWith('GR')) - Number(a[0].startsWith('GR')) || b[1] - a[1])
-  return { legs, quality: { marked: marked / total, road: road / total, names: followed.slice(0, 3).map(([n]) => n) } }
+  return { legs, quality: { marked: marked / total, road: road / total, rough: rough / total, unsure: unsure / total, names: followed.slice(0, 3).map(([n]) => n) } }
 }
 
 export type Known = { name: string; /** Nœuds et tronçons dans l'ordre de marche. */ nodes: number[]; edges: number[]; closed: boolean; metres: number; quality: Quality }
@@ -305,7 +318,7 @@ function walk(net: Network, name: string, group: number[], around: Map<number, n
   // Un raccourci ignoré a pu couper le reste en deux.
   if (edges.length !== group.reduce((s, k) => s + times.get(k)!, 0)) return null
   const part = (test: (e: Edge) => boolean) => edges.reduce((s, k) => s + (test(net.edges[k]) ? net.edges[k].metres : 0), 0) / metres
-  return { name, nodes, edges, closed: !line, metres, quality: { marked: part((e) => e.marked), road: part((e) => e.road), names: [] } }
+  return { name, nodes, edges, closed: !line, metres, quality: { marked: part((e) => e.marked), road: part((e) => e.road), rough: part((e) => e.rough), unsure: part((e) => e.unsure), names: [] } }
 }
 
 /** Trace d'une suite de tronçons, à partir du nœud de rang `start` pour une boucle. */

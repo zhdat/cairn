@@ -120,6 +120,7 @@ describe('Valhalla', () => {
     traceOk = false
     expect((await go())[1]).toEqual([6.005, 45.001])
     expect(roadCost([{ use: 'road', length: 1 }, { use: 'track', length: 2 }, { length: 1 }])).toBe(8)
+    expect(roadCost([{ use: 'path', length: 1, sac_scale: 2 }, { use: 'path', length: 1, sac_scale: 3 }, { use: 'path', length: 1, sac_scale: 4 }])).toBe(6)
   })
   it('repère les bouts à contresens et réunit ceux qui se suivent', () => {
     const edge = (i: number, forward: boolean, traversability: string) => ({ forward, traversability, begin_shape_index: i, end_shape_index: i + 1 })

@@ -152,10 +152,11 @@ export function plausible(path: LonLat[], a: LonLat, b: LonLat): boolean {
 
 type Call = (path: string, body: object) => Promise<Response>
 
-/** Longueur ressentie d'une variante : un kilomètre de route y compte triple. */
-export function roadCost(edges: { use?: string; length: number }[]): number {
+/** Longueur ressentie d'une variante : un kilomètre de route y compte triple, un passage T3 double, au-delà ou impraticable triple. */
+export function roadCost(edges: { use?: string; length: number; sac_scale?: number; surface?: string }[]): number {
   const off = new Set(['footway', 'path', 'track', 'steps', 'pedestrian', 'bridleway', 'mountain_bike'])
-  return edges.reduce((sum, e) => sum + e.length * (off.has(e.use ?? '') ? 1 : 3), 0)
+  const weight = ({ use = '', sac_scale = 0, surface }: (typeof edges)[number]) => (!off.has(use) || sac_scale > 3 || surface === 'impassable' ? 3 : sac_scale === 3 ? 2 : 1)
+  return edges.reduce((sum, e) => sum + e.length * weight(e), 0)
 }
 
 type Way = { forward?: boolean; traversability?: string; begin_shape_index: number; end_shape_index: number }
@@ -231,7 +232,7 @@ export async function findRoute(
   }
   if (options.length === 1) return simplify(options[0].path, 1)
 
-  // Trail : on garde la variante qui emprunte le moins de route.
+  // Trail : on garde la variante qui emprunte le moins de route et de passages difficiles.
   onDraft?.(simplify(options[0].path, 1))
   let best = { cost: Infinity, path: options[0].path }
   for (const o of options) {
@@ -241,7 +242,7 @@ export async function findRoute(
         encoded_polyline: o.shape,
         ...COSTING.trail,
         shape_match: 'walk_or_snap',
-        filters: { attributes: ['edge.use', 'edge.length'], action: 'include' },
+        filters: { attributes: ['edge.use', 'edge.length', 'edge.sac_scale', 'edge.surface'], action: 'include' },
       })
       const edges = r.ok ? (await r.json()).edges : null
       const cost = edges?.length ? roadCost(edges) : Infinity

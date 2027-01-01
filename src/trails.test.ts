@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isClosed, kindOf, toCell, type Element } from '../server/chemins'
+import { GROUND, groundOf, isClosed, kindOf, toCell, type Element } from '../server/chemins'
 import type { LonLat } from './geo'
 import { avalancheSeason, daysTo, inDays, tooFar } from './season'
 import { build, cellsOf, explore, link, nearest, tracing, waymarked } from './trails'
@@ -32,7 +32,39 @@ describe('chemins', () => {
   it('suit le GR plutôt que la route, même plus long', () => {
     const { legs, quality } = link(net, [a, b], 5000)!
     expect(legs[0]).toContainEqual(UP)
-    expect(quality).toEqual({ marked: 1, road: 0, names: ['GR 5'] })
+    expect(quality).toEqual({ marked: 1, road: 0, rough: 0, unsure: 0, names: ['GR 5'] })
+  })
+  it('lit l’état du terrain, et ne prend pas un sentier sans description pour un bon sentier', () => {
+    const of = (t: Record<string, string>) => groundOf({ highway: 'path', ...t })
+    expect(of({})).toBe(GROUND.unknown)
+    expect(of({ name: 'Sentier' })).toBe(GROUND.unknown)
+    expect(of({ highway: 'track' })).toBe(GROUND.smooth)
+    expect(of({ sac_scale: 'mountain_hiking', trail_visibility: 'good' })).toBe(GROUND.fair)
+    expect(of({ trail_visibility: 'good' })).toBe(GROUND.fair)
+    expect(of({ highway: 'track', smoothness: 'horrible' })).toBe(GROUND.rough)
+    expect([{ overgrown: 'yes' }, { trail_visibility: 'bad', surface: 'ground' }, { obstacle: 'vegetation' }].map((t) => of(t as unknown as Record<string, string>))).toEqual([4, 4, 4])
+    expect(of({ overgrown: 'no', surface: 'ground' })).toBe(GROUND.smooth)
+  })
+  it('en courant, préfère un bon chemin plus long à un sentier douteux', () => {
+    const go = (running: boolean, tags: Record<string, string>) => {
+      const n = build([toCell([way(1, { highway: 'path', ...tags }, A, B), way(2, { highway: 'track' }, A, UP, B)])], undefined, undefined, running)
+      const { legs, quality } = link(n, [A, B].map((p) => nearest(n, p, 50)!), 5000)!
+      return { long: legs[0].some((p) => p.join() === UP.join()), quality }
+    }
+    expect(go(true, {}).long).toBe(true)
+    expect(go(false, {})).toMatchObject({ long: false, quality: { unsure: 1, rough: 0 } })
+    expect(go(true, { sac_scale: 'hiking' }).long).toBe(false)
+    expect(go(false, { overgrown: 'yes' }).long).toBe(true)
+  })
+  it('en courant, ne vise un sentier douteux qu’à défaut', () => {
+    const cells = [toCell([way(1, { highway: 'path' }, at(0), at(1)), way(2, { highway: 'track' }, at(3), at(4))])]
+    const aim = (running: boolean, metres: number, sure = true) => {
+      const n = build(cells, undefined, undefined, running)
+      return n.nodes[nearest(n, at(1), metres, { sure })!]
+    }
+    expect([aim(false, 500), aim(true, 500), aim(true, 100)]).toEqual([at(1), at(3), at(1)])
+    // Un lieu demandé reste où il est.
+    expect(aim(true, 500, false)).toEqual(at(1))
   })
   it('revient par un autre chemin quand il y en a un', () => {
     const { legs } = link(net, [a, b, a], 5000)!

@@ -1,0 +1,40 @@
+/* Au-dessus de la mention des sources, qui doit rester lisible. */
+.wide .legend { bottom: calc(var(--bottom) + 40px); }
+.wide .snow-date { bottom: calc(var(--bottom) + 76px); }
+.wide .sun-bar { bottom: calc(var(--bottom) + 58px); }
+.wide .layers { bottom: calc(var(--bottom) + 40px); max-height: calc(100dvh - var(--bottom) - 108px); }
+
+/* Téléphone */
+.sheet { position: absolute; inset: auto 0 0; z-index: 4; padding: 0 16px; border-radius: 18px 18px 0 0; transition: height 0.2s ease-out; }
+.dragging { transition: none; }
+@media (prefers-reduced-motion: reduce) { .sheet { transition: none; } }
+.handle { flex: none; align-self: stretch; order: -3; height: 22px; touch-action: none; cursor: grab; }
+.handle::before { content: ''; display: block; width: 40px; height: 4px; margin: auto; border-radius: 2px; background: var(--line); }
+/* Volet réduit : d'abord les chiffres et les onglets. */
+.narrow dl { order: -2; margin-top: 0; }
+.narrow dt { font-size: 12px; }
+.narrow dd { font-size: 20px; }
+.narrow .tabs { order: -1; margin-top: 2px; }
+.narrow .head { margin-top: 8px; }
+.narrow .sport { margin-top: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.narrow .analysis { margin: 0 -16px; padding-inline: 16px; }
+.narrow .toolbar { position: absolute; left: 50%; bottom: calc(var(--sheet) + 8px); z-index: 3; max-width: calc(100% - 16px); translate: -50% 0; transition: bottom 0.2s ease-out; }
+.narrow:not([data-tab='profile']) .sheet:not(.short) :is(.head, .sport) { display: none; }
+.narrow .legend { top: 64px; right: 12px; bottom: auto; flex-wrap: wrap; width: fit-content; gap: 0 8px; font-size: 12px; }
+.narrow .snow-date { top: 98px; bottom: auto; }
+.narrow .notices { top: 102px; }
+.narrow:has(.snow-date) .notices { top: 136px; }
+.narrow:has(.legend .mark) .snow-date { top: 118px; }
+.narrow:has(.legend .mark) .notices { top: 120px; }
+.narrow:has(.legend .mark):has(.snow-date) .notices { top: 154px; }
+/* Avec les couleurs de la trace, la légende tient sur trois lignes. */
+.narrow:not(.phone):has(.legend .trace) .snow-date { top: 136px; }
+.narrow:not(.phone):has(.legend .trace) .notices { top: 138px; }
+.narrow:not(.phone):has(.legend .trace):has(.snow-date) .notices { top: 172px; }
+.narrow .search { flex: 1 1 auto; }
+/* La mention des sources passe à gauche des boutons ; on zoome avec les doigts. */
+.narrow .map .maplibregl-ctrl-bottom-right > :is(.maplibregl-ctrl-attrib, .maplibregl-ctrl-scale) { position: absolute; right: 64px; margin: 0; }
+.narrow .map .maplibregl-ctrl-attrib { bottom: 38px; box-sizing: border-box; width: max-content; max-width: calc(100vw - 76px); }
+.narrow .map .maplibregl-ctrl-scale { bottom: 10px; }
+@media (pointer: coarse) { .narrow .map .maplibregl-ctrl-group:has(.maplibregl-ctrl-zoom-in) { display: none; } }
+.narrow .layers { inset: auto 0 0; z-index: 6; width: auto; max-height: 72dvh; border-radius: 20px 20px 0 0; }

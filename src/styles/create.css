@@ -129,7 +129,10 @@
 .stages .card button:hover { text-decoration: underline; }
 .night { padding: 3px 9px; border: 2px solid #fff; border-radius: 9px; background: #5b2a86; color: #fff; font: 600 13px/1.2 'IBM Plex Sans', sans-serif; white-space: nowrap; box-shadow: 0 1px 5px rgb(0 0 0 / 0.4); pointer-events: none; }
 .night.park { background: #1757ac; }
-.welcome .create { overflow: visible; margin: 0; padding: 0; }
+.page .create { overflow: visible; margin: 0; }
+.page .create .primary { bottom: calc(var(--tabs) + 10px); }
+/* La page est grise : les choix y prennent le fond des cadres. */
+.page .create { padding: 16px; border-radius: 14px; background: var(--surface); }
 /* Dernières traces : des lignes à lire, pas des boutons au même rang que « Créer ». */
 .start > .link { justify-self: center; min-height: 32px; font-size: 14px; }
 .recent { display: grid; gap: 4px; margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }

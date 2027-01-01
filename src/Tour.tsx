@@ -35,11 +35,11 @@ const STEPS: Record<TourId, Step[]> = {
   ],
   home: [
     { title: 'Bienvenue sur Cairn', text: 'Cairn t\'aide à trouver un itinéraire, à vérifier ce qui t\'attend et à le suivre, sur ton téléphone ou ta montre. Tu n\'as pas besoin d\'ordinateur.' },
-    { at: '.welcome .to-create', title: '1. Trouver un itinéraire', text: 'Décris la sortie que tu veux : Cairn te propose des parcours, et tu choisis celui qui te plaît.' },
+    { at: '.tabbar .to-create', title: '1. Trouver un itinéraire', text: 'Dans l\'onglet « Créer », décris la sortie que tu veux : Cairn te propose des parcours, et tu choisis celui qui te plaît.' },
     { title: '2. Préparer la sortie', text: 'Choisis le jour, puis touche « Préparer la sortie ». La carte et l\'analyse sont gardées sur ton téléphone, pour t\'en servir même sans réseau.' },
     { title: '3. L\'envoyer vers ta montre', text: 'Une fois la sortie prête, ouvre le volet du bas et touche « Envoyer vers ma montre ». Cairn te guide pas à pas selon ta marque. Pas de montre ? Ton téléphone suffit.' },
-    { at: '.welcome .to-import', title: 'Tu as déjà un itinéraire ?', text: 'Importe le fichier GPX qu\'on t\'a envoyé, ou retrouve une trace de ton compte dans « Mes traces ».' },
-    { at: '.help-button', title: 'Besoin d\'aide ?', text: 'Ce bouton répond aux questions courantes et rouvre ce tutoriel à tout moment.' },
+    { at: '.page .to-import', title: 'Tu as déjà un itinéraire ?', text: 'Importe le fichier GPX qu\'on t\'a envoyé, ou retrouve une trace de ton compte dans l\'onglet « Traces ».' },
+    { at: '.tabbar .to-more', title: 'Besoin d\'aide ?', text: 'Cet onglet répond aux questions courantes et rouvre ce tutoriel à tout moment.' },
   ],
   field: [
     { title: 'Ta sortie est sur ce téléphone', text: 'Voici ce que tu verras sur le terrain.' },
@@ -52,7 +52,8 @@ const STEPS: Record<TourId, Step[]> = {
     { at: '.map-buttons [aria-label="Signaler un endroit"]', title: 'Signaler un endroit', text: 'Un danger, ou l\'état de la neige ? Préviens les autres utilisateurs de Cairn.' },
     { at: '.now .risk-line', title: 'Risque d\'avalanche', text: 'Le résumé de l\'analyse. Avant de partir, ouvre le volet et touche « Mettre à jour » tant que tu as du réseau. C\'est une aide : elle ne dit jamais qu\'un parcours est sûr.' },
     { at: '.phone .to-contact', inside: true, title: 'Prévenir un proche', text: 'Prépare un message avec ton itinéraire et l\'heure à partir de laquelle s\'inquiéter. C\'est toi qui l\'envoies.' },
-    { at: '.help-button', title: 'Besoin d\'aide ?', text: 'Ce bouton répond aux questions courantes et rouvre ce tutoriel à tout moment.' },
+    { at: '.tabbar .to-trips', title: 'Tes sorties', text: 'Retrouve ici les sorties gardées, ajoute un repli, ou supprime celles qui sont finies.' },
+    { at: '.tabbar .to-more', title: 'Besoin d\'aide ?', text: 'Cet onglet répond aux questions courantes et rouvre ce tutoriel à tout moment.' },
   ],
 }
 

@@ -65,7 +65,6 @@
 .plans :is(small, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plans small { font-size: 12px; color: var(--muted); }
 .plans span { font-size: 14px; font-weight: 600; }
-.phone .analysis > h3:has(+ .others) { margin-top: 20px; }
 
 /* Comparaison des prochains jours */
 .days { margin: 18px 0; }

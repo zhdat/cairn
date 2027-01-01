@@ -1,4 +1,4 @@
-import { Ban, ChartNoAxesColumn, CircleQuestionMark, CircleUserRound, LocateFixed, Mountain, QrCode, RefreshCw, Trash2, TriangleAlert, Upload, UserCheck, WandSparkles, Watch } from 'lucide-react'
+import { Ban, ChartNoAxesColumn, LocateFixed, Mountain, RefreshCw, TriangleAlert, UserCheck, Watch } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ContactDialog } from './ContactDialog'
 import { createCursor } from './cursor'
@@ -8,7 +8,6 @@ import type { LonLat } from './geo'
 import { portions, widen } from './guide'
 import { GuideView } from './GuideView'
 import type { Passage } from './hazard'
-import { HelpDialog } from './HelpDialog'
 import { JudgedKey } from './JudgedKey'
 import { METHOD, savedMethod } from './method'
 import { CHECKED, note, noted, REACHED } from './notes'
@@ -31,7 +30,6 @@ import { toWatch } from './share'
 import { Sheet, type Snap } from './Sheet'
 import { paceOf, SPORTS, type Sport } from './sport'
 import { sector, SECTORS, TooLong } from './terrain'
-import { GlassSwitch } from './theme'
 import { Tour, toured } from './Tour'
 import { alpine, assess, inSeason, outdated, ROLES, sameDay, type Kept, type Role, type Trip } from './trip'
 import { usePosition } from './usePosition'
@@ -47,10 +45,15 @@ const now = () => new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' 
 export const weekday = (start: string) => new Date(`${start.slice(0, 10)}T12:00Z`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', timeZone: 'UTC' })
 export const called = (t: { name: string }) => t.name.trim() || 'Sans nom'
 
-export function Field({ trip, trips, step, notice, outing, days, onSwitch, onChange, onUpdate, onReported, onWatch, onImport, onScan, onCreate, onAccount, onForget }: {
+export function Field({ trip, trips, front, ask, onAsked, step, notice, outing, days, onSwitch, onChange, onUpdate, onReported, onWatch, onAccount }: {
   trip: Kept
   /** Toutes les sorties gardées, celle-ci comprise. */
   trips: Kept[]
+  /** L'onglet de la carte est devant ; sinon une page la recouvre, et le suivi continue dessous. */
+  front: boolean
+  /** Ce que l'onglet « Plus » demande d'ouvrir ici. */
+  ask: 'tour' | 'watch' | null
+  onAsked(): void
   step: string | null
   notice: React.ReactNode
   outing: React.ReactNode
@@ -60,11 +63,7 @@ export function Field({ trip, trips, step, notice, outing, days, onSwitch, onCha
   onUpdate(): void
   onReported(notice: string | null): void
   onWatch(marks: { name: string; at: LonLat }[]): ReturnType<typeof toWatch>
-  onImport(): void
-  onScan(): void
-  onCreate(): void
   onAccount(): void
-  onForget(): void
 }) {
   const { line } = trip
   const [settings, setSettings] = useState(savedMethod)
@@ -152,7 +151,13 @@ export function Field({ trip, trips, step, notice, outing, days, onSwitch, onCha
   const [snap, setSnap] = useState<Snap>('peek')
   // Qui s'est déjà situé sur une trace connaît l'application.
   const [tour, setTour] = useState(() => !locate && !toured('field'))
-  const [help, setHelp] = useState<'help' | 'watch' | null>(null)
+  const [watch, setWatch] = useState(false)
+  useEffect(() => {
+    if (!ask) return
+    if (ask === 'watch') setWatch(true)
+    else (setSnap('peek'), setTour(true))
+    onAsked()
+  }, [ask])
   const [slopes, setSlopes] = useState(false)
   const [cursor] = useState(createCursor)
   const [picked, setPicked] = useState<number | null>(null)
@@ -160,8 +165,11 @@ export function Field({ trip, trips, step, notice, outing, days, onSwitch, onCha
   const card = useRef<HTMLDivElement>(null)
   const [peek, setPeek] = useState(190)
   useEffect(() => {
-    const o = new ResizeObserver(() => card.current && setPeek(card.current.offsetHeight + 22))
+    // Le volet descend jusqu'en bas de l'écran, sous la barre d'onglets : réduit, il doit la dépasser.
+    const bar = document.querySelector<HTMLElement>('.tabbar')!
+    const o = new ResizeObserver(() => card.current && setPeek(card.current.offsetHeight + 22 + bar.offsetHeight))
     o.observe(card.current!)
+    o.observe(bar)
     return () => o.disconnect()
   }, [])
   const parts = useMemo(() => (trip.guide ? portions(trip.guide.marks, line).map((p) => widen(p, line.length)) : []), [trip.guide, line])
@@ -197,7 +205,7 @@ export function Field({ trip, trips, step, notice, outing, days, onSwitch, onCha
   const old = season && !later ? outdated(trip, now()) : null
 
   return (
-    <div className="app narrow phone">
+    <div className="app narrow phone" inert={!front}>
       <PhoneMap
         asides={asides} quiet={quiet} closed={barred ? (trip.closed ?? undefined) : undefined} against={against} line={path} judged={judged} spot={halo} slopes={slopes} fix={fix} following={following} target={target}
         cursor={cursor} points={line} others={otherLines} stops={stands}
@@ -231,11 +239,6 @@ export function Field({ trip, trips, step, notice, outing, days, onSwitch, onCha
         </button>
         <button className="sos" onClick={() => setRescue(true)} aria-label="Secours">SOS</button>
       </div>
-      {snap === 'peek' && (
-        <button className="help-button" onClick={() => setHelp('help')} aria-label="Aide">
-          <CircleQuestionMark size={22} />
-        </button>
-      )}
       {judged.length > 0 && (
         <div className="legend" aria-label="Légende de la trace">
           <JudgedKey judged={judged} method={settings.method} />
@@ -312,7 +315,7 @@ export function Field({ trip, trips, step, notice, outing, days, onSwitch, onCha
         </div>
         <div className="analysis">
           <h2>{trip.name}</h2>
-          <button className="watch to-watch" onClick={() => setHelp('watch')}>
+          <button className="watch to-watch" onClick={() => setWatch(true)}>
             <Watch size={18} />
             Envoyer vers ma montre
           </button>
@@ -429,31 +432,6 @@ export function Field({ trip, trips, step, notice, outing, days, onSwitch, onCha
             <ChartNoAxesColumn size={18} />
             Retour de sortie
           </button>
-          <button className="watch" onClick={onAccount}>
-            <CircleUserRound size={18} />
-            Mes traces
-          </button>
-          <h3>Ajouter un repli ou une autre sortie</h3>
-          <div className="others">
-            <button onClick={onCreate}>
-              <WandSparkles size={18} />
-              Créer
-            </button>
-            <button onClick={onScan}>
-              <QrCode size={18} />
-              Scanner
-            </button>
-            <button onClick={onImport}>
-              <Upload size={18} />
-              GPX
-            </button>
-            <button onClick={onForget} disabled={step !== null}>
-              <Trash2 size={18} />
-              Supprimer
-            </button>
-          </div>
-          <GlassSwitch />
-          <button className="link" onClick={() => setHelp('help')}>Aide et tutoriel</button>
         </div>
       </Sheet>
       {reporting && ('at' in reporting || openReport) && (
@@ -469,9 +447,8 @@ export function Field({ trip, trips, step, notice, outing, days, onSwitch, onCha
       {rescue && <Rescue line={line} onClose={() => setRescue(false)} />}
       {reviewing && <ReviewDialog sport={sport} onPace={() => tick((n) => n + 1)} onClose={() => setReviewing(false)} />}
       {contact && <ContactDialog name={trip.name} sport={sport} line={line} start={trip.start} plan={plan} others={rivals} onClose={() => setContact(false)} />}
-      {help === 'help' && <HelpDialog onWatch={() => setHelp('watch')} onTour={() => (setHelp(null), setSnap('peek'), setTour(true))} onClose={() => setHelp((h) => (h === 'help' ? null : h))} />}
-      {help === 'watch' && <WatchDialog onSend={() => onWatch(decisionMarks(decided, line, plan))} onClose={() => setHelp(null)} />}
-      {tour && <Tour id="field" onInside={(inside) => setSnap(inside ? 'half' : 'peek')} onClose={() => (setSnap('peek'), setTour(false))} />}
+      {watch && <WatchDialog onSend={() => onWatch(decisionMarks(decided, line, plan))} onClose={() => setWatch(false)} />}
+      {tour && front && <Tour id="field" onInside={(inside) => setSnap(inside ? 'half' : 'peek')} onClose={() => (setSnap('peek'), setTour(false))} />}
     </div>
   )
 }

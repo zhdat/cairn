@@ -63,7 +63,7 @@
 .reliefs svg { width: 44px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .reliefs [aria-checked='true'] { background: var(--accent); color: #fff; font-weight: 600; }
 .reliefs [aria-checked='true'] svg { stroke: #fff; }
-.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tiles { display: grid; grid-auto-flow: row dense; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .tile { display: grid; gap: 1px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; text-align: left; }
 .tile:hover { background: var(--soft); }
 .tile small { color: var(--muted); font-size: 12.5px; }
@@ -72,8 +72,8 @@
 .tile[aria-expanded='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .tile-body { display: grid; grid-column: 1 / -1; gap: 6px; min-width: 0; scroll-margin-bottom: 76px; }
 /* Toujours sous la main, même quand une tuile ouverte allonge le formulaire. */
-.create .primary { position: sticky; bottom: 0; z-index: 1; box-shadow: 0 2px 12px rgb(16 36 56 / 0.3); }
-.create .primary { display: flex; flex: none; align-items: center; justify-content: center; gap: 9px; height: 50px; border-radius: 14px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 600; }
+.create .go:has(.primary) { position: sticky; bottom: 0; z-index: 1; }
+.create .primary { display: flex; width: 100%; box-shadow: 0 2px 12px rgb(16 36 56 / 0.3); align-items: center; justify-content: center; gap: 9px; height: 50px; border-radius: 14px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 600; }
 .busy { display: flex; align-items: center; gap: 10px; min-height: 50px; }
 .busy span { flex: 1; }
 .busy svg { flex: none; animation: turn 1s linear infinite; }
@@ -129,10 +129,6 @@
 .stages .card button:hover { text-decoration: underline; }
 .night { padding: 3px 9px; border: 2px solid #fff; border-radius: 9px; background: #5b2a86; color: #fff; font: 600 13px/1.2 'IBM Plex Sans', sans-serif; white-space: nowrap; box-shadow: 0 1px 5px rgb(0 0 0 / 0.4); pointer-events: none; }
 .night.park { background: #1757ac; }
-.page .create { overflow: visible; margin: 0; }
-.page .create .primary { bottom: calc(var(--tabs) + 10px); }
-/* La page est grise : les choix y prennent le fond des cadres. */
-.page .create { padding: 16px; border-radius: 14px; background: var(--surface); }
 /* Dernières traces : des lignes à lire, pas des boutons au même rang que « Créer ». */
 .start > .link { justify-self: center; min-height: 32px; font-size: 14px; }
 .recent { display: grid; gap: 4px; margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }

@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { Relief } from './proposal'
 
 /** Une question du formulaire de création. `aside` : un réglage à côté du titre. */
@@ -96,25 +96,22 @@ export function Tiles({ tiles }: { tiles: Tile[] }) {
     // Entre accolades : certains navigateurs renvoient une valeur ici, que React prendrait pour une fonction de nettoyage.
     body.current?.scrollIntoView({ block: 'nearest' })
   }, [open])
-  const rows = tiles.flatMap((_, i) => (i % 2 ? [] : [tiles.slice(i, i + 2)]))
   return (
     <div className="tiles">
-      {rows.map((row) => {
-        const shown = row.find((t) => t.id === open)
-        return [
-          ...row.map((t) => (
-            <button
-              key={t.id} type="button" className={t.changed ? 'tile changed' : 'tile'}
-              aria-expanded={open === t.id} aria-controls={open === t.id ? base + t.id : undefined}
-              onClick={() => setOpen(open === t.id ? null : t.id)}
-            >
-              <small>{t.label}</small>
-              <span>{t.value}</span>
-            </button>
-          )),
-          shown && <div ref={body} key={`${shown.id}-body`} id={base + shown.id} className="tile-body" role="group" aria-label={shown.label}>{shown.body}</div>,
-        ]
-      })}
+      {tiles.map((t) => (
+        // Le réglage suit sa tuile ; sur deux colonnes, la grille remonte la tuile voisine à côté.
+        <Fragment key={t.id}>
+          <button
+            type="button" className={t.changed ? 'tile changed' : 'tile'}
+            aria-expanded={open === t.id} aria-controls={open === t.id ? base + t.id : undefined}
+            onClick={() => setOpen(open === t.id ? null : t.id)}
+          >
+            <small>{t.label}</small>
+            <span>{t.value}</span>
+          </button>
+          {open === t.id && <div ref={body} id={base + t.id} className="tile-body" role="group" aria-label={t.label}>{t.body}</div>}
+        </Fragment>
+      ))}
     </div>
   )
 }

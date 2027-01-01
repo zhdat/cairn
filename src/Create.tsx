@@ -60,6 +60,11 @@ function locate(): Promise<LonLat> {
   })
 }
 
+/** Les lieux trouvés peuvent s'ouvrir sous le bouton « Créer ». */
+const reveal = (list: HTMLElement | null) => {
+  list?.scrollIntoView({ block: 'nearest' })
+}
+
 function PlaceField({ place, label, hint, onChange }: { place: Place | null; label: string; hint: string; onChange(p: Place | null): void }) {
   const [q, setQ] = useState(place?.label ?? '')
   const [found, setFound] = useState<Place[] | null>(null)
@@ -78,7 +83,7 @@ function PlaceField({ place, label, hint, onChange }: { place: Place | null; lab
     <div className="place">
       <input value={q} onChange={(e) => (setQ(e.target.value), onChange(null))} placeholder={hint} aria-label={label} autoComplete="off" />
       {found && (
-        <ul>
+        <ul ref={reveal}>
           {found.map((p, i) => (
             <li key={i}>
               <button type="button" onClick={() => (onChange(p), setQ(p.label))}>{p.label}</button>
@@ -257,18 +262,20 @@ export function Create({ sport, sports, multiday, onClose, onDone }: {
       {sport === 'ski' && <p>À ski, Cairn propose seulement des itinéraires d'hiver déjà connus. Il ne tient pas compte du risque du jour.</p>}
       {trek && <p>Les nuits évitent les réserves dont la règle est inconnue. Règles relevées en {CHECKED} : vérifie avant de partir.</p>}
       {error && <p className="problem" role="alert">{error}</p>}
-      {step ? (
-        <div className="busy">
-          <LoaderCircle size={20} />
-          <span role="status">{step}</span>
-          <button type="button" className="link" onClick={() => (abort.current?.abort(), setStep(null))}>Annuler</button>
-        </div>
-      ) : (
-        <button className="primary">
-          <WandSparkles size={20} />
-          Créer
-        </button>
-      )}
+      <div className="go">
+        {step ? (
+          <div className="busy">
+            <LoaderCircle size={20} />
+            <span role="status">{step}</span>
+            <button type="button" className="link" onClick={() => (abort.current?.abort(), setStep(null))}>Annuler</button>
+          </div>
+        ) : (
+          <button className="primary">
+            <WandSparkles size={20} />
+            Créer
+          </button>
+        )}
+      </div>
     </form>
   )
 }

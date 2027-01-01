@@ -72,9 +72,9 @@
 
 /* Les pages du téléphone n'ont pas de carte derrière : un ciel, pour que le verre ait quelque chose à montrer. */
 .glass .page { background: radial-gradient(120% 60% at 100% 0, rgb(0 176 240 / 0.3), transparent), radial-gradient(110% 50% at 0 100%, rgb(27 100 190 / 0.26), transparent), Canvas; }
-.glass .tabbar { background-color: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
-.glass :is(.rows > div, .page .account, .page .create) { background: var(--glass); box-shadow: var(--rim); }
-.glass :is(.rows > div, .page .account, .page .create) { border-radius: 20px; }
+.glass :is(.tabbar, .page .create .go) { background-color: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+.glass :is(.rows > div, .page .account, .page .question) { background: var(--glass); box-shadow: var(--rim); }
+.glass :is(.rows > div, .page .account, .page .question) { border-radius: 20px; }
 /* Le volet du terrain se lit au soleil, en marchant. */
 .phone { --glass: rgb(248 251 253 / 0.8); }
 @media (prefers-color-scheme: dark) { .phone { --glass: rgb(18 29 40 / 0.76); } }

@@ -83,7 +83,7 @@ Il faut le site en HTTPS. `/carte?complet` ouvre le site entier. Le hors ligne s
 - `src/saved.ts` : trace en cours et plan A, gardés dans le navigateur
 - `src/TraceHead.tsx`, `src/TraceToolbar.tsx`, `src/TraceNotices.tsx`, `src/RiskLine.tsx` : morceaux du panneau et des outils de tracé
 - `src/Desk.tsx`, `src/styles/desk.css` : cadre de l'ordinateur, disposé comme un éditeur de code. En haut : trace, modification, recherche et compte ; à gauche : ce que montre le panneau (toucher l'outil ouvert le referme) ; à droite : calques, 3D, vue photo, signalement ; en bas : le profil. Une pastille sur « Trace » annonce un signalement ou une zone sensible à lire, ou une vérification qui a échoué
-- `src/Create.tsx`, `src/AskFields.tsx` : création d'un itinéraire. L'essentiel d'abord (départ, longueur, relief), le reste en tuiles facultatives qui montrent leur choix actuel
+- `src/Create.tsx`, `src/AskFields.tsx` : création d'un itinéraire. L'essentiel d'abord (départ, longueur, relief), le reste en tuiles facultatives qui montrent leur choix actuel (en lignes sur téléphone, où chaque question a sa carte et le bouton son bandeau)
 - `src/SportPicker.tsx` : choix du sport ; « Course » réunit route (`run`) et trail (`trail`), qui restent deux sports dans le code
 - `src/Overview.tsx`, `src/dayBrief.ts` : sur ordinateur, la sortie en un coup d'œil sous les chiffres de la trace (pire météo pendant la sortie, retour, étapes, carnet) ; chaque ligne ouvre son outil
 - `src/tabs.ts` : analyses proposées selon la trace, outils sur ordinateur et onglets sur téléphone

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { LonLat } from './geo'
-import { detour } from './generate'
+import { detour } from './roadOutings'
 import { gapTo, missed, names, rough, tours } from './via'
 
 const at = (x: number, y = 0): LonLat => [6 + x / 1000, 45 + y / 1000]

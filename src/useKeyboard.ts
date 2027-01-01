@@ -27,8 +27,27 @@ export function useEditKeys({ off, undo, redo, onDelete, onEscape }: { off: bool
   })
 }
 
-/** Raccourcis d'une lettre. */
+/** Une liste garde le focus après un choix à la souris, et retiendrait les raccourcis : elle le rend. Au clavier, elle le garde. */
+function useFreeSelects() {
+  useEffect(() => {
+    let mouse = false
+    const down = () => (mouse = true)
+    const key = () => (mouse = false)
+    const change = (e: Event) => mouse && e.target instanceof HTMLSelectElement && e.target.blur()
+    document.addEventListener('pointerdown', down, true)
+    document.addEventListener('keydown', key, true)
+    document.addEventListener('change', change)
+    return () => {
+      document.removeEventListener('pointerdown', down, true)
+      document.removeEventListener('keydown', key, true)
+      document.removeEventListener('change', change)
+    }
+  }, [])
+}
+
+/** Raccourcis d'une lettre ou d'un chiffre. */
 export function useCommands(run: Record<Command, () => void>) {
+  useFreeSelects()
   useKeyDown((e) => {
     const command = taken() ? null : commandOf(e)
     if (!command) return

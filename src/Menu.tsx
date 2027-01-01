@@ -1,10 +1,19 @@
-import { Ellipsis, type LucideIcon } from 'lucide-react'
+import { ChevronDown, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { keyOf, tip, type Shortcut } from './tip'
 
-export type Action = { label: string; icon: LucideIcon; run(): void; disabled?: boolean }
+export type Action = {
+  label: string
+  /** Ce que fait l'action, quand son nom ne suffit pas. */
+  about?: string
+  icon: LucideIcon
+  shortcut?: Shortcut
+  run(): void
+  disabled?: boolean
+}
 
-/** Actions moins courantes sur la trace, avec leur nom en toutes lettres. */
-export function Menu({ label, actions }: { label: string; actions: Action[] }) {
+/** Bouton nommé qui ouvre une liste d'actions, séparées par groupes. */
+export function Menu({ text, label, groups }: { text: string; label: string; groups: Action[][] }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -28,19 +37,27 @@ export function Menu({ label, actions }: { label: string; actions: Action[] }) {
         button.current!.focus()
       }}
     >
-      <button ref={button} aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
-        <Ellipsis size={20} />
+      <button ref={button} aria-expanded={open} aria-label={label} {...tip(label)} onClick={() => setOpen(!open)}>
+        <SlidersHorizontal size={18} />
+        <span>{text}</span>
+        <ChevronDown size={16} />
       </button>
       {open && (
         <ul>
-          {actions.map(({ label, icon: Icon, run, disabled }) => (
-            <li key={label}>
-              <button disabled={disabled} onClick={() => (setOpen(false), run())}>
-                <Icon size={18} />
-                {label}
-              </button>
-            </li>
-          ))}
+          {groups.flatMap((actions, g) =>
+            actions.map(({ label, about, icon: Icon, shortcut, run, disabled }, i) => (
+              <li key={label} className={g > 0 && i === 0 ? 'apart' : undefined}>
+                <button disabled={disabled} onClick={() => (setOpen(false), run())}>
+                  <Icon size={18} />
+                  <span>
+                    {label}
+                    {about && <small>{about}</small>}
+                  </span>
+                  {shortcut && <kbd aria-hidden="true">{keyOf(shortcut)}</kbd>}
+                </button>
+              </li>
+            )),
+          )}
         </ul>
       )}
     </div>

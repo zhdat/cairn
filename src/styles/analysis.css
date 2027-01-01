@@ -1,5 +1,4 @@
 .side { display: flex; flex-direction: column; min-height: 0; }
-.wide .side { position: absolute; top: 12px; bottom: 12px; left: 12px; z-index: 4; padding: 14px 18px 0; border-radius: 16px; }
 .grip { position: absolute; inset: 0 -6px 0 auto; width: 12px; border-radius: 6px; cursor: ew-resize; touch-action: none; }
 .grip::after { content: ''; position: absolute; top: calc(50% - 20px); left: 3px; width: 4px; height: 40px; border-radius: 2px; background: var(--line); }
 .grip:hover::after { background: var(--accent); }
@@ -12,6 +11,8 @@
 .sport > div { display: flex; gap: 4px; }
 .sport [role='radio'] { flex: 1; display: grid; justify-items: center; gap: 2px; padding: 7px 0 5px; border-radius: 10px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .sport [role='radio']:hover { background: var(--soft); }
+.variant { flex: none; margin-top: 8px; }
+:is(.start, .create) .variant { margin-top: -4px; }
 .sport [aria-checked='true'] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
 
 dl { display: flex; flex: none; justify-content: space-between; gap: 8px; margin-top: 14px; }
@@ -139,3 +140,30 @@ tbody tr { border-top: 1px solid var(--line); }
 tbody th { font-weight: 600; }
 .sky { font-size: 17px; }
 .arrow { display: inline-block; margin-right: 3px; color: var(--muted); }
+.overview { display: grid; gap: 8px; margin-top: 18px; }
+.overview .outing { margin-bottom: 2px; }
+.overview > button { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; text-align: left; }
+.overview > button:hover { background: var(--soft); }
+.overview > button > svg, .overview i { flex: none; color: var(--muted); }
+.overview i { width: 20px; font-size: 19px; font-style: normal; line-height: 1; text-align: center; }
+.overview > button > span { display: grid; flex: 1; min-width: 0; }
+.overview b { font-weight: 600; }
+.overview small { color: var(--muted); font-size: 13px; }
+.overview .alert { border-color: transparent; background: var(--alert-soft); }
+.overview .alert small { color: var(--alert); font-weight: 600; }
+/* Le verdict se lit d'abord ; les réglages restent repliés, mais disent lesquels s'appliquent. */
+.verdict.card { display: grid; gap: 8px; }
+.settings > summary { display: flex; align-items: center; gap: 10px; }
+.settings > summary span { flex: 1; min-width: 0; }
+.settings > summary small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.settings > summary .forced { color: var(--alert); font-weight: 600; }
+.settings > summary svg { flex: none; color: var(--muted); }
+.settings[open] > summary svg { rotate: 180deg; }
+.settings > .method { margin-top: 12px; }
+.advice { display: flex; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--soft); font-size: 14px; }
+.advice > svg { flex: none; margin-top: 1px; color: var(--muted); }
+.advice > div { display: grid; gap: 4px; min-width: 0; }
+.advice b { font-weight: 600; }
+.advice .link { justify-self: start; min-height: 28px; font-weight: 600; }
+.advice:is(.against, .mixed) { background: var(--alert-soft); }
+.advice.against > svg { color: var(--alert); }

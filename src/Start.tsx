@@ -5,14 +5,18 @@ import type { ReactNode } from 'react'
 export const START = 280
 export const START_KNOWN = 322
 export const HINT = 76
+/** En plus, pour choisir entre route et trail. */
+export const VARIANT = 48
 
 /** Avant la trace : choisir le sport, puis d'où partir. */
-export function Start({ sports, known, hint, onCreate, onDraw, onImport, onKnown }: {
+export function Start({ sports, known, hint, recent, onCreate, onDraw, onImport, onKnown }: {
   sports: ReactNode
   /** null : pas d'itinéraires connus pour ce sport. */
   known: boolean | null
   /** Ce qu'il faut faire une fois les itinéraires affichés. */
   hint: string
+  /** Dernières traces du compte ; absentes du volet de téléphone, trop petit. */
+  recent: ReactNode
   onCreate(): void
   onDraw(): void
   onImport(): void
@@ -42,6 +46,7 @@ export function Start({ sports, known, hint, onCreate, onDraw, onImport, onKnown
         )}
       </div>
       <p role="status">{known ? hint : ''}</p>
+      {recent}
     </div>
   )
 }

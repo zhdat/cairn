@@ -3,6 +3,7 @@ import { ascent } from './ascent'
 import { AscentDialog } from './AscentDialog'
 import { useCursor, type Cursor } from './cursor'
 import { climb, gradients, type Sample } from './geo'
+import type { Passage } from './hazard'
 import { within, zoomRange, type Range } from './zoom'
 
 const CLASSES = ['< 10 %', '10–20 %', '20–30 %', '> 30 %']
@@ -26,11 +27,14 @@ type Chart = {
   x(d: number): number
   y(e: number): number
   runs: { c: number | null; pts: string[] }[]
-  areas: string[]
+  areas: { c: number | null; d: string }[]
   xt: { d: number; label: string }[]
   yt: number[]
 }
-type Band = { from: number; to: number; color: string }
+/** Passage à surveiller, marqué sous la courbe. */
+type Band = Pick<Passage, 'from' | 'to' | 'kind'>
+/** Sans couleur : du jaune au rouge, la bande se confondrait avec la pente de la trace juste au-dessus. */
+const BANDS = [['steep', 'Pente raide traversée'], ['above', 'Pente raide au-dessus']] as const
 
 /** Partie fixe du profil. */
 const Drawing = memo(function Drawing({ chart, samples, bands, w, h }: { chart: Chart; samples: Sample[]; bands: Band[]; w: number; h: number }) {
@@ -49,28 +53,23 @@ const Drawing = memo(function Drawing({ chart, samples, bands, w, h }: { chart: 
           {t.label}
         </text>
       ))}
-      {chart.areas.map((d, i) => (
-        <path key={i} className="area" d={d} />
+      {chart.areas.map(({ c, d }, i) => (
+        <path key={i} className="area" d={d} style={{ fill: c === null ? 'var(--muted)' : `var(--grade-${c})` }} />
       ))}
       {chart.runs.map((r, i) => (
-        <polyline
-          key={i}
-          points={r.pts.join(' ')}
-          style={{ stroke: r.c === null ? 'var(--muted)' : `var(--grade-${r.c})` }}
-        />
+        <polyline key={i} points={r.pts.join(' ')} />
       ))}
       {bands.map((b) => {
         const seen = within(b, chart.view)
         return seen && (
           <rect
             key={b.from}
-            className="band"
+            className={`band ${b.kind}`}
             x={chart.x(samples[seen.from].d)}
-            y={h - M.bottom + 2}
+            y={h - M.bottom + 4}
             width={Math.max(3, chart.x(samples[seen.to].d) - chart.x(samples[seen.from].d))}
             height={6}
             rx={2}
-            fill={b.color}
           />
         )
       })}
@@ -147,32 +146,26 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
     const x = (d: number) => M.left + ((d - start) / (end - start)) * (w - M.left - M.right)
     const y = (e: number) => h - M.bottom - ((e - y0) / (y1 - y0)) * (h - M.top - M.bottom)
     const runs: { c: number | null; pts: string[] }[] = []
-    const areas: string[] = []
-    let area: string[] = []
-    const closeArea = () => {
-      if (area.length > 1) {
-        const base = h - M.bottom
-        areas.push(`M${area[0].split(',')[0]},${base}L${area.join('L')}L${area.at(-1)!.split(',')[0]},${base}Z`)
-      }
-      area = []
-    }
+    let before: string | null = null
     for (let i = view.from; i <= view.to; i++) {
       const s = samples[i]
       if (s.ele === null) {
-        closeArea()
+        before = null
         continue
       }
       const pt = `${x(s.d).toFixed(1)},${y(s.ele).toFixed(1)}`
-      const before = area.at(-1)
-      area.push(pt)
-      if (!before) continue
+      const last = before
+      before = pt
+      if (!last) continue
       const g = grads[i]
       const c = g === null ? null : classOf(g)
       const run = runs.at(-1)
-      if (run && run.c === c && run.pts.at(-1) === before) run.pts.push(pt)
-      else runs.push({ c, pts: [before, pt] })
+      if (run && run.c === c && run.pts.at(-1) === last) run.pts.push(pt)
+      else runs.push({ c, pts: [last, pt] })
     }
-    closeArea()
+    // La couleur remplit la surface : en simple trait, les changements de pente se voyaient mal.
+    const base = h - M.bottom
+    const areas = runs.map(({ c, pts }) => ({ c, d: `M${pts[0].split(',')[0]},${base}L${pts.join('L')}L${pts.at(-1)!.split(',')[0]},${base}Z` }))
     const marks = ticks(start, end, w < 500 ? 4 : 8)
     // Assez de décimales pour que deux graduations voisines ne portent pas le même nombre.
     const digits = marks.length > 1 ? Math.min(3, Math.max(0, Math.ceil(3 - Math.log10(marks[1] - marks[0]) - 1e-9))) : 2
@@ -265,10 +258,16 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
         )}
         {chart && !zoom && <button className="link" title="Ou glisse la souris sur le profil" onClick={() => begin(true)}>Agrandir une partie</button>}
         {climbs && chart && <button className="link" onClick={() => begin(false)}>Détailler une montée</button>}
-        {!chart && <span>Pente de la trace</span>}
+        <span>Pente de la trace</span>
         {CLASSES.map((label, i) => (
           <span key={label} className="key">
             <i style={{ background: `var(--grade-${i})` }} />
+            {label}
+          </span>
+        ))}
+        {chart && BANDS.filter(([kind]) => bands.some((b) => b.kind === kind)).map(([kind, label]) => (
+          <span key={kind} className={`key band-key ${kind}`}>
+            <i />
             {label}
           </span>
         ))}
@@ -335,10 +334,10 @@ export function Profile({ samples, cursor, rest = null, message, note, bands, fo
       >
         {chart ? (
           <svg width={w} height={h}>
+            <Drawing chart={chart} samples={samples} bands={bands} w={w} h={h} />
             {lit && samples[lit.to] && (
               <rect className="focus" x={chart.x(samples[lit.from].d)} y={M.top} width={Math.max(3, chart.x(samples[lit.to].d) - chart.x(samples[lit.from].d))} height={h - M.top - M.bottom} />
             )}
-            <Drawing chart={chart} samples={samples} bands={bands} w={w} h={h} />
             {stops?.map((i, k) => samples[i] && chart && i >= chart.view.from && i <= chart.view.to && (
               <g key={i} className="stop" transform={`translate(${chart.x(samples[i].d)}, 0)`}>
                 <line y1={M.top} y2={h - M.bottom} />

@@ -261,7 +261,6 @@ export function Phone() {
         <Create
           sport={sport}
           sports={<SportPicker sport={sport} onChange={setSport} />}
-          centre={null}
           multiday={false}
           onClose={() => setCreating(false)}
           onDone={(all, again) => (setCreating(false), setFound(all), setShown(0), setAsked(sport), setMore(() => again))}

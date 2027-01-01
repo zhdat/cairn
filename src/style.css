@@ -17,3 +17,5 @@
 @import './styles/dialogs.css';
 /* Avertissements, signalements, décisions et comparaisons */
 @import './styles/notes.css';
+/* Cadre de l'ordinateur : barres et panneaux ancrés */
+@import './styles/desk.css';

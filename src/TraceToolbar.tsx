@@ -4,10 +4,11 @@ import { join, only, trim } from './portion'
 import { km } from './Profile'
 import { add, EMPTY, isLoop, outAndBack, reverse, type Plan } from './route'
 import { modeFor, type Sport } from './sport'
+import { tip, type Shortcut } from './tip'
 import type { Portion } from './usePortion'
 
-const Tool = ({ label, icon: Icon, run, disabled }: { label: string; icon: LucideIcon; run(): void; disabled?: boolean }) => (
-  <button onClick={run} disabled={disabled} aria-label={label} title={label}>
+const Tool = ({ label, shortcut, icon: Icon, run, disabled }: { label: string; shortcut?: Shortcut; icon: LucideIcon; run(): void; disabled?: boolean }) => (
+  <button onClick={run} disabled={disabled} aria-label={label} {...tip(label, shortcut)}>
     <Icon size={19} />
   </button>
 )
@@ -18,15 +19,16 @@ export function PartToolbar({ portion, plan, sport, anyway }: { portion: Portion
   const { chosen, edit } = portion
   return (
     <div className="toolbar" role="toolbar" aria-label="Modifier une partie">
-      <Tool label="Quitter la sélection" icon={X} run={portion.quit} />
+      <Tool label="Quitter la sélection" shortcut="part" icon={X} run={portion.quit} />
       <span className="told" role="status">
         {chosen ? `${km(chosen.to.d - chosen.from.d)} km` : portion.picked ? 'Touche la fin de la partie' : 'Touche le début, sur la trace'}
       </span>
       {chosen && (
         <>
           <Menu
-            label="Autres modifications de la partie"
-            actions={[
+            text="Actions"
+            label="Actions sur cette partie"
+            groups={[[
               { label: `Recalculer par les ${networkName(sport)}`, icon: Route, run: () => edit((p, a, b) => join(p, a, b, modeFor(sport, true, anyway))) },
               { label: 'Mettre en ligne droite', icon: Slash, run: () => edit((p, a, b) => join(p, a, b, 'line')) },
               { label: 'Ne garder que cette partie', icon: Crop, run: () => edit(only) },
@@ -37,7 +39,7 @@ export function PartToolbar({ portion, plan, sport, anyway }: { portion: Portion
                 // Au milieu, la trace serait coupée en deux.
                 disabled: (chosen.from.vertex === 0) === (chosen.to.vertex === plan.points.length - 1),
               },
-            ]}
+            ]]}
           />
           <button className="draw" onClick={portion.retracePart}>
             <PencilLine size={19} />
@@ -78,15 +80,15 @@ export function TraceToolbar({ plan, sport, wide, drawing, follow, anyway, canUn
   const network = networkName(sport)
   return (
     <div className="toolbar" role="toolbar" aria-label="Outils de tracé">
-      <Tool label="Annuler" icon={Undo2} run={onUndo} disabled={!canUndo} />
-      <Tool label="Rétablir" icon={Redo2} run={onRedo} disabled={!canRedo} />
+      <Tool label="Annuler" shortcut="undo" icon={Undo2} run={onUndo} disabled={!canUndo} />
+      <Tool label="Rétablir" shortcut="redo" icon={Redo2} run={onRedo} disabled={!canRedo} />
       {drawing && (
         <button
           className="follow"
           aria-pressed={follow}
           onClick={onFollow}
           aria-label={`Suivre les ${network}`}
-          title={`Suivre les ${network}${sport === 'trail' ? ', en évitant les routes' : ''} : s'applique aux prochains points posés`}
+          {...tip(`Suivre les ${network}${sport === 'trail' ? ', en évitant les routes' : ''} : s'applique aux prochains points posés`, 'follow')}
         >
           <Route size={18} />
           <span>Suivre<span className="what"> les {network}</span></span>
@@ -98,43 +100,43 @@ export function TraceToolbar({ plan, sport, wide, drawing, follow, anyway, canUn
           aria-pressed={!anyway}
           onClick={onAnyway}
           aria-label="Respecter les sens uniques"
-          title={anyway ? 'Respecter les sens uniques, sur toute la trace' : 'Sens uniques respectés. Désactiver : la trace peut les prendre à contresens'}
+          {...tip(anyway ? 'Respecter les sens uniques, sur toute la trace' : 'Sens uniques respectés. Désactiver : la trace peut les prendre à contresens')}
         >
           <CircleMinus size={18} />
           <span>Sens uniques</span>
         </button>
       )}
-      {!drawing && enough && wide && (
-        <button className="follow" onClick={onPart} title="Choisir une partie de la trace, pour la retracer ou la retirer">
-          <Scissors size={18} />
-          <span>Modifier une partie</span>
-        </button>
-      )}
       {!drawing && enough && (
         <Menu
-          label="Transformer la trace"
-          actions={[
-            // Sur téléphone, la barre n'a pas la place d'un bouton de plus.
-            ...(wide ? [] : [{ label: 'Modifier une partie', icon: Scissors, run: onPart }]),
-            {
-              label: 'Fermer la boucle',
-              icon: RotateCcwSquare,
-              run: () => commit((p) => add(p, p.points[0], modeFor(sport, follow, anyway))),
-              disabled: points.length < 3 || isLoop(plan),
-            },
-            { label: 'Aller-retour', icon: Repeat, run: () => commit(outAndBack) },
-            { label: 'Inverser le sens', icon: ArrowLeftRight, run: () => commit(reverse) },
-            ...(sport === 'bike' && plan.modes.some((m) => m !== 'line')
-              ? [{ label: anyway ? 'Respecter les sens uniques' : 'Autoriser les contresens', icon: CircleMinus, run: onAnyway }]
-              : []),
-            { label: 'Créer un autre itinéraire', icon: WandSparkles, run: onCreate },
-            { label: compareLabel, icon: Scale, run: onCompare, disabled: !canCompare },
-            { label: 'Tout effacer', icon: Eraser, run: () => (commit(() => EMPTY), onClear()) },
+          text="Modifier"
+          label="Modifier la trace"
+          groups={[
+            [
+              { label: 'Modifier une partie', about: 'La retracer, la recalculer ou la retirer', icon: Scissors, shortcut: 'part', run: onPart },
+              {
+                label: 'Fermer la boucle',
+                about: 'Revenir au départ depuis le dernier point',
+                icon: RotateCcwSquare,
+                run: () => commit((p) => add(p, p.points[0], modeFor(sport, follow, anyway))),
+                disabled: points.length < 3 || isLoop(plan),
+              },
+              { label: 'Aller-retour', about: 'Revenir par le même itinéraire', icon: Repeat, run: () => commit(outAndBack) },
+              { label: 'Inverser le sens', about: 'Partir de l\'arrivée', icon: ArrowLeftRight, run: () => commit(reverse) },
+              ...(sport === 'bike' && plan.modes.some((m) => m !== 'line')
+                ? [{ label: anyway ? 'Respecter les sens uniques' : 'Autoriser les contresens', icon: CircleMinus, run: onAnyway }]
+                : []),
+            ],
+            [
+              // Sur ordinateur, « Créer » est dans la barre de gauche.
+              ...(wide ? [] : [{ label: 'Créer un autre itinéraire', icon: WandSparkles, run: onCreate }]),
+              { label: compareLabel, about: 'Mettre deux itinéraires côte à côte', icon: Scale, run: onCompare, disabled: !canCompare },
+            ],
+            [{ label: 'Tout effacer', about: 'Le bouton Annuler rétablit la trace', icon: Eraser, run: () => (commit(() => EMPTY), onClear()) }],
           ]}
         />
       )}
       {(drawing || enough) && (
-        <button className="draw" autoFocus={drawing} aria-pressed={drawing} onClick={onDraw}>
+        <button className="draw" autoFocus={drawing} aria-pressed={drawing} onClick={onDraw} {...tip(drawing ? 'Terminer le tracé' : 'Ajouter des points à la fin de la trace', 'draw')}>
           {drawing ? <Check size={19} /> : <PencilLine size={19} />}
           {drawing ? 'Terminer' : 'Prolonger'}
         </button>

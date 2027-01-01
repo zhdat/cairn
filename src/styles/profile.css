@@ -1,15 +1,19 @@
 .profile figcaption { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); }
-.key i { display: inline-block; width: 14px; height: 4px; margin-right: 6px; border-radius: 2px; vertical-align: 3px; }
+.key i { display: inline-block; width: 14px; height: 10px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
 .plot { position: relative; height: 126px; touch-action: pan-y; }
 .plot svg { display: block; }
 .plot text { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
-.plot polyline { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-.plot .area { fill: var(--muted); opacity: 0.12; }
+.plot polyline { fill: none; stroke: var(--text); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.plot .area { opacity: 0.8; }
 .plot .grid { stroke: var(--line); }
 .plot :is(.cross, .dot) { position: absolute; left: 0; pointer-events: none; will-change: transform; }
 .plot .cross { width: 1px; background: var(--muted); }
-.plot .focus { fill: var(--sky); opacity: 0.28; }
-.plot .band { stroke: var(--text); stroke-opacity: 0.35; stroke-width: 0.5; }
+.plot .focus { fill: var(--sky); fill-opacity: 0.35; stroke: var(--text); }
+.plot .band { stroke: var(--text); stroke-width: 1; }
+.plot .band.steep { fill: var(--text); }
+.plot .band.above { fill: var(--surface); }
+.band-key i { height: 6px; border: 1px solid var(--text); border-radius: 2px; vertical-align: 2px; }
+.band-key.steep i { background: var(--text); }
 .plot .dot { top: 0; box-sizing: border-box; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid var(--surface); border-radius: 50%; background: var(--text); }
 .cursor-mark { box-sizing: border-box; width: 22px; height: 22px; border: 3px solid #fff; border-radius: 50%; background: #191919; pointer-events: none; }
 .plot .empty { padding-top: 8px; }

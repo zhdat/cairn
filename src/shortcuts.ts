@@ -1,4 +1,4 @@
-export type Command = 'draw' | 'part' | 'follow' | 'create' | 'import' | 'export' | 'search' | 'layers' | 'tilt' | 'photo' | 'slopes' | 'base' | 'panel' | 'keys'
+export type Command = 'draw' | 'part' | 'follow' | 'create' | 'import' | 'export' | 'search' | 'layers' | 'tilt' | 'photo' | 'slopes' | 'base' | 'panel' | 'keys' | 'trace' | 'hazard' | 'weather' | 'schedule' | 'strip' | 'report' | 'guide'
 
 /** Une lettre seule, la même sur tous les claviers : on lit le caractère, pas la place de la touche. */
 export const KEYS: Record<Command, [key: string, label: string]> = {
@@ -15,6 +15,13 @@ export const KEYS: Record<Command, [key: string, label: string]> = {
   slopes: ['P', 'Afficher ou masquer les pentes'],
   base: ['F', 'Changer de fond : plan, photo, neige'],
   panel: ['M', 'Montrer ou masquer le panneau'],
+  trace: ['1', 'Trace'],
+  hazard: ['2', 'Vigilance neige, si elle est proposée'],
+  weather: ['3', 'Météo'],
+  schedule: ['4', 'Horaire, ou étapes'],
+  strip: ['5', 'Montrer ou masquer le profil'],
+  report: ['6', 'Signaler un endroit'],
+  guide: ['7', 'Carnet de route'],
   keys: ['?', 'Afficher cette liste'],
 }
 
@@ -26,9 +33,18 @@ export const TURN_KEY = MAC ? 'Cmd' : 'Ctrl'
 const typing = (el: EventTarget | null) =>
   el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'file'].includes(el.type))
 
+/** Rangée du haut d'un clavier français, sans Maj, de 1 à 7. */
+const FRENCH = '&é"\'(-è'
+/** Chiffre de la touche, par sa place : sur un clavier français, le caractère demande Maj. Certains systèmes ne donnent pas la place. */
+const digitOf = (e: KeyboardEvent) => {
+  if (e.code) return /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1]
+  const at = e.key.length === 1 ? FRENCH.indexOf(e.key) : -1
+  return at < 0 ? undefined : String(at + 1)
+}
+
 /** Commande demandée par cette touche, sinon null. Avec Ctrl, Cmd ou Alt, la touche appartient au navigateur. */
 export function commandOf(e: KeyboardEvent): Command | null {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing(e.target)) return null
-  const key = e.key.toUpperCase()
+  const key = digitOf(e) ?? e.key.toUpperCase()
   return (Object.keys(KEYS) as Command[]).find((c) => KEYS[c][0] === key) ?? null
 }

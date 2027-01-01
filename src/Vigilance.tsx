@@ -4,7 +4,7 @@ import { Bulletins } from './Bulletins'
 import type { Async, Avalanche } from './Conditions'
 import type { Passage } from './hazard'
 import type { Settings } from './method'
-import { METHODS, Reduction } from './MethodControls'
+import { METHODS, MethodSettings, VerdictCard } from './MethodControls'
 import { PassageItem } from './PassageItem'
 import { km, metres } from './Profile'
 import { Retry } from './Retry'
@@ -120,9 +120,9 @@ export const Vigilance = memo(function Vigilance(props: {
   const { analysis: a, exposures: e, stale } = props
   if (props.empty) return <p className="empty">Trace un itinéraire : les passages à surveiller s'afficheront ici.</p>
   const sum = a && totals(a)
+  const bulletins = <Bulletins avalanche={props.avalanche} start={props.start} retry={props.onRetryAvalanche} />
   return (
     <div className="vigilance">
-      <Bulletins avalanche={props.avalanche} start={props.start} retry={props.onRetryAvalanche} />
       {e.state === 'error' ? (
         <p className="problem">
           {e.error instanceof TooLong ? (
@@ -138,7 +138,15 @@ export const Vigilance = memo(function Vigilance(props: {
       ) : (
         <div className={stale ? 'stale' : ''} aria-busy={stale}>
           {stale && <p className="wait">Trace modifiée, nouvelle analyse en cours…</p>}
-          <Reduction settings={props.settings} onChange={props.onSettings} analysis={a} levels={props.levels} rose={props.rose} />
+          <VerdictCard settings={props.settings} analysis={a} levels={props.levels} />
+          {a.exposures.some((x) => x.partial) && (
+            <p className="problem">Relief en partie inconnu autour de la trace (frontière ?) : analyse incomplète.</p>
+          )}
+          {a.exposures.some((x) => x.wood === null) && (
+            <p className="problem">Hauteur des arbres indisponible par endroits : la forêt n'y est pas prise en compte.</p>
+          )}
+          {bulletins}
+          <MethodSettings settings={props.settings} onChange={props.onSettings} levels={props.levels} rose={props.rose} />
           <RiskIndex samples={a.samples} risks={a.risks} />
           {props.keys}
           <Ground analysis={a} />
@@ -155,12 +163,6 @@ export const Vigilance = memo(function Vigilance(props: {
             </div>
           </div>
           <SafeDistance />
-          {a.exposures.some((x) => x.partial) && (
-            <p className="problem">Relief en partie inconnu autour de la trace (frontière ?) : analyse incomplète.</p>
-          )}
-          {a.exposures.some((x) => x.wood === null) && (
-            <p className="problem">Hauteur des arbres indisponible par endroits : la forêt n'y est pas prise en compte.</p>
-          )}
           <WindSummary weather={props.weather} loading={props.loading} retry={props.onRetryWeather} />
           <h3>{a.passages.length ? `${a.passages.length} passage${a.passages.length > 1 ? 's' : ''} à surveiller` : 'Passages'}</h3>
           {a.passages.length > 0 ? (
@@ -174,6 +176,8 @@ export const Vigilance = memo(function Vigilance(props: {
           )}
         </div>
       )}
+      {/* Sans analyse, le bulletin reste lisible. */}
+      {(e.state === 'error' || !a || !sum) && bulletins}
       <p className="caveat">
         Aide à la préparation, pas un avis de sécurité. Le niveau du bulletin vaut pour tout un massif, pas pour une pente
         précise. Les pentes de moins de 30°, les très grandes avalanches et le vent local ne sont pas évalués.

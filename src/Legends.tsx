@@ -6,10 +6,10 @@ import type { Method } from './method'
 import type { Layers, View } from './useLayers'
 
 const SLOPES = [
-  ['30', '#f6e500'],
-  ['35', '#f77a1b'],
-  ['40', '#f01010'],
-  ['45°', '#c987b9'],
+  ['30°', '#f6e500'],
+  ['35°', '#f77a1b'],
+  ['40°', '#f01010'],
+  ['45° et plus', '#c987b9'],
 ]
 const rgb = (code: number) => `rgb(${COLORS[code].slice(0, 3).join(' ')})`
 
@@ -41,6 +41,7 @@ export function Legends({ layers, view, method, judged, ringed, walked }: {
             <span role="status">Zoome pour voir le risque</span>
           ) : (
             <>
+              <b>Risque</b>
               <span><i style={{ background: rgb(OUT) }} />Hors {method.toUpperCase()}</span>
               {method !== 'mrd' && <span><i style={{ background: rgb(NAMED) }} />Signalé</span>}
               <span><i style={{ background: rgb(UNDER), opacity: 0.6 }} />Dessous</span>
@@ -56,6 +57,7 @@ export function Legends({ layers, view, method, judged, ringed, walked }: {
       {!danger && !slopes && marks && <div className="legend" aria-label="Légende de la trace">{marks}</div>}
       {slopes > 0 && (
         <div className="legend" aria-label="Légende des pentes">
+          <b>Pentes</b>
           {SLOPES.map(([label, color]) => (
             <span key={label}>
               <i style={{ background: color }} />

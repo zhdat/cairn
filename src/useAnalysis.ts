@@ -4,7 +4,7 @@ import { covers, rate, riskBetween } from './bra'
 import { startIndex, startTime, useAvalanche, useExposures, useKnownZones, useWeather, type Outing } from './Conditions'
 import { decisions } from './decision'
 import type { densify, LonLat, Sample } from './geo'
-import { judgedLines, passages, slopeClass } from './hazard'
+import { judgedLines, passages, type Passage } from './hazard'
 import { applies, locateKeys, placeOf, propose, type Marked } from './keyPoints'
 import { judgeAll, type Settings } from './method'
 import { pointRisks } from './odds'
@@ -13,6 +13,8 @@ import { summarize } from './summary'
 import { TooLong } from './terrain'
 import { onFoot, rings, typical } from './typical'
 import { windLoading } from './weather'
+
+const NO_PASSAGES: Passage[] = []
 
 const NOTHING: never[] = []
 
@@ -48,10 +50,11 @@ export function useAnalysis({ line, samples, settled, routing, outing, settings,
   const [exposures, retryExposures] = useExposures(line, snowy && !routing)
   const [zones] = useKnownZones(line, snowy && !routing)
   const ground = useMemo(() => {
-    if (exposures.state !== 'ok') return { rings: [], walks: [] }
+    // En passant du ski au vélo, le terrain déjà chargé reste là : ses repères parlent d'avalanche, ils ne doivent plus se voir.
+    if (!snowy || exposures.state !== 'ok') return { rings: [], walks: [] }
     const grades = exposures.value.map((e, i) => typical(e, zones.state === 'ok' && zones.value[i]))
     return { rings: rings(samples, grades, exposures.value.map((e) => e.slope ?? 0)), walks: onFoot(samples, exposures.value) }
-  }, [exposures, zones, samples])
+  }, [snowy, exposures, zones, samples])
   const found = useMemo(
     () => (exposures.state === 'ok' ? passages(samples, exposures.value, loading?.sectors ?? []) : []),
     [samples, exposures, loading],
@@ -124,10 +127,7 @@ export function useAnalysis({ line, samples, settled, routing, outing, settings,
       : 'loading'
     return summarize(samples, state, settings.method, ground.rings.filter((r) => r.grade >= 2).length, dangers(met))
   }, [samples, exposures, verdicts, settings.method, ground, met])
-  const bands = useMemo(
-    () => (fresh?.passages ?? []).map((p) => ({ ...p, color: `var(--c${p.kind === 'steep' ? slopeClass(p.slope) : 'above'})` })),
-    [fresh],
-  )
+  const bands = (snowy && fresh?.passages) || NO_PASSAGES
   return {
     ends, forecast, retryForecast, loading, exposures, retryExposures, avalanche, retryAvalanche, uncovered,
     found, met, bulletins, places, keyPoints, rose, levels, fresh, decided, judged, ringed, walked, summary, bands,

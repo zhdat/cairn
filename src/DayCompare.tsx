@@ -1,12 +1,12 @@
-import { useMemo } from 'react'
 import type { Answer } from './bra'
-import { useOutlook, type Outing } from './Conditions'
-import { DAYS, facts, HARSH, riskOn } from './days'
+import type { Outing } from './Conditions'
+import { HARSH } from './days'
 import type { Sample } from './geo'
 import { metres } from './Profile'
-import { clock, schedule } from './schedule'
-import { avalancheSeason, inDays, LAST_FORECAST } from './season'
-import { SPORTS, type Sport } from './sport'
+import { clock } from './schedule'
+import { LAST_FORECAST } from './season'
+import type { Sport } from './sport'
+import { useDays } from './useDays'
 import { sky } from './weather'
 
 const near = (v: number, step: number) => metres(Math.round(v / step) * step)
@@ -21,32 +21,13 @@ export function DayCompare({ line, sport, back, outing, each, answers, onPick }:
   answers: Answer[]
   onPick(o: Outing): void
 }) {
-  const ends = useMemo(() => {
-    const known = line.flatMap(({ lon, lat, ele }) => (ele === null ? [] : [{ lon, lat, ele }]))
-    if (known.length < 2) return { low: null, high: null }
-    return { low: known.reduce((a, b) => (b.ele < a.ele ? b : a)), high: known.reduce((a, b) => (b.ele > a.ele ? b : a)) }
-  }, [line])
-  const [sevenDays, retry] = useOutlook(ends.low, ends.high)
-  const w = sevenDays.state === 'ok' ? sevenDays.value : null
-  const days = useMemo(() => {
-    if (!w) return []
-    return Array.from({ length: DAYS }, (_, day) => {
-      const start = `${inDays(day)}T${String(outing.hour).padStart(2, '0')}:00`
-      const plan = schedule(line, sport, start, back)
-      return {
-        day, start, plan,
-        f: facts(w, start, plan ? (plan.end - plan.begin) / 3600_000 : 8),
-        snowy: SPORTS[sport].snow && (sport === 'ski' || avalancheSeason(start, ends.high?.ele ?? null)),
-        risk: riskOn(start, line, each, answers),
-      }
-    })
-  }, [w, line, sport, back, outing.hour, each, answers, ends])
-  if (!ends.high) return null
+  const { days, state, retry, high } = useDays({ line, sport, back, hour: outing.hour, each, answers })
+  if (!high) return null
   return (
     <section className="days">
       <h3>Quel jour partir ?</h3>
-      {sevenDays.state === 'error' ? <p className="problem">Prévisions indisponibles. <button className="link" onClick={retry}>Réessayer</button></p>
-        : !w ? <p className="wait">Chargement des prévisions…</p>
+      {state === 'error' ? <p className="problem">Prévisions indisponibles. <button className="link" onClick={retry}>Réessayer</button></p>
+        : state !== 'ok' ? <p className="wait">Chargement des prévisions…</p>
         : (
           <ol>
             {days.map(({ day, start, plan, f, risk, snowy }) => {

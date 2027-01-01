@@ -10,19 +10,20 @@
 .map .maplibregl-ctrl-group .maplibregl-ctrl-icon { width: 29px; height: 29px; }
 .rail button { font-size: 15px; font-weight: 600; }
 .map .maplibregl-ctrl-group.compass { border-radius: 50%; }
-.map .maplibregl-ctrl-group.compass button { width: 64px; height: 64px; }
-.rose { position: relative; width: 64px; height: 64px; rotate: var(--turn, 0deg); font: 600 12px/1 'IBM Plex Sans Condensed', sans-serif; }
-.rose > i { position: absolute; inset: 0; display: grid; justify-items: center; align-content: start; padding-top: 5px; rotate: var(--at); }
-/* Chaque lettre est placée sur le cercle, puis redressée. */
-.rose > b { position: absolute; inset: 24px; width: 16px; height: 16px; line-height: 16px; text-align: center; transform: rotate(var(--at)) translateY(-22px) rotate(calc(-1 * (var(--at) + var(--turn, 0deg)))); }
-.rose > b:first-child { color: #c4002f; }
-.rose > i::before { width: 2px; height: 5px; border-radius: 1px; background: var(--muted); content: ''; }
-.rose > u { position: absolute; inset: 18px 28px; background: linear-gradient(#c4002f 50%, var(--muted) 50%); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
-@media (prefers-color-scheme: dark) { .rose > b:first-child { color: #ff6b85; } }
+.map .compass[hidden] { display: none; }
+.north { position: relative; width: 44px; height: 44px; rotate: var(--turn, 0deg); font: 700 11px/1 'IBM Plex Sans Condensed', sans-serif; }
+/* La lettre suit le nord, mais reste droite. */
+.north > b { position: absolute; top: 3px; left: 14px; width: 16px; text-align: center; color: #c4002f; rotate: calc(-1 * var(--turn, 0deg)); }
+.north > u { position: absolute; inset: 15px 17px 5px; background: linear-gradient(#c4002f 50%, var(--muted) 50%); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+@media (prefers-color-scheme: dark) { .north > b { color: #ff6b85; } }
+/* Sources : repliées en une ligne. */
+.map .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) { padding: 0; border-radius: 9px; background: rgb(255 255 255 / 0.82); }
+.map .maplibregl-compact:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-button { position: static; width: auto; height: 24px; padding: 0 28px 0 9px; background-position: right 2px center; background-repeat: no-repeat; color: #14263a; font-size: 12px; line-height: 24px; white-space: nowrap; }
+.map .maplibregl-compact-show .maplibregl-ctrl-attrib-button { font-size: 0; }
 .map .maplibregl-ctrl-group.rail button:is([aria-pressed='true'], [aria-expanded='true']) { background: var(--accent); color: #fff; }
 @media (prefers-color-scheme: dark) { .map .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(1) hue-rotate(180deg); } }
 .map .maplibregl-ctrl-bottom-right, .map .maplibregl-ctrl-bottom-left { bottom: var(--bottom); }
-.side, .toolbar, .strip, .legend, .notice, .search, .layers, .show-strip, .reopen { background: var(--surface); box-shadow: var(--shadow); }
+.side, .toolbar, .strip, .legend, .notice, .search, .layers { background: var(--surface); box-shadow: var(--shadow); }
 
 .top { position: absolute; top: 12px; left: var(--left); right: 12px; z-index: 3; display: flex; flex-wrap: wrap; gap: 10px; pointer-events: none; }
 .top > * { pointer-events: auto; }
@@ -44,11 +45,19 @@
 .toolbar .told { padding: 0 12px 0 4px; font-size: 14px; white-space: nowrap; }
 .narrow .follow:not(.oneway) svg, .narrow .oneway span, .narrow .follow:has(+ .oneway) .what { display: none; }
 .menu { position: relative; }
+.toolbar .menu > button { gap: 6px; padding: 0 10px; font-size: 14px; font-weight: 500; }
+.toolbar .menu > button[aria-expanded='true'] { background: var(--soft); }
 .menu ul { position: absolute; top: 46px; left: 0; z-index: 5; width: max-content; padding: 6px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
-.toolbar .menu li button { justify-content: start; gap: 12px; width: 100%; height: 44px; padding: 0 16px 0 12px; border-radius: 10px; }
-.narrow .menu ul { top: auto; bottom: 46px; }
-/* Au milieu de la barre : aligné à gauche, il sortirait de l'écran. */
-.narrow .told + .menu ul { left: 50%; translate: -50% 0; }
+.toolbar .menu li button { justify-content: start; gap: 12px; width: 100%; height: auto; min-height: 44px; padding: 5px 12px; border-radius: 10px; text-align: left; }
+.menu li span { flex: 1; font-weight: 500; line-height: 1.3; }
+.menu li small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.menu li kbd { flex: none; margin-left: 12px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 600 12px/1.5 'IBM Plex Sans', sans-serif; }
+.menu .apart { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+/* Centré sur la barre : aligné sur son bouton, il sortirait de l'écran. */
+.narrow .menu { position: static; }
+.narrow .menu ul { top: auto; bottom: 50px; left: 50%; max-width: calc(100vw - 16px); max-height: 60dvh; overflow-y: auto; translate: -50% 0; }
+.narrow .menu kbd { display: none; }
+@media (max-width: 359px) { .toolbar .menu > button span { display: none; } }
 .toolbar .draw { margin-left: 4px; padding: 0 16px; background: var(--accent-soft); font-weight: 600; }
 .toolbar .draw[aria-pressed='true'] { background: var(--accent); color: #fff; }
 
@@ -70,6 +79,17 @@
 @media (prefers-color-scheme: dark) { .bases [aria-pressed='true'] { color: var(--sky); } }
 .snow-choice { display: grid; gap: 6px; padding-bottom: 12px; }
 .snow-choice > .link { justify-self: center; min-height: 32px; }
+.group { border-top: 1px solid var(--line); }
+.group h4 { margin: 0; font: inherit; }
+.group h4 button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 0; font-size: 15px; font-weight: 600; text-align: left; }
+.group h4 span { flex: 1; min-width: 0; }
+.group h4 small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.group h4 .on { color: var(--accent); font-weight: 500; }
+.group h4 .failed { color: var(--alert); font-weight: 500; }
+@media (prefers-color-scheme: dark) { .group h4 .on { color: var(--sky); } }
+.group h4 svg { flex: none; color: var(--muted); transition: rotate 0.15s; }
+.group h4 [aria-expanded='true'] svg { rotate: 180deg; }
+@media (prefers-reduced-motion: reduce) { .group h4 svg { transition: none; } }
 .overlay { border-top: 1px solid var(--line); }
 .overlay > :last-child:not(label) { margin-bottom: 12px; }
 .overlay label { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; font-weight: 500; cursor: pointer; }
@@ -92,16 +112,13 @@
 .sun-bar [type="range"] { width: 100%; min-height: 30px; margin: 0; accent-color: var(--accent); }
 .sun-bar small { color: var(--muted); font-size: 12px; }
 .snow-date { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 46px); z-index: 2; padding: 5px 11px; border-radius: 9px; background: var(--surface); box-shadow: var(--shadow); font-size: 13px; }
-.app:has(.show-strip) .snow-date { bottom: 132px; }
-.app:has(.show-strip) .legend { bottom: 90px; }
 .legend { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 10px); z-index: 2; display: flex; gap: 10px; padding: 5px 11px; border-radius: 9px; font-size: 13px; }
+.legend b { font-weight: 600; }
 .legend i { display: inline-block; width: 14px; height: 10px; margin-right: 5px; border-radius: 3px; }
 .legend [role='status']:empty { display: none; }
 
 .notices { position: absolute; top: 66px; left: var(--left); right: 12px; z-index: 2; display: grid; justify-items: start; gap: 8px; pointer-events: none; }
 .notice { max-width: 520px; padding: 9px 14px; border-radius: 10px; font-size: 14px; pointer-events: auto; }
 
-.strip { position: absolute; left: var(--left); right: 12px; bottom: 12px; z-index: 2; height: var(--strip); padding: 10px 14px 6px; border-radius: 14px; }
+.strip { position: absolute; z-index: 2; height: var(--strip); padding: 10px 14px 6px; }
 .strip > .link { position: absolute; top: 10px; right: 14px; font-size: 13px; color: var(--muted); }
-.show-strip { position: absolute; left: var(--left); bottom: 44px; z-index: 2; height: 38px; padding: 0 14px; border-radius: 10px; }
-.reopen { position: absolute; top: 72px; left: 12px; z-index: 3; }

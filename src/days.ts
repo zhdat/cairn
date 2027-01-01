@@ -2,7 +2,7 @@ import { covers, riskBetween, type Answer } from './bra'
 import type { Sample } from './geo'
 import type { Outlook } from './weather'
 
-/** Comparaison des prochains jours pour une même trace. Aucun jour n'est conseillé : on montre ce qui change de l'un à l'autre. */
+/** Comparaison des prochains jours pour une même trace. On montre ce qui change de l'un à l'autre ; le conseil est dans `advice.ts`. */
 export const DAYS = 7
 /** Seuils d'alerte choisis ici, sans autre preuve que l'usage : vent et rafales (km/h), pluie (mm), neige des trois jours d'avant (cm). */
 export const HARSH = { wind: 50, gusts: 70, rain: 1, fresh: 20 }

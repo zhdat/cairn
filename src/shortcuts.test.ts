@@ -31,3 +31,11 @@ it('n’a pas deux commandes sur la même touche', () => {
   const keys = Object.values(KEYS).map(([k]) => k)
   expect(new Set(keys).size).toBe(keys.length)
 })
+it('lit les chiffres par la place de la touche, pour les claviers français', () => {
+  expect(press('&', { code: 'Digit1' })).toBe('trace')
+  expect(press('1', { code: 'Digit1', shiftKey: true })).toBe('trace')
+  expect(press('3', { code: 'Numpad3' })).toBe('weather')
+  expect(press('é')).toBe('hazard')
+  expect(press('-', { code: 'Minus' })).toBe(null)
+  expect(press('&', { code: 'Digit1' }, '<input type="search">')).toBe(null)
+})

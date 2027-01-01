@@ -7,7 +7,7 @@ import { DecisionList } from './DecisionList'
 import type { LonLat } from './geo'
 import { portions, widen } from './guide'
 import { GuideView } from './GuideView'
-import { slopeClass, type Passage } from './hazard'
+import type { Passage } from './hazard'
 import { HelpDialog } from './HelpDialog'
 import { JudgedKey } from './JudgedKey'
 import { METHOD, savedMethod } from './method'
@@ -37,6 +37,8 @@ import { alpine, assess, inSeason, outdated, ROLES, sameDay, type Kept, type Rol
 import { usePosition } from './usePosition'
 import { WatchDialog } from './WatchDialog'
 import { follow, LOST, spotsNear } from './where'
+
+const NO_PASSAGES: Passage[] = []
 
 const LOCATE = 'cairn.locate'
 
@@ -68,10 +70,7 @@ export function Field({ trip, trips, step, notice, outing, days, onSwitch, onCha
   const [settings, setSettings] = useState(savedMethod)
   useEffect(() => localStorage.setItem(METHOD, JSON.stringify(settings)), [settings])
   const { analysis, loading, rose, levels, summary, judged, met } = useMemo(() => assess(trip, settings), [trip, settings])
-  const bands = useMemo(
-    () => (analysis?.passages ?? []).map((p) => ({ ...p, color: `var(--c${p.kind === 'steep' ? slopeClass(p.slope) : 'above'})` })),
-    [analysis],
-  )
+  const bands = analysis?.passages ?? NO_PASSAGES
   const path = useMemo(() => line.map((p): LonLat => [p.lon, p.lat]), [line])
 
   const [locate, setLocate] = useState(() => localStorage.getItem(LOCATE) === '1')

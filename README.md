@@ -95,7 +95,10 @@ Il faut le site en HTTPS. `/carte?complet` ouvre le site entier. Le hors ligne s
   `src/roadOutings.ts` (boucles et allers-retours par le serveur d'itinéraires, essayés, mesurés puis classés) et `src/skiOutings.ts` (itinéraires d'hiver connus)
 - `src/proposal.ts` : demande et proposition ; `src/fit.ts` : mesure et écart à la demande ; `src/pieces.ts` : assembler et comparer des traces ; `src/routing.ts` : questions au serveur d'itinéraires
 - `src/bivouac.ts` : randonnées de plusieurs jours, nuits et étapes
-- `src/trails.ts`, `server/chemins.ts` : chemins d'OpenStreetMap avec leur balisage (GR, PR) et calcul d'itinéraire qui les préfère aux routes
+- `src/trails.ts`, `server/chemins.ts` : chemins d'OpenStreetMap avec leur balisage (GR, PR) et calcul d'itinéraire qui les préfère aux routes.
+  L'état du terrain (`groundOf` : visibilité, difficulté, surface, végétation…) est gardé aussi. En trail et en course sur chemins, un sentier sans balisage
+  ni description compte double, un terrain difficile (T3, rocher, peu visible) 2,5 fois, un sentier envahi ou presque invisible 5 fois ; en rando, seul
+  ce dernier est écarté (3 fois). Une remarque le dit quand plus de 10 % du parcours est concerné. Une région installée sans cet état est refaite d'office
 - `server/sentiers.ts`, `server/pbf.ts` : installe les chemins de toute la France. OpenStreetMap (ODbL) est téléchargé par région chez Geofabrik,
   découpé en carrés dans `data/chemins`, renouvelé chaque mois. En production, tout seul 5 minutes après le démarrage ; en développement,
   `npm run sentiers` (ou `npm run sentiers corse`). Prévoir 1 Go de disque et 1,5 Go de mémoire libre pendant l'installation. Tant qu'une région
@@ -217,7 +220,8 @@ garde avec chaque sortie ceux qui passent près de la trace.
 les ronds-points pris à l'envers, sinon cet avertissement. Les contresens suivent la trace sur le téléphone (QR code
 ou compte), en mètres depuis le départ (`src/oneway.ts`) : en rouge sur la carte, et annoncés 300 m avant. Les sorties créées par Cairn respectent toujours les sens uniques.
 
-En trail, jusqu'à trois variantes sont demandées et comparées : un kilomètre de route compte triple. Les voies piétonnes
+En trail, jusqu'à trois variantes sont demandées et comparées : un kilomètre de route compte triple, un passage T3 double, au-delà triple. L'entretien des sentiers n'y est pas connu,
+contrairement aux sorties créées par Cairn. Les voies piétonnes
 de ville comptent comme des chemins ; un point intermédiaire aide à passer par la montagne.
 
 ## Édition

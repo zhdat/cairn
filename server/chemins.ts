@@ -10,6 +10,8 @@ export type Way = {
   m: number
   /** Passage de difficulté T3. */
   hard: boolean
+  /** État d'un sentier ou d'un chemin, d'après `groundOf`. Absent : voie carrossable, ou région installée avant que l'état soit gardé. */
+  g?: number
   /** Itinéraires qui passent là, rangs dans `names`. */
   n: number[]
   /** Nom propre de la voie, rang dans `names`. Absent sans nom. */
@@ -155,6 +157,21 @@ export function encode(points: { lon: number; lat: number }[]): number[] {
 }
 export const isHard = (t: Tags) => t.sac_scale === 'demanding_mountain_hiking'
 
+/** États d'un sentier. */
+export const GROUND = { smooth: 0, fair: 1, unknown: 2, rough: 3, neglected: 4 } as const
+/** Ce qu'OpenStreetMap dit du terrain. Un sentier sans aucune précision est « inconnu », pas bon : c'est souvent une simple trace dans les fourrés. */
+export function groundOf(t: Tags): number {
+  const lost = [t.overgrown, t.abandoned, t.disused].some((v) => v && v !== 'no')
+  if (lost || /vegetation|fallen_tree/.test(t.obstacle ?? '') || /^(bad|horrible|no)$/.test(t.trail_visibility ?? '') || t.smoothness === 'impassable') return GROUND.neglected
+  if (
+    isHard(t) || /alpine/.test(t.sac_scale ?? '') || /^(very_)?horrible$/.test(t.smoothness ?? '') || /^(rock|bare_rock|stone|scree|pebblestone|mud|sand)$/.test(t.surface ?? '') ||
+    t.trail_visibility === 'intermediate' || t.tracktype === 'grade5' || t.informal === 'yes' || /^[3-6]/.test(t['mtb:scale'] ?? '') || t.highway === 'steps'
+  ) return GROUND.rough
+  if (t.sac_scale === 'mountain_hiking') return GROUND.fair
+  if (t.highway === 'track' || t.sac_scale === 'hiking' || /^(compacted|fine_gravel|dirt|earth|ground|grass)$/.test(t.surface ?? '') || /^[01]/.test(t['mtb:scale'] ?? '')) return GROUND.smooth
+  return t.trail_visibility || t.surface || t.smoothness || t['mtb:scale'] ? GROUND.fair : GROUND.unknown
+}
+
 const own = (name: string | undefined, names: string[]) => (name ? { w: (names.indexOf(name) + 1 || names.push(name)) - 1 } : {})
 /** Une réponse d'Overpass. */
 export function toCell(elements: Element[]): Cell {
@@ -162,7 +179,7 @@ export function toCell(elements: Element[]): Cell {
   const ways = elements.flatMap((w): Way[] => {
     const k = w.type === 'way' ? kindOf(w.tags ?? {}) : null
     if (k === null || !w.geometry || w.geometry.length < 2) return []
-    return [{ id: w.id, k, ...(of.get(w.id) ?? { m: 0, n: [] }), hard: isHard(w.tags ?? {}), ...own(w.tags?.name, names), p: encode(w.geometry) }]
+    return [{ id: w.id, k, ...(of.get(w.id) ?? { m: 0, n: [] }), hard: isHard(w.tags ?? {}), ...(k < 2 && { g: groundOf(w.tags ?? {}) }), ...own(w.tags?.name, names), p: encode(w.geometry) }]
   })
   return { ways, names, signs }
 }

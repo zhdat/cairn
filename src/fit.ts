@@ -56,9 +56,11 @@ export const sized = (goal: Goal, r: number) => {
 export const ratio = (goal: Goal, m: Measure) => ('hours' in goal ? m.hours / goal.hours : m.metres / 1000 / goal.km)
 
 export const comma = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 })
-export const trailRemarks = ({ road, marked }: Quality) => [
+export const trailRemarks = ({ road, marked, rough, unsure }: Quality, running = false) => [
   road > 0.12 && `${Math.round(road * 100)} % du parcours se fait sur route.`,
   marked < 0.35 && 'Peu de sentiers balisés : prévois de quoi t’orienter.',
+  running && rough > 0.1 && `${Math.round(rough * 100)} % du parcours est difficile à courir ou mal entretenu.`,
+  running && unsure > 0.1 && `État inconnu sur ${Math.round(unsure * 100)} % du parcours : sentiers sans balisage ni description.`,
 ]
 
 export const NONE = 'Aucun itinéraire trouvé ici. Essaie une autre durée, un autre terrain ou un autre départ.'

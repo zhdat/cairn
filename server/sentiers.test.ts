@@ -52,7 +52,7 @@ it('découpe un fichier en carrés, avec le balisage, sans les voies privées', 
   const { ways, names } = cells.get('24-180')!
   expect(names).toEqual(['GR 5'])
   expect(ways).toEqual([
-    { id: 10, k: 0, m: 2, hard: false, n: [0], p: [6101000, 45101000, -1000, -1000] },
+    { id: 10, k: 0, m: 2, hard: false, g: 2, n: [0], p: [6101000, 45101000, -1000, -1000] },
     { id: 11, k: 3, m: 0, hard: false, n: [], p: [6100000, 45100000, 200000, 0] },
   ])
   // Un point, et un contour réduit à son centre ; le parking privé reste signalé comme tel.
@@ -80,6 +80,9 @@ it('ne dit « aucun sentier interdit » que si toutes les régions les connaisse
   expect(installedClosed(dir, 24, 180)).toBeNull()
   expect(stale(dir)).toEqual(REGIONS)
   for (const r of REGIONS) writeFileSync(join(dir, r, 'interdits'), '')
+  // Installée avant que l'état des sentiers soit gardé : à refaire.
+  expect(stale(dir)).toEqual(REGIONS)
+  for (const r of REGIONS) writeFileSync(join(dir, r, 'etat'), '')
   expect(stale(dir)).toEqual([])
   const read = () => JSON.parse(gunzipSync(installedClosed(dir, 24, 180)!).toString())
   expect(read()).toEqual([])

@@ -49,10 +49,13 @@ export async function assembled(req: Request, within: Promise<Polygons> | null, 
     zones = via.length ? [{ name: '', at: centre(via) }] : zonesIn(reach, req.date, false).slice(0, 6)
     if (!zones.length) throw new Error(TOO_FAR)
   }
+  const running = sport !== 'hike'
+  /** Un terrain où l'on ne court pas pèse presque autant que la route. */
+  const clumsy = ({ rough, unsure }: Quality) => (running ? 3 * rough + 2 * unsure : 0)
   type Found = { legs: LonLat[][]; track: LonLat[]; quality: Quality; m: Measure; again: number; bearing: number; metres: number; place: string; known: string | null; looks: Looks; world: World }
   type World = { net: Trails; ele: Awaited<ReturnType<typeof overview>>; waters: Spot[] }
   const score = (t: Found) =>
-    (strict(goal) ? 6 : 3.5) * Math.abs(Math.log(ratio(goal, t.m))) + 1.5 * t.again + 1.5 * reliefGap(relief, sport, t.m) + 4 * t.quality.road - 0.9 * t.quality.marked - t.looks.value
+    (strict(goal) ? 6 : 3.5) * Math.abs(Math.log(ratio(goal, t.m))) + 1.5 * t.again + 1.5 * reliefGap(relief, sport, t.m) + 4 * t.quality.road + clumsy(t.quality) - 0.9 * t.quality.marked - t.looks.value
   const off = (t: Found) => Math.abs(Math.log(ratio(goal, t.m)))
   /** Écart jugé bon : on cherche encore tant qu'il n'y en a pas assez. */
   const close = strict(goal) ? 0.12 : 0.3
@@ -77,7 +80,7 @@ export async function assembled(req: Request, within: Promise<Polygons> | null, 
     const wide = reach ? 12_000 : size
     const height = overview(zone.at, wide + 3000, signal)
     return Promise.all([
-      loadNetwork(zone.at, wide, signal), reach ? spots('parking', around(zone.at, wide), signal) : [], height,
+      loadNetwork(zone.at, wide, signal, running), reach ? spots('parking', around(zone.at, wide), signal) : [], height,
       // Sans les lieux, on cherche encore des boucles, moins intéressantes.
       height.then((e) => sightsIn(around(zone.at, wide), e, signal)).catch((e) => (signal.throwIfAborted(), console.error(e), [])),
       Promise.all([spots('water', around(zone.at, wide), signal), spots('hut', around(zone.at, wide), signal)]).then(([w, h]) => [...w, ...h.filter((x) => x.main)]).catch((e) => (signal.throwIfAborted(), console.error(e), [])),
@@ -119,7 +122,7 @@ export async function assembled(req: Request, within: Promise<Polygons> | null, 
     const near = (k: Known) => Math.abs(Math.log((k.metres * (loop ? 1 : 2)) / guess))
     // Un peu de hasard : la même demande ne redonne pas toujours les mêmes.
     const likely = waymarked(net).filter((k) => k.closed === loop && near(k) < 0.6 && k.quality.road < 0.35)
-      .map((k) => ({ k, rank: near(k) + 2 * k.quality.road + Math.random() * 0.3 })).sort((a, b) => a.rank - b.rank)
+      .map((k) => ({ k, rank: near(k) + 2 * k.quality.road + 0.5 * clumsy(k.quality) + Math.random() * 0.3 })).sort((a, b) => a.rank - b.rank)
     let walks = 0
     for (const { k } of likely) {
       if (walks >= 12) break
@@ -184,7 +187,7 @@ export async function assembled(req: Request, within: Promise<Polygons> | null, 
         const seenOn = placed.filter((s) => !goals.includes(s.node) && s.node !== door && distance(net.nodes[s.node], mid) < Math.max(1500, guess * 0.4))
           .map((s): Goal => ({ at: net.nodes[s.node], weight: s.weight * (0.75 + 0.5 * Math.random()), node: s.node, aim: true })).sort((a, b) => b.weight - a.weight)
         const blind = left < 500 ? [] : ring(mid, left / 2.7, 8, Math.random() * 45).flatMap((p): Goal[] => {
-          const node = nearest(net, p, Math.max(300, left * 0.1))
+          const node = nearest(net, p, Math.max(300, left * 0.1), { sure: true })
           return node === null || node === door || goals.includes(node) ? [] : [{ at: net.nodes[node], weight: 0, node, aim: false }]
         })
         const extras = [...spread(seenOn, 200, 18), ...blind]
@@ -220,7 +223,7 @@ export async function assembled(req: Request, within: Promise<Polygons> | null, 
     const attempt = async (door: number, metres: number, bearing: number): Promise<Found | null> => {
       const at = net.nodes[door]
       const wide = Math.max(400, metres * 0.12)
-      const via = (loop ? circuit(at, metres, bearing) : [offset(at, metres / 2 / 1.4, bearing)]).map((p) => nearest(net, p, wide))
+      const via = (loop ? circuit(at, metres, bearing) : [offset(at, metres / 2 / 1.4, bearing)]).map((p) => nearest(net, p, wide, { sure: true }))
       const stops = via.filter((n) => n !== null)
       return stops.length < via.length ? null : assemble(loop ? [door, ...stops, door] : [door, ...stops], new Set(), metres, bearing)
     }
@@ -237,7 +240,7 @@ export async function assembled(req: Request, within: Promise<Polygons> | null, 
       }
       accept(t)
     }
-    const good = (known: boolean) => pick(known).filter((t) => off(t) < close && suits(t.looks, mood) && t.looks.value > 0.8 && t.quality.road < 0.15 && t.quality.marked > 0.4).length
+    const good = (known: boolean) => pick(known).filter((t) => off(t) < close && suits(t.looks, mood) && t.looks.value > 0.8 && t.quality.road < 0.15 && clumsy(t.quality) < 0.6 && t.quality.marked > 0.4).length
     if (good(true) >= 3 && good(false) >= 3) break
   }
   if (!all.length) throw new Error(via.length ? `Aucun itinéraire trouvé par ${names(via)}. Essaie un autre départ, ou une autre durée.` : NONE)
@@ -269,7 +272,7 @@ export async function assembled(req: Request, within: Promise<Polygons> | null, 
         reliefGap(relief, sport, t.m) > 0.15 && `Relief différent de ta demande : ${Math.round(t.m.up / (t.m.metres / 1000))} m de montée par km.`,
         t.again > 0.25 && `${Math.round(t.again * 100)} % du parcours se fait deux fois.`,
         !suits(t.looks, mood) && 'Rien trouvé ici pour ton envie : voici ce qui s’en approche.',
-        ...trailRemarks(t.quality),
+        ...trailRemarks(t.quality, running),
         ...missed(t.track, via),
       ].filter((x) => x !== false),
     }

@@ -11,11 +11,12 @@
   --alert: #c2410c;
   --alert-soft: #fdf0e8;
   --shadow: 0 1px 2px rgb(16 36 56 / 0.14), 0 6px 20px rgb(16 36 56 / 0.16);
-  --grade-0: #84b9f3;
-  --grade-1: #338ced;
-  --grade-2: #1b64be;
-  --grade-3: #0e3d7e;
-  --grade-ink-0: #14263a; --grade-ink-1: #0b1722; --grade-ink-2: #fff; --grade-ink-3: #fff;
+  /* Pente de la trace, de douce à raide. Écarts vérifiés aussi pour les daltoniens. */
+  --grade-0: #0e9f6e;
+  --grade-1: #eab308;
+  --grade-2: #ea580c;
+  --grade-3: #991b3a;
+  --grade-ink-0: #0b1722; --grade-ink-1: #0b1722; --grade-ink-2: #0b1722; --grade-ink-3: #fff;
   --c1: #f6e500; --c2: #f77a1b; --c3: #f01010; --c4: #c987b9; --cabove: #a9b6c2;
   font: 400 14.5px/1.45 'IBM Plex Sans', system-ui, sans-serif;
   color: var(--text);
@@ -32,11 +33,11 @@
     --alert: #f0935c;
     --alert-soft: #35281f;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.4);
-    --grade-0: #1f66bd;
-    --grade-1: #338ced;
-    --grade-2: #7ab4f3;
-    --grade-3: #c4ddfa;
-    --grade-ink-0: #fff; --grade-ink-1: #0b1722; --grade-ink-2: #0b1722; --grade-ink-3: #0b1722;
+    --grade-0: #2fae76;
+    --grade-1: #f2c230;
+    --grade-2: #f0702c;
+    --grade-3: #cc3560;
+    --grade-ink-0: #0b1722; --grade-ink-1: #0b1722; --grade-ink-2: #0b1722; --grade-ink-3: #fff;
   }
 }
 * { box-sizing: border-box; }

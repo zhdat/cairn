@@ -94,7 +94,18 @@ export type Outlook = {
   temperature: (number | null)[]
   freezing: (number | null)[]
 }
-export async function outlook(low: Place, high: Place): Promise<Outlook> {
+const outlooks = new Map<string, { at: number; data: Promise<Outlook> }>()
+/** Gardée une heure : le résumé et l'onglet Météo la demandent tour à tour. */
+export function outlook(low: Place, high: Place): Promise<Outlook> {
+  const key = JSON.stringify([low, high])
+  const known = outlooks.get(key)
+  if (known && Date.now() - known.at < 3600_000) return known.data
+  const data = loadOutlook(low, high)
+  outlooks.set(key, { at: Date.now(), data })
+  data.catch(() => outlooks.delete(key))
+  return data
+}
+async function loadOutlook(low: Place, high: Place): Promise<Outlook> {
   const level = levelAt(high.ele)[0]
   const list = (f: (p: Place) => string) => [low, high].map(f).join(',')
   const [a, b] = await get(

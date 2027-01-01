@@ -1,5 +1,6 @@
-import { X } from 'lucide-react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { ChevronDown, X } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { Summary } from './layerGroup'
 import type { Base } from './mapProps'
 import photo from './thumbs/photo.jpg'
 import plan from './thumbs/plan.jpg'
@@ -11,7 +12,7 @@ const BASES: [Base, string, string][] = [
   ['snow', 'Neige', snow],
 ]
 
-/** Volet des calques : en bas de l'écran sur téléphone, à côté des boutons de carte sur ordinateur. */
+/** Volet des calques : en bas de l'écran sur téléphone, ancré à droite sur ordinateur. */
 export function LayersPanel({ onClose, children }: { onClose(): void; children: ReactNode }) {
   const box = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -66,6 +67,37 @@ export function Overlay({ label, on, onChange, children }: { label: string; on: 
       </label>
       {on && children}
     </div>
+  )
+}
+
+const OPENED = 'cairn.layers'
+/** Groupes dépliés, gardés d'une ouverture à l'autre. La première fois : le relief, le plus consulté. */
+const opened = () => (localStorage.getItem(OPENED) ?? 'relief').split(' ')
+
+/** Calques d'un même thème, à déplier. Replié, il dit ce qu'il affiche. */
+export function Group({ id, title, summary, children }: { id: string; title: string; summary: Summary; children: ReactNode }) {
+  const [open, setOpen] = useState(() => opened().includes(id))
+  const { text, state } = summary
+  return (
+    <section className="group">
+      <h4>
+        <button
+          aria-expanded={open}
+          onClick={() => {
+            const others = opened().filter((o) => o && o !== id)
+            localStorage.setItem(OPENED, (open ? others : [...others, id]).join(' '))
+            setOpen(!open)
+          }}
+        >
+          <span>
+            {title}
+            {(!open || state === 'failed') && <small className={state}>{text}</small>}
+          </span>
+          <ChevronDown size={18} />
+        </button>
+      </h4>
+      {open && children}
+    </section>
   )
 }
 

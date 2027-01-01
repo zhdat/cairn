@@ -32,34 +32,35 @@
     --shadow: var(--rim), 0 0 0 0.5px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.25), 0 12px 32px rgb(0 0 0 / 0.4);
   }
 }
-.glass :is(.side, .strip, .layers, .legend, .sun-bar, .notice, .snow-date, .show-strip) { background-color: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
-.glass :is(.search, .toolbar, .reopen, .map-buttons button), .glass .map .maplibregl-ctrl-group { background-color: var(--glass-thin); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+.glass :is(.side, .strip, .layers, .legend, .sun-bar, .notice, .snow-date) { background-color: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+.glass :is(.search, .toolbar, .map-buttons button), .glass .map .maplibregl-ctrl-group { background-color: var(--glass-thin); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 /* Le secours reste rouge et opaque : il doit se voir sur toutes les cartes. */
 .glass .map-buttons .sos { background-color: #c4002f; }
 /* Une liste ouverte cache ce qu'elle recouvre : on y lit, on n'y regarde pas la carte. */
 .glass .search:has(ul) { background-color: var(--glass-thick); }
-.glass :is(.menu ul, .maplibregl-popup-content, .pin span) { background-color: var(--glass-thick); }
+/* Le menu de la trace s'ouvre aussi sur des panneaux pleins de texte : opaque. */
+.glass .menu ul { background-color: var(--surface); }
+.glass :is(.maplibregl-popup-content, .pin span) { background-color: var(--glass-thick); }
 
 .glass :is(.layers, .strip) { border-radius: 24px; }
-.glass.glass .wide .side { border-radius: 26px; }
 .glass .sheet { border-radius: 30px 30px 0 0; }
 .glass .narrow .layers { border-radius: 30px 30px 0 0; }
 .glass .map .maplibregl-ctrl-group { border-radius: 22px; }
-.glass :is(.legend, .sun-bar, .notice, .snow-date, .show-strip) { border-radius: 16px; }
+.glass :is(.legend, .sun-bar, .notice, .snow-date) { border-radius: 16px; }
 .glass :is(.card, .risk-line, .problem, .soon, .choices button) { border-radius: 16px; }
 .glass .menu ul { border-radius: 20px; }
 .glass .menu li button { border-radius: 14px; }
 .glass .handle::before { background: var(--muted); opacity: 0.45; }
 
 /* Choix glissants : une pastille de verre dans un rail. */
-.glass .switch { border-radius: 18px; }
-.glass .switch button { border-radius: 15px; }
+.glass .switch { border-radius: 12px; }
+.glass .switch button { border-radius: 9px; }
 .glass .switch :is([aria-pressed='true'], [aria-checked='true']) { background: rgb(255 255 255 / 0.85); box-shadow: var(--rim), 0 1px 5px rgb(16 36 56 / 0.22); }
-.glass .sport [role='radio'] { border-radius: 16px; }
+.glass .sport [role='radio'] { border-radius: 12px; }
 @media (prefers-color-scheme: dark) { .glass .switch :is([aria-pressed='true'], [aria-checked='true']) { background: rgb(200 224 244 / 0.26); } }
 
 /* Boutons colorés : du verre teinté. */
-.glass :is(.create .switch [aria-checked='true'], .method .switch [aria-checked='true'], .choices [aria-checked='true'], .primary, .toolbar .draw[aria-pressed='true'], .map-buttons [aria-pressed='true']) {
+.glass :is(.create .switch:not(.question header *) [aria-checked='true'], .reliefs [aria-checked='true'], .method .switch [aria-checked='true'], .choices [aria-checked='true'], .primary, .toolbar .draw[aria-pressed='true'], .map-buttons [aria-pressed='true']) {
   background: linear-gradient(rgb(255 255 255 / 0.16), transparent 60%) var(--accent);
   color: #fff;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), inset 0 -1px 0 rgb(255 255 255 / 0.14), 0 3px 12px rgb(0 80 150 / 0.28);

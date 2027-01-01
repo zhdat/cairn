@@ -61,7 +61,7 @@ Il faut le site en HTTPS. `/carte?complet` ouvre le site entier. Le hors ligne s
   ou l'heure de retour choisie si elle vient plus tôt
 - Jusqu'à trois sorties gardées (`MOST` dans `src/trip.ts`) : objectif, repli ou échappatoire du même jour, ou autres jours. « Mettre à jour » vaut pour toutes celles du même jour
 - `src/decision.ts`, `src/DecisionList.tsx` : points de décision avant les passages les plus sévères (quatre au plus), heure limite, liste à cocher sur place, repères dans le GPX. Seuils choisis ici, sans autre preuve
-- `src/days.ts`, `src/DayCompare.tsx` : les sept prochains jours côte à côte ; aucun n'est conseillé, et le risque reste « inconnu » hors du bulletin
+- `src/days.ts`, `src/DayCompare.tsx` : les sept prochains jours côte à côte ; le risque reste « inconnu » hors du bulletin. `src/advice.ts` : phrase du panneau « Trace » sur le jour choisi. Elle déconseille d'après les seuils de `HARSH` et le verdict de la méthode, ne garantit jamais, et ne montre un autre jour que si sa météo est connue et bonne ; quand c'est l'avalanche qui pose problème, il faut aussi un niveau annoncé, plus bas et sous le seuil de renoncement
 - `src/offline.ts` : cartes gardées ; `src/sw.js` : application gardée (liste remplie par `vite.config.ts`)
 
 ## Partage et référencement
@@ -80,7 +80,12 @@ Il faut le site en HTTPS. `/carte?complet` ouvre le site entier. Le hors ligne s
 - `src/App.tsx` : assemblage du site. Son état est réparti par sujet : `src/usePlanHistory.ts` (annuler, rétablir), `src/useAltitudes.ts`, `src/useAnalysis.ts` (tout le risque le long de la trace),
   `src/useLayers.ts` (calques et leurs données), `src/useScenery.ts` (3D et vue photo), `src/usePortion.ts` (modifier une partie), `src/useSnowPasses.ts`, `src/useUserReports.ts`, `src/useKeyboard.ts`
 - `src/saved.ts` : trace en cours et plan A, gardés dans le navigateur
-- `src/TraceHead.tsx`, `src/TraceToolbar.tsx`, `src/TraceNotices.tsx`, `src/RiskLine.tsx`, `src/SportPicker.tsx` : morceaux du panneau et des outils de tracé
+- `src/TraceHead.tsx`, `src/TraceToolbar.tsx`, `src/TraceNotices.tsx`, `src/RiskLine.tsx` : morceaux du panneau et des outils de tracé
+- `src/Desk.tsx`, `src/styles/desk.css` : cadre de l'ordinateur, disposé comme un éditeur de code. En haut : trace, modification, recherche et compte ; à gauche : ce que montre le panneau (toucher l'outil ouvert le referme) ; à droite : calques, 3D, vue photo, signalement ; en bas : le profil. Une pastille sur « Trace » annonce un signalement ou une zone sensible à lire, ou une vérification qui a échoué
+- `src/Create.tsx`, `src/AskFields.tsx` : création d'un itinéraire. L'essentiel d'abord (départ, longueur, relief), le reste en tuiles facultatives qui montrent leur choix actuel
+- `src/SportPicker.tsx` : choix du sport ; « Course » réunit route (`run`) et trail (`trail`), qui restent deux sports dans le code
+- `src/Overview.tsx`, `src/dayBrief.ts` : sur ordinateur, la sortie en un coup d'œil sous les chiffres de la trace (pire météo pendant la sortie, retour, étapes, carnet) ; chaque ligne ouvre son outil
+- `src/tabs.ts` : analyses proposées selon la trace, outils sur ordinateur et onglets sur téléphone
 - `src/style.css` : importe `src/styles/`, une feuille par partie de l'écran ; leur ordre compte
 - `src/geo.ts` : distances, rééchantillonnage, dénivelé, simplification
 - `src/ign.ts` : tuiles, altimétrie et recherche de lieux et d'adresses (Géoplateforme IGN)
@@ -116,20 +121,21 @@ Il faut le site en HTTPS. `/carte?complet` ouvre le site entier. Le hors ligne s
 - `src/areas.ts` : secteurs de marche, trajet en voiture, lacs, sources, refuges et parkings (BD TOPO de l'IGN)
 - `src/rules.ts` : règles du bivouac par espace protégé, avec leur source ; à relire chaque année
 - `src/sport.ts` : réglages et durée estimée par sport
-- `src/MapView.tsx` : carte. `src/mapStyle.ts` : sources et calques ; `src/mapPointer.ts` : clics et glissements, édition de la trace ; `src/mapLoading.ts` : chargements et échecs ; `src/mapProtocols.ts` : tuiles calculées ici ;
+- `src/MapView.tsx` : carte. `src/mapStyle.ts` : sources et calques ; `src/sourcesNote.ts` : sources repliées en une ligne ; `src/compass.ts` : boussole, seulement quand la carte est tournée ; `src/mapPointer.ts` : clics et glissements, édition de la trace ; `src/mapLoading.ts` : chargements et échecs ; `src/mapProtocols.ts` : tuiles calculées ici ;
   `src/mapProps.ts` : ce que la carte reçoit ; `src/useMapData.ts`, `src/useMapMarkers.ts`, `src/useMapScene.ts` : données, étiquettes et décor ; `src/mapData.ts`, `src/mapCards.ts`, `src/mapIcons.ts` : GeoJSON, fiches et pictogrammes
-- `src/LayersMenu.tsx` : volet des calques, avec `src/SnowChoice.tsx`, `src/DangerLayer.tsx`, `src/PathLayers.tsx` et `src/AvalancheLayers.tsx` ; `src/Layers.tsx` : ses éléments communs (`src/thumbs` : vignettes, tirées de la carte) ; `src/Legends.tsx` : légendes
-- `src/Start.tsx` : écran de départ, sans trace
+- `src/LayersMenu.tsx` : volet des calques, par groupes à déplier ; replié, un groupe dit ce qu'il affiche ou ce qui n'a pas pu se charger (`src/layerGroup.ts`) ; avec `src/SnowChoice.tsx`, `src/DangerLayer.tsx`, `src/PathLayers.tsx` et `src/AvalancheLayers.tsx` ; `src/Layers.tsx` : ses éléments communs (`src/thumbs` : vignettes, tirées de la carte) ; `src/Legends.tsx` : légendes
+- `src/Start.tsx` : écran de départ, sans trace ; sur ordinateur, `src/RecentTraces.tsx` y propose les dernières traces du compte (`src/recent.ts`), rien de plus n'étant gardé sur l'appareil
 - `src/watch.ts`, `src/WatchDialog.tsx` : envoi guidé vers la montre, étape par étape selon la marque ; à relire quand les applications des fabricants changent
 - `src/HelpDialog.tsx` : aide du téléphone, questions courantes
 - `src/Tour.tsx`, `src/tourPlace.ts` : tutoriel (première visite sur ordinateur et sur téléphone, première trace, première sortie sur téléphone), rouvert par le bouton « Aide » ; ses
   textes sont à relire quand l'interface change
 - `src/shortcuts.ts`, `src/ShortcutsDialog.tsx` : raccourcis clavier, et leur liste (touche « ? »)
-- `src/Menu.tsx` : menu « … » de la trace
-- `src/Profile.tsx`, `src/zoom.ts` : profil altimétrique. « Agrandir une partie » (ou glisser la souris dessus) n'affiche que la portion choisie, avec son dénivelé ; « Tout afficher » ou Échap revient à toute la trace
+- `src/Menu.tsx` : menu « Modifier » de la trace
+- `src/Tips.tsx`, `src/tip.ts` : infobulles, avec la touche du raccourci ; un bouton en reçoit une par `{...tip('Calques', 'layers')}`
+- `src/Profile.tsx`, `src/zoom.ts` : profil altimétrique. La couleur dit la pente de la trace, en % ; les traits neutres dessous, les passages à surveiller (terrain de 30° ou plus, traversé ou au-dessus). « Agrandir une partie » (ou glisser la souris dessus) n'affiche que la portion choisie, avec son dénivelé ; « Tout afficher » ou Échap revient à toute la trace
 - `src/ascent.ts`, `src/AscentDialog.tsx` : à vélo, montée choisie entre deux points du profil, détaillée au kilomètre (pente, altitude, durée)
-- `src/Vigilance.tsx` : vigilance neige, avec `src/Bulletins.tsx`, `src/MethodControls.tsx` (réglages et verdict de la méthode), `src/PassageItem.tsx` et `src/SafeDistance.tsx` ; `src/WeatherTable.tsx` : météo ; `src/OutingPicker.tsx` : jour et heure du départ ; `src/analysis.ts` : analyse d'une trace
-- `src/Sheet.tsx` : volet du téléphone (sur ordinateur : panneau flottant redimensionnable)
+- `src/Vigilance.tsx` : vigilance neige, avec `src/Bulletins.tsx`, `src/MethodControls.tsx` (verdict de la méthode, affiché en premier, et ses réglages, repliés), `src/PassageItem.tsx` et `src/SafeDistance.tsx` ; `src/WeatherTable.tsx` : météo ; `src/OutingPicker.tsx` : jour et heure du départ ; `src/analysis.ts` : analyse d'une trace
+- `src/Sheet.tsx` : volet du téléphone (sur ordinateur : panneau ancré à gauche, redimensionnable)
 - `src/terrain.ts` : grille de relief IGN LiDAR HD (~7 m), pente, orientation, pentes raides au-dessus
 - `src/relief.ts` : relief de la vue 3D (LiDAR HD, complété par le relief mondial de l'IGN), sans exagération
 - `src/sun.ts` : vue photo, position du soleil, creux et crêtes et ombres portées par le relief (`sun.worker.ts` : relief et calcul hors du fil principal, `sunTile.ts` : tuiles, `SunBar.tsx` : choix de l'heure, ombres affichées ou non) ; images, ombrage et relief y sont deux fois plus fins (`photo-hd`, `shade-hd`, `relief-hd` dans `src/mapStyle.ts`)
@@ -150,7 +156,7 @@ Il faut le site en HTTPS. `/carte?complet` ouvre le site entier. Le hors ligne s
   `data/parcours/lieux.json.gz`. Ils complètent la recherche de l'IGN, à qui il manque des cols, et donnent le calque « Grottes ». La commune vient de geo.api.gouv.fr
 - `src/webcams.ts` : webcams, `server/webcams.ts` : relais vers Camptocamp, liste gardée une semaine
 - `src/method.ts` : méthodes de réduction MRD, MRE et MRP, verdict en chaque point
-- `src/summary.ts` : verdict en une ligne, visible dans tous les onglets
+- `src/summary.ts` : verdict en une ligne, visible dans tous les onglets (sur ordinateur, sauf « Neige », qui donne le détail)
 - `src/known.ts` : itinéraires d'hiver connus (Fondation Petzl, flux IGN), assemblage des morceaux
 - `src/massifs.json` : contours officiels 2026 (data.gouv.fr, « Archive des bulletins avalanches », Licence Ouverte 2.0)
 - `server/bra.ts` : relais vers l'API Météo-France, cache de 10 min (branché par `server/vite.ts` en développement)
@@ -219,7 +225,7 @@ de ville comptent comme des chemins ; un point intermédiaire aide à passer par
 La trace se modifie à tout moment, même pendant l'analyse : glisser un point, ou tirer sur la ligne pour en créer un.
 « Prolonger » ajoute des points au bout de la trace ; cliquer alors sur un point existant s'y relie (boucle). Les points
 superposés bougent ensemble. Au doigt, toucher d'abord le point, puis le glisser.
-« Calques » > « Masquer les points de la trace » ne laisse que la ligne, alors protégée des modifications sur la carte ;
+« Calques » > « Affichage » > « Masquer les points de la trace » ne laisse que la ligne, alors protégée des modifications sur la carte ;
 les points reviennent le temps de « Prolonger ».
 
 « Modifier une partie » (touche D) : toucher le début puis la fin sur la trace ou sur son profil ; toucher ailleurs déplace

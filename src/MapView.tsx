@@ -2,6 +2,7 @@ import * as maplibregl from 'maplibre-gl'
 import { memo, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Compass } from './compass'
+import { foldSources } from './sourcesNote'
 import { useCursorMark } from './cursor'
 import type { LonLat } from './geo'
 import { camIcon, caveIcon } from './mapIcons'
@@ -52,6 +53,7 @@ export const MapView = memo(function MapView(props: MapProps) {
       style: mapStyle(),
     })
     mapRef.current = map
+    foldSources(map)
     map.touchZoomRotate.disableRotation()
     map.keyboard.disableRotation()
     // En bas, chaque contrôle se place au-dessus des précédents.
@@ -123,7 +125,7 @@ export const MapView = memo(function MapView(props: MapProps) {
     // Inclinée, la carte déborde du cadre calculé à plat.
     const spare = map.getPitch() > 0 ? 45 : 0
     map.fitBounds(bounds, {
-      padding: { top: 80 + spare, left: left + 50 + spare, right: 70 + spare, bottom: hidden + 40 + (clientHeight > 700 ? 2.5 : 1) * spare },
+      padding: { top: 80 + spare, left: left + 50 + spare, right: latest.current.inset.right + 70 + spare, bottom: hidden + 40 + (clientHeight > 700 ? 2.5 : 1) * spare },
       maxZoom: target.close ? 15.7 : 14,
       bearing: map.getBearing(),
       duration: target.close ? 900 : 600,

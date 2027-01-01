@@ -1,8 +1,6 @@
 /* Au-dessus de la mention des sources, qui doit rester lisible. */
-.wide .legend { bottom: calc(var(--bottom) + 40px); }
 .wide .snow-date { bottom: calc(var(--bottom) + 76px); }
 .wide .sun-bar { bottom: calc(var(--bottom) + 58px); }
-.wide .layers { bottom: calc(var(--bottom) + 40px); max-height: calc(100dvh - var(--bottom) - 108px); }
 
 /* Téléphone */
 .sheet { position: absolute; inset: auto 0 0; z-index: 4; padding: 0 16px; border-radius: 18px 18px 0 0; transition: height 0.2s ease-out; }
@@ -19,7 +17,7 @@
 .narrow .sport { margin-top: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .narrow .analysis { margin: 0 -16px; padding-inline: 16px; }
 .narrow .toolbar { position: absolute; left: 50%; bottom: calc(var(--sheet) + 8px); z-index: 3; max-width: calc(100% - 16px); translate: -50% 0; transition: bottom 0.2s ease-out; }
-.narrow:not([data-tab='profile']) .sheet:not(.short) :is(.head, .sport) { display: none; }
+.narrow:not([data-tab='profile']) .sheet:not(.short) :is(.head, .sport, .variant) { display: none; }
 .narrow .legend { top: 64px; right: 12px; bottom: auto; flex-wrap: wrap; width: fit-content; gap: 0 8px; font-size: 12px; }
 .narrow .snow-date { top: 98px; bottom: auto; }
 .narrow .notices { top: 102px; }

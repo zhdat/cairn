@@ -1,6 +1,7 @@
 import { Search as SearchIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { searchPlaces, type Place } from './ign'
+import { tip } from './tip'
 
 /** Recherche d'un lieu, en haut de la carte. */
 export function PlaceSearch({ onPick }: { onPick(p: Place): void }) {
@@ -27,6 +28,7 @@ export function PlaceSearch({ onPick }: { onPick(p: Place): void }) {
   return (
     <form
       className="search"
+      {...tip('Rechercher un lieu', 'search')}
       onSubmit={(e) => {
         e.preventDefault()
         if (found?.[0]) pick(found[0])

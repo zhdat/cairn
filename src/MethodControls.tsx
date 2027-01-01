@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react'
 import type { Analysis } from './analysis'
 import { LEVELS } from './bra'
 import { lengthWhere } from './hazard'
@@ -166,23 +167,19 @@ export function MethodControls({ settings: s, onChange, rose, levels }: { settin
   )
 }
 
-export function Reduction({ settings: s, onChange, analysis: a, levels, rose }: {
+/** Ce que dit la méthode sur cette trace : à lire en premier. */
+export function VerdictCard({ settings: s, analysis: a, levels }: {
   settings: Settings
-  onChange(s: Settings): void
   analysis: Analysis
   /** Niveaux en vigueur sur la trace, du plus bas au plus haut. */
   levels: number[]
-  rose: number[]
 }) {
   const name = METHODS[s.method][0]
   const long = (...v: Verdict[]) => (a.verdicts ? lengthWhere(a.samples, a.exposures, (_, i) => v.includes(a.verdicts![i])) : 0)
   const [slope, above, stop, unknown, far] = [long('slope'), long('above'), long('stop'), long('unknown'), long('far')]
   const has = (v: Verdict) => a.verdicts?.includes(v)
   return (
-    <section className="card method">
-      <h3>Méthode de réduction du risque</h3>
-      <MethodControls settings={s} onChange={onChange} rose={rose} levels={levels} />
-      {levels.map((l) => rule(s.method, l)).filter(Boolean).map((r) => <p key={r}>{r}</p>)}
+    <section className="card verdict" aria-label={`Verdict de la ${name}`}>
       <div className="verdict" role="status">
         {!a.verdicts ? (
           <p className="wait">En attente du bulletin…</p>
@@ -214,7 +211,7 @@ export function Reduction({ settings: s, onChange, analysis: a, levels, rose }: 
             {has('unknown') && (
               <p className="problem">
                 Non évalué sur {km(unknown)} km : niveau de risque ou relief inconnu.
-                {s.level === null && ' Tu peux choisir un niveau à la main.'}
+                {s.level === null && ' Tu peux choisir un niveau à la main, dans les réglages.'}
               </p>
             )}
             {a.verdicts.every((v) => v === 'ok' || v === 'far' || v === 'reported') && (
@@ -223,6 +220,32 @@ export function Reduction({ settings: s, onChange, analysis: a, levels, rose }: 
           </>
         )}
       </div>
+      {levels.map((l) => rule(s.method, l)).filter(Boolean).map((r) => <p key={r}>{r}</p>)}
+      {s.level !== null && <p><b>Niveau de risque choisi à la main</b>, pas celui du bulletin.</p>}
     </section>
+  )
+}
+
+/** Réglages de la méthode, repliés : leur titre dit ce qui s'applique. */
+export function MethodSettings({ settings: s, onChange, levels, rose }: { settings: Settings; onChange(s: Settings): void; levels: number[]; rose: number[] }) {
+  const extra = [
+    s.method !== 'mrd' && s.rose && 'orientations choisies à la main',
+    s.method === 'mrp' && Object.keys(s.potential).length > 0 && 'potentiel affiné',
+    s.method === 'mrp' && s.wet && 'neige mouillée',
+    s.method === 'mrp' && s.fresh && 'neige fraîche',
+  ].filter(Boolean)
+  return (
+    <details className="card settings">
+      <summary>
+        <span>
+          Réglages : {METHODS[s.method].join(' ')}
+          <small className={s.level === null ? undefined : 'forced'}>{[s.level === null ? 'Niveau du bulletin' : `Niveau forcé à ${s.level}`, ...extra].join(', ')}</small>
+        </span>
+        <ChevronDown size={18} />
+      </summary>
+      <div className="method">
+        <MethodControls settings={s} onChange={onChange} rose={rose} levels={levels} />
+      </div>
+    </details>
   )
 }

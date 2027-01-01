@@ -64,7 +64,7 @@ export type MapProps = {
   /** Cadrage demandé ; un nouvel objet déclenche le déplacement. */
   target: { points: LonLat[]; /** Serrer au plus près, pour un passage. */ close?: boolean } | null
   /** Largeur et hauteur (px) masquées par les panneaux. */
-  inset: { left: number; bottom: number }
+  inset: { left: number; right: number; bottom: number }
   /** Boutons ajoutés à ceux de la carte. */
   controls: ReactNode
   /** Trace découpée par verdict de la méthode de réduction ; vide = pas encore jugée. */

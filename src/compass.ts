@@ -2,7 +2,7 @@ import type { IControl, Map } from 'maplibre-gl'
 
 const NAMES = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO']
 
-/** Rose des vents toujours visible, qui tourne avec la carte. Les lettres restent droites. La toucher remet le nord en haut. */
+/** Aiguille vers le nord, seulement quand la carte est tournée : sinon le nord est en haut. La toucher l'y remet. */
 export class Compass implements IControl {
   private box = document.createElement('div')
   private map: Map | undefined
@@ -12,6 +12,10 @@ export class Compass implements IControl {
     const facing = NAMES[Math.round((((bearing % 360) + 360) % 360) / 45) % 8]
     const label = `Boussole : le haut de la carte est au ${facing}. Remettre le nord en haut`
     const button = this.box.firstElementChild as HTMLElement
+    const straight = Math.abs(bearing) < 0.5
+    // Le bouton disparaît sous le doigt ou le clavier : la carte prend le relais.
+    if (straight && this.box.contains(document.activeElement)) this.map!.getCanvas().focus({ preventScroll: true })
+    this.box.hidden = straight
     if (button.title !== label) button.title = button.ariaLabel = label
   }
 
@@ -22,15 +26,10 @@ export class Compass implements IControl {
     button.type = 'button'
     button.onclick = () => map.easeTo({ bearing: 0, duration: 400 })
     const rose = document.createElement('span')
-    rose.className = 'rose'
-    NAMES.forEach((name, i) => {
-      const mark = document.createElement(i % 2 ? 'i' : 'b')
-      mark.style.setProperty('--at', `${i * 45}deg`)
-      if (i % 2 === 0) mark.textContent = name
-      rose.append(mark)
-    })
-    const needle = document.createElement('u')
-    rose.append(needle)
+    rose.className = 'north'
+    const north = document.createElement('b')
+    north.textContent = 'N'
+    rose.append(north, document.createElement('u'))
     button.append(rose)
     this.box.replaceChildren(button)
     map.on('rotate', this.turn)

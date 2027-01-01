@@ -1,36 +1,33 @@
-import { Download, PanelLeftClose, Smartphone, Upload } from 'lucide-react'
+import { Download, Smartphone, Upload } from 'lucide-react'
 import { hours, paceOf, SPORTS, type Sport } from './sport'
 import { km, metres } from './Profile'
+import { tip } from './tip'
 
 /** Nom de la trace, et ce qu'on en fait : importer, exporter, envoyer. */
-export function TraceHead({ name, canExport, canSend, onName, onImport, onExport, onSend, onFold }: {
+export function TraceHead({ name, locked, canExport, canSend, onName, onImport, onExport, onSend }: {
   name: string
+  /** Création ou choix d'une proposition en cours : la trace n'est pas affichée. */
+  locked?: boolean
   canExport: boolean
   canSend: boolean
   onName(name: string): void
   onImport(): void
   onExport(): void
-  /** Ces deux-là n'existent que sur ordinateur. */
+  /** Sur ordinateur seulement. */
   onSend?: () => void
-  onFold?: () => void
 }) {
   return (
     <div className="head">
-      <input className="name" value={name} onChange={(e) => onName(e.target.value)} placeholder="Nouvelle sortie" aria-label="Nom de la trace" />
-      <button className="icon" onClick={onImport} aria-label="Importer un GPX" title="Importer un GPX">
+      <input className="name" disabled={locked} value={name} onChange={(e) => onName(e.target.value)} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && e.currentTarget.blur()} placeholder="Nouvelle sortie" aria-label="Nom de la trace" />
+      <button className="icon" onClick={onImport} disabled={locked} aria-label="Importer un GPX" {...tip('Importer un GPX', 'import')}>
         <Upload size={18} />
       </button>
-      <button className="icon" onClick={onExport} disabled={!canExport} aria-label="Exporter en GPX" title="Exporter en GPX">
+      <button className="icon" onClick={onExport} disabled={locked || !canExport} aria-label="Exporter en GPX" {...tip('Exporter en GPX', 'export')}>
         <Download size={18} />
       </button>
       {onSend && (
-        <button className="icon" onClick={onSend} disabled={!canSend} aria-label="Envoyer sur le téléphone" title="Envoyer sur le téléphone">
+        <button className="icon" onClick={onSend} disabled={locked || !canSend} aria-label="Envoyer sur le téléphone" {...tip('Envoyer sur le téléphone')}>
           <Smartphone size={18} />
-        </button>
-      )}
-      {onFold && (
-        <button className="icon" onClick={onFold} aria-label="Replier le panneau" title="Replier le panneau">
-          <PanelLeftClose size={18} />
         </button>
       )}
     </div>

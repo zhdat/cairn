@@ -1,5 +1,6 @@
-import { ArrowLeft, Check, LoaderCircle, Signpost, WandSparkles, X } from 'lucide-react'
+import { ArrowLeft, Check, LoaderCircle, LocateFixed, MapPin, Milestone, Signpost, Sun, Tent, Trees, WandSparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Distance, Pick, Question, ReliefPicker, Slider, Tiles, type Tile } from './AskFields'
 import { createTrek } from './bivouac'
 import { comma } from './fit'
 import { createOuting, onTrails } from './generate'
@@ -10,13 +11,13 @@ import { searchPlaces, type Place } from './ign'
 import { addParking } from './parking'
 import { km, metres } from './Profile'
 import { CHECKED } from './rules'
-import { today } from './season'
+import { longDay, today } from './season'
 import { summary, type Mood } from './sights'
 import { hours, type Sport } from './sport'
 import { count } from './stats'
 import { MOST_VIA } from './via'
 
-type Start = 'me' | 'map' | 'place'
+type Start = 'me' | 'place'
 const TIMES = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8]
 /** Distance la plus longue qu'on peut demander (km). */
 const LONGEST: Record<Sport, number> = { ski: 40, hike: 50, trail: 80, run: 60, bike: 200 }
@@ -28,7 +29,7 @@ const FIRST = {
   ground: 'any' as Ground, loop: 'yes' as 'yes' | 'no', drive: 0, days: 2, walk: 5, tents: 1, lake: false, water: false, date: '', mood: 'any' as Mood, via: [] as Place[],
 }
 type Ask = typeof FIRST
-function lastAsk(centre: LonLat | null): Ask {
+function lastAsk(): Ask {
   let old: Partial<Ask> = {}
   try {
     old = JSON.parse(localStorage.getItem(ASKED) ?? '{}') ?? {}
@@ -37,7 +38,8 @@ function lastAsk(centre: LonLat | null): Ask {
   }
   const ask = { ...FIRST, ...old }
   if (!(ask.date >= today())) ask.date = today()
-  if (ask.start === 'map' && !centre) ask.start = 'me'
+  // « Centre carte » n'existe plus, mais une ancienne demande peut le porter.
+  if (ask.start !== 'place') ask.start = 'me'
   return ask
 }
 
@@ -46,48 +48,6 @@ export type More = (seen: LonLat[][], signal: AbortSignal, onStep: (text: string
 // Une panne de réseau n'a pas de message lisible.
 const explain = (e: unknown) =>
   e instanceof Error && !(e instanceof TypeError) && e.name !== 'TimeoutError' ? e.message : 'Un des services de cartes ne répond pas. Réessaie dans un instant.'
-
-/** Un choix parmi quelques-uns, tous visibles. */
-function Pick<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: [NoInfer<T>, string][]; onChange(v: NoInfer<T>): void }) {
-  return (
-    <div className="pick">
-      <span>{label}</span>
-      <div className="switch" role="radiogroup" aria-label={label}>
-        {options.map(([id, text]) => (
-          <button key={id} type="button" role="radio" aria-checked={value === id} onClick={() => onChange(id)}>
-            {text}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-/** Distance au demi-kilomètre près. */
-function Distance({ value, max, onChange }: { value: number; max: number; onChange(km: number): void }) {
-  // Le texte en cours de frappe peut être vide ou hors bornes : la demande garde alors la dernière distance valable.
-  const [text, setText] = useState(String(value))
-  return (
-    <label className="km">
-      <input
-        type="number"
-        inputMode="decimal"
-        min={1}
-        max={max}
-        step={0.5}
-        required
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value)
-          const n = Number(e.target.value)
-          if (n >= 1 && n <= max) onChange(n)
-        }}
-        aria-label="Distance en kilomètres"
-      />
-      km
-    </label>
-  )
-}
 
 function locate(): Promise<LonLat> {
   return new Promise((resolve, reject) => {
@@ -132,17 +92,15 @@ function PlaceField({ place, label, hint, onChange }: { place: Place | null; lab
 }
 
 /** Formulaire de création automatique. */
-export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
+export function Create({ sport, sports, multiday, onClose, onDone }: {
   sport: Sport
   sports: ReactNode
-  /** Centre de la carte ; null s'il n'y a pas de carte. */
-  centre: LonLat | null
   /** Propose aussi plusieurs jours en bivouac, à la randonnée. */
   multiday: boolean
   onClose(): void
   onDone(found: Proposal[], more: More): void
 }) {
-  const [ask, setAsk] = useState(() => lastAsk(centre))
+  const [ask, setAsk] = useState(() => lastAsk())
   useEffect(() => localStorage.setItem(ASKED, JSON.stringify(ask)), [ask])
   const { bivouac, start, place, unit, time, far, relief, ground, loop, drive, days, walk, tents, lake, water, date, mood, via } = ask
   const set = <K extends keyof Ask>(key: K) => (value: Ask[K]) => setAsk((a) => ({ ...a, [key]: value }))
@@ -152,6 +110,8 @@ export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
   useEffect(() => () => abort.current?.abort(), [])
 
   const trek = multiday && sport === 'hike' && bivouac
+  /** À la course, le choix route ou trail dit déjà le terrain. */
+  const terrain: Ground = sport === 'bike' ? (ground === 'trail' ? 'trail' : 'road') : sport === 'hike' ? ground : sport === 'run' ? 'road' : 'any'
   const length = Math.min(far, LONGEST[sport])
   const drives = trek || sport === 'ski' || sport === 'hike' || sport === 'trail'
   const passes = !trek && sport !== 'ski'
@@ -160,7 +120,7 @@ export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
     setError(null)
     setStep('Recherche du départ…')
     try {
-      const from = start === 'me' ? await locate() : start === 'map' ? centre : place?.at
+      const from = start === 'me' ? await locate() : place?.at
       signal.throwIfAborted()
       if (!from) throw new Error('Choisis un lieu de départ dans la liste.')
       const search: More = async (seen, signal, onStep) => {
@@ -170,7 +130,7 @@ export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
               sport, from, relief, loop: loop === 'yes', seen, mood,
               via: passes ? via.map((p) => ({ name: p.label.split(',')[0], at: p.at })) : [],
               goal: unit === 'time' ? { hours: time } : { km: length },
-              ground: sport === 'bike' && ground === 'any' ? 'road' : ground,
+              ground: terrain,
               drive: drives ? drive : 0,
               date: drives && date ? date : today(),
             }, signal, onStep))
@@ -181,8 +141,6 @@ export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
       }
       const found = await search([], signal, setStep)
       if (signal.aborted) return
-      // La carte va se recentrer sur le résultat : on garde le point demandé.
-      if (start === 'map') localStorage.setItem(ASKED, JSON.stringify({ ...ask, start: 'place', place: { label: 'Point choisi sur la carte', at: from } }))
       count('Création automatique', { sport })
       onDone(found, search)
     } catch (e) {
@@ -193,6 +151,58 @@ export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
       if (!signal.aborted) setStep(null)
     }
   }
+
+  const named = <T extends string | number>(options: [T, string][], v: T) => options.find(([id]) => id === v)?.[1] ?? ''
+  const pick = <T extends string | number>(id: string, label: string, value: T, first: T, options: [T, string][], onChange: (v: T) => void): Tile => ({
+    id, label, value: named(options, value), changed: value !== first, body: <Pick label={label} value={value} options={options} onChange={onChange} />,
+  })
+  const tiles: Tile[] = [
+    ...(drives ? [{
+      id: 'date', label: 'Jour', value: date === today() ? 'Aujourd\'hui' : longDay(date), changed: date !== today(),
+      body: <input type="date" value={date} min={today()} onChange={(e) => e.target.value && set('date')(e.target.value)} aria-label="Jour de la sortie" />,
+    }, pick('drive', 'Trajet en voiture', drive, 0, [[0, 'Sans'], [1, '1 h'], [2, '2 h'], [3, '3 h'], [4, '4 h']], set('drive'))] : []),
+    ...(trek || onTrails(sport, terrain) ? [pick('mood', 'Envie', mood, 'any', [['any', 'Toutes'], ['summit', 'Sommet'], ['ridge', 'Crête'], ['water', 'Eau'], ['heritage', 'Ancien']], set('mood'))] : []),
+    ...(trek || sport !== 'ski' ? [pick('loop', 'Retour', loop, 'yes', [['yes', 'Boucle'], ['no', trek ? 'Peu importe' : 'Aller-retour']], set('loop'))] : []),
+    ...(!trek && sport === 'hike' ? [pick('ground', 'Terrain', ground, 'any', [['any', 'Tous'], ['road', 'Route'], ['trail', 'Chemins']], set('ground'))] : []),
+    ...(passes ? [{
+      id: 'via', label: 'Passer par', value: via.map((p) => p.label.split(',')[0]).join(', ') || 'Aucun lieu', changed: via.length > 0,
+      body: (
+        <div className="via">
+          {via.map((p, i) => (
+            <button key={i} type="button" className="stop" aria-label={`Retirer ${p.label}`} title="Retirer" onClick={() => set('via')(via.filter((_, j) => j !== i))}>
+              <span>{p.label}</span>
+              <X size={16} />
+            </button>
+          ))}
+          {via.length < MOST_VIA && (
+            // Une nouvelle clé vide le champ après chaque choix.
+            <PlaceField key={via.length} place={null} label="Passer par un lieu" hint={via.length ? 'Autre lieu…' : 'Col, grotte, sommet…'} onChange={(p) => p && set('via')([...via, p])} />
+          )}
+        </div>
+      ),
+    }] : []),
+    ...(trek ? [{
+      id: 'nights', label: 'Nuits', value: [`${tents} tente${tents > 1 ? 's' : ''}`, lake && 'lac', water && 'eau'].filter(Boolean).join(', '), changed: tents !== 1 || lake || water,
+      body: (
+        <>
+          <label className="check">
+            <select value={tents} onChange={(e) => set('tents')(Number(e.target.value))} aria-label="Nombre de tentes">
+              {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            tente{tents > 1 && 's'}
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={lake} onChange={(e) => set('lake')(e.target.checked)} />
+            Dormir près d'un lac
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={water} onChange={(e) => set('water')(e.target.checked)} />
+            Source, fontaine ou refuge à moins de 800 m
+          </label>
+        </>
+      ),
+    }] : []),
+  ]
 
   return (
     <form
@@ -210,100 +220,36 @@ export function Create({ sport, sports, centre, multiday, onClose, onDone }: {
       </header>
       <fieldset disabled={step !== null}>
         {sports}
-        {multiday && sport === 'hike' && <Pick label="Sortie" value={bivouac ? 'trek' : 'day'} options={[['day', 'À la journée'], ['trek', 'Bivouac']]} onChange={(v) => set('bivouac')(v === 'trek')} />}
-        <Pick label="Départ" value={start} options={[['me', 'Ma position'], ...(centre ? [['map', 'Centre carte'] as [Start, string]] : []), ['place', 'Un lieu']]} onChange={set('start')} />
-        {start === 'place' && <PlaceField place={place} label="Lieu de départ" hint="Village, col, adresse…" onChange={set('place')} />}
-        {drives && <Pick label="Voiture" value={drive} options={[[0, 'Sans'], [1, '1 h'], [2, '2 h'], [3, '3 h'], [4, '4 h']]} onChange={set('drive')} />}
-        {passes && (
-          <div className="pick via">
-            <span>Passer par</span>
-            <div>
-              {via.map((p, i) => (
-                <button key={i} type="button" className="stop" aria-label={`Retirer ${p.label}`} title="Retirer" onClick={() => set('via')(via.filter((_, j) => j !== i))}>
-                  <span>{p.label}</span>
-                  <X size={16} />
-                </button>
-              ))}
-              {via.length < MOST_VIA && (
-                // Une nouvelle clé vide le champ après chaque choix.
-                <PlaceField key={via.length} place={null} label="Passer par un lieu" hint={via.length ? 'Autre lieu…' : 'Col, grotte, sommet…'} onChange={(p) => p && set('via')([...via, p])} />
-              )}
-            </div>
-          </div>
-        )}
+        {multiday && sport === 'hike' && <Pick label="Sortie" value={bivouac ? 'trek' : 'day'} options={[['day', 'À la journée', Sun], ['trek', 'Bivouac', Tent]]} onChange={(v) => set('bivouac')(v === 'trek')} />}
+        {sport === 'bike' && <Pick label="Terrain" value={terrain} options={[['road', 'Route', Milestone], ['trail', 'Chemins', Trees]]} onChange={set('ground')} />}
+        <Question title="D'où pars-tu ?">
+          <Pick label="Départ" value={start} options={[['me', 'Ma position', LocateFixed], ['place', 'Un lieu', MapPin]]} onChange={set('start')} />
+          {start === 'place' && <PlaceField place={place} label="Lieu de départ" hint="Village, col, adresse…" onChange={set('place')} />}
+        </Question>
         {trek ? (
           <>
-            <div className="fields">
-              <label>
-                Date
-                <input type="date" value={date} min={today()} onChange={(e) => set('date')(e.target.value)} />
-              </label>
-              <label>
-                Jours
-                <select value={days} onChange={(e) => set('days')(Number(e.target.value))}>
-                  {[2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n} jours</option>)}
-                </select>
-              </label>
-              <label>
-                Marche par jour
-                <select value={walk} onChange={(e) => set('walk')(Number(e.target.value))}>
-                  {[3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n} h</option>)}
-                </select>
-              </label>
-              <label>
-                Tentes
-                <select value={tents} onChange={(e) => set('tents')(Number(e.target.value))}>
-                  {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
-              </label>
-            </div>
-            <label className="check">
-              <input type="checkbox" checked={lake} onChange={(e) => set('lake')(e.target.checked)} />
-              Dormir près d'un lac
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={water} onChange={(e) => set('water')(e.target.checked)} />
-              Source, fontaine ou refuge à moins de 800 m
-            </label>
+            <Question title="Combien de jours ?">
+              <Slider label="Jours" values={[2, 3, 4, 5, 6, 7]} value={days} text={(n) => `${n} jours`} onChange={set('days')} />
+            </Question>
+            <Question title="Combien de marche par jour ?">
+              <Slider label="Marche par jour" values={[3, 4, 5, 6, 7, 8]} value={walk} text={(n) => `${n} h`} onChange={set('walk')} />
+            </Question>
           </>
         ) : (
-          <>
-            {drives && (
-              <label className="pick">
-                <span>Date</span>
-                <input type="date" value={date} min={today()} onChange={(e) => set('date')(e.target.value)} />
-              </label>
-            )}
-            <div className="pick">
-              <span>Objectif</span>
-              <div className="goal">
-                <div className="switch" role="radiogroup" aria-label="Objectif">
-                  <button type="button" role="radio" aria-checked={unit === 'time'} onClick={() => set('unit')('time')}>Durée</button>
-                  <button type="button" role="radio" aria-checked={unit === 'km'} onClick={() => set('unit')('km')}>Distance</button>
-                </div>
-                {unit === 'time' ? (
-                  <select value={time} onChange={(e) => set('time')(Number(e.target.value))} aria-label="Durée">
-                    {TIMES.map((h) => <option key={h} value={h}>{hours(h)}</option>)}
-                  </select>
-                ) : (
-                  <Distance key={sport} value={length} max={LONGEST[sport]} onChange={set('far')} />
-                )}
-              </div>
-            </div>
-            {sport !== 'ski' && (
-              <>
-                <Pick label="Relief" value={relief} options={[['any', 'Tous'], ['flat', 'Plat'], ['hilly', 'Vallonné'], ['steep', 'Raide']]} onChange={set('relief')} />
-                {sport === 'bike' ? (
-                  <Pick label="Terrain" value={ground === 'trail' ? 'trail' : 'road'} options={[['road', 'Route'], ['trail', 'Chemins']]} onChange={set('ground')} />
-                ) : (
-                  <Pick label="Terrain" value={ground} options={[['any', 'Tous'], ['road', 'Route'], ['trail', 'Chemins']]} onChange={set('ground')} />
-                )}
-              </>
-            )}
-          </>
+          <Question title="Quelle longueur ?" aside={<Pick label="Objectif" value={unit} options={[['time', 'Durée'], ['km', 'Distance']]} onChange={set('unit')} />}>
+            {unit === 'time' ? <Slider label="Durée" values={TIMES} value={time} text={hours} onChange={set('time')} />
+              : <Distance key={sport} value={length} max={LONGEST[sport]} onChange={set('far')} />}
+          </Question>
         )}
-        {(trek || onTrails(sport, ground)) && <Pick label="Envie" value={mood} options={[['any', 'Toutes'], ['summit', 'Sommet'], ['ridge', 'Crête'], ['water', 'Eau'], ['heritage', 'Ancien']]} onChange={set('mood')} />}
-        {(trek || sport !== 'ski') && <Pick label="Retour" value={loop} options={[['yes', 'Boucle'], ['no', trek ? 'Peu importe' : 'Aller-retour']]} onChange={set('loop')} />}
+        {!trek && sport !== 'ski' && (
+          <Question title="Quel relief ?">
+            <ReliefPicker value={relief} onChange={set('relief')} />
+          </Question>
+        )}
+        <Question title="Affiner, si tu veux">
+          {/* Une nouvelle clé referme la tuile ouverte : elle n'existe pas pour tous les sports. */}
+          <Tiles key={`${sport}${trek}`} tiles={tiles} />
+        </Question>
       </fieldset>
       {sport === 'ski' && <p>À ski, Cairn propose seulement des itinéraires d'hiver déjà connus. Il ne tient pas compte du risque du jour.</p>}
       {trek && <p>Les nuits évitent les réserves dont la règle est inconnue. Règles relevées en {CHECKED} : vérifie avant de partir.</p>}

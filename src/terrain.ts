@@ -24,6 +24,8 @@ export const NEARBY = 70
 const AROUND = 40
 
 export const SECTORS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO']
+/** « N, NE, E » */
+export const sectorNames = (s: number[]) => s.map((i) => SECTORS[i]).join(', ')
 /** Secteur (0 = N, 1 = NE…) d'une direction en degrés. */
 export const sector = (deg: number) => Math.round((((deg % 360) + 360) % 360) / 45) % 8
 

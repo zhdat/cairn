@@ -35,3 +35,11 @@ it('dit quand la trace ne fait que frôler un lieu', () => {
   expect(missed([at(0), at(20)], [{ name: 'Grotte', at: at(10, 1) }])[0]).toContain('110 m de Grotte')
   expect(names([{ name: 'A', at: door }, { name: 'B', at: door }, { name: 'C', at: door }])).toBe('A, B et C')
 })
+
+it('préfère un détour conforme au relief voulu à un lieu plus remarquable', () => {
+  const stop = (x: number, y: number, weight: number, high = false) => ({ at: [6 + x / 1000, 45 + y / 1000] as [number, number], weight, high })
+  const [goal, peak, plain] = [stop(10, 0, 0), stop(5, 15, 2, true), stop(5, -15, 0)]
+  const first = (away?: (path: (typeof goal)[]) => number) => tours([6, 45], [goal], [peak, plain], 5000, true, 1, away)[0]
+  expect(first()).toContain(peak)
+  expect(first((path) => (path.some((p) => p.high) ? 2 : 0))).toContain(plain)
+})

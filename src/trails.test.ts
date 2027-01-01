@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { GROUND, groundOf, isClosed, kindOf, toCell, type Element } from '../server/chemins'
 import type { LonLat } from './geo'
 import { avalancheSeason, daysTo, inDays, tooFar } from './season'
-import { build, cellsOf, explore, link, nearest, tracing, waymarked } from './trails'
+import { avoidClimbs, build, cellsOf, explore, link, nearest, tracing, waymarked } from './trails'
 
 const at = (x: number, y = 0): LonLat => [6 + x / 1000, 45 + y / 1000]
 const way = (id: number, tags: Record<string, string>, ...points: LonLat[]): Element => ({ type: 'way', id, tags, geometry: points.map(([lon, lat]) => ({ lon, lat })) })
@@ -55,6 +55,14 @@ describe('chemins', () => {
     expect(go(false, {})).toMatchObject({ long: false, quality: { unsure: 1, rough: 0 } })
     expect(go(true, { sac_scale: 'hiking' }).long).toBe(false)
     expect(go(false, { overgrown: 'yes' }).long).toBe(true)
+  })
+  it('contourne une bosse quand on veut du plat', () => {
+    const over = (weight: number) => {
+      const n = build([toCell([way(1, { highway: 'path' }, A, at(5)), way(2, { highway: 'path' }, at(5), B), way(3, { highway: 'path' }, A, UP, B)])])
+      avoidClimbs(n, (p) => (p.lon === at(5)[0] && p.lat === at(5)[1] ? 200 : 100), weight)
+      return link(n, [A, B].map((p) => nearest(n, p, 50)!), 5000)!.legs[0].some((p) => p.join() === at(5).join())
+    }
+    expect([over(0), over(12)]).toEqual([true, false])
   })
   it('en courant, ne vise un sentier douteux qu’à défaut', () => {
     const cells = [toCell([way(1, { highway: 'path' }, at(0), at(1)), way(2, { highway: 'track' }, at(3), at(4))])]

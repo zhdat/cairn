@@ -104,7 +104,9 @@ Il faut le site en HTTPS. `/carte?complet` ouvre le site entier. Le hors ligne s
   `npm run sentiers` (ou `npm run sentiers corse`). Prévoir 1 Go de disque et 1,5 Go de mémoire libre pendant l'installation. Tant qu'une région
   manque, ses carrés sont demandés à Overpass
   `waymarked` y retrouve aussi les boucles balisées entières, proposées comme « Parcours existant » à côté des parcours inédits. Les essais
-  sont triés sur un relief grossier du secteur (`overview`), seuls les meilleurs sont mesurés précisément
+  sont triés sur un relief grossier du secteur (`overview`), seuls les meilleurs sont mesurés précisément.
+  Le relief demandé compte à chaque étape : en « plat » et « vallonné », la montée rallonge les chemins (`CLIMB_COST`) et les lieux trop hauts passent après
+  (`away`). La longueur demandée reste prioritaire : là où tout monte, l'écart de relief est signalé par une remarque
 - `src/sights.ts` : ce qui rend un parcours inédit intéressant. On choisit d'abord un à trois beaux endroits (sommets, cols, cascades, lacs,
   points de vue, lieux anciens de la BD TOPO) puis la boucle qui les relie. La note tient compte des lieux, des crêtes, de la place du point haut
   et des crochets inutiles. Poids et seuils choisis ici, sans autre preuve que des essais

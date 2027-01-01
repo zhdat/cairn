@@ -176,9 +176,9 @@ export type Share = (metres: number, dz: number) => number
 export type Idea = { door: number; stops: number[]; rank: number }
 /**
  * Balades qui relient de beaux endroits : un à trois lieux, depuis l'un des départs, pour remplir à peu près la demande. `share` :
- * part de la demande (1 = exactement) prise par un trajet.
+ * part de la demande (1 = exactement) prise par un trajet. `away` : écart au relief voulu, d'après la longueur et la montée.
  */
-export function ideas(net: Network, doors: number[], placed: Placed[], ele: Ele, share: Share, limit: number, loop: boolean, mood: Mood, max: number, random = Math.random): Idea[] {
+export function ideas(net: Network, doors: number[], placed: Placed[], ele: Ele, share: Share, limit: number, loop: boolean, mood: Mood, max: number, random = Math.random, away: (metres: number, up: number) => number = () => 0): Idea[] {
   const close = placed.filter((s) => doors.some((d) => distance(net.nodes[d], net.nodes[s.node]) < limit * 0.5))
   // Un peu de hasard : la même demande ne redonne pas toujours les mêmes.
   const ranked = close.map((s) => ({ s, w: s.weight * liked(s.kind, mood) * (0.75 + 0.5 * random()) })).sort((a, b) => b.w - a.w)
@@ -191,27 +191,29 @@ export function ideas(net: Network, doors: number[], placed: Placed[], ele: Ele,
   const out: (Idea & { goals: number[] })[] = []
   for (const door of doors) {
     const start = goals.map((_, i) => between(i, door))
-    const go = (path: number[], metres: number, part: number, poor: number, value: number) => {
+    const go = (path: number[], metres: number, part: number, poor: number, value: number, up: number) => {
       const last = path.at(-1)!
       const back = start[last]
       if (!back) return
       const [all, whole, bad] = loop ? [metres + back.metres, part + share(back.metres, back.dz), poor + back.poor] : [2 * metres, part + share(metres, height(door) - height(goals[last].s.node)), 2 * poor]
+      // À l'aller et retour, chaque descente se remonte ; une boucle revient à son altitude de départ.
+      const climbed = loop ? up + Math.max(0, back.dz) : up + Math.max(0, up - (height(goals[last].s.node) - height(door)))
       // Un seul but : le retour, par un autre chemin, est plus long que l'aller.
       const size = loop && path.length === 1 ? whole * 1.12 : whole
       const gap = Math.abs(Math.log(size))
       const far = Math.max(...path.map((i) => start[i]?.metres ?? 0))
       // Des buts alignés donnent un aller-retour, pas une boucle.
       const flat = loop && path.length > 1 ? Math.max(0, 1.25 - all / (2 * far || 1)) : loop ? 0.12 : 0
-      if (gap < 0.35) out.push({ door, stops: path.map((i) => goals[i].s.node), goals: path, rank: 2 * gap + 2 * flat + 1.5 * (bad / all) - 1.8 * (1 - Math.exp(-value / 1.8)) })
+      if (gap < 0.35) out.push({ door, stops: path.map((i) => goals[i].s.node), goals: path, rank: 2 * gap + 2 * flat + 1.5 * (bad / all) - 1.8 * (1 - Math.exp(-value / 1.8)) + away(all, climbed) })
       if (path.length === 3 || whole > 1.3) return
       for (let next = 0; next < goals.length; next++) {
         const leg = path.includes(next) ? null : inner[last][next]
-        if (leg) go([...path, next], metres + leg.metres, part + share(leg.metres, leg.dz), poor + leg.poor, value + goals[next].w)
+        if (leg) go([...path, next], metres + leg.metres, part + share(leg.metres, leg.dz), poor + leg.poor, value + goals[next].w, up + Math.max(0, leg.dz))
       }
     }
     for (let i = 0; i < goals.length; i++) {
       const leg = start[i]
-      if (leg) go([i], leg.metres, share(leg.metres, -leg.dz), leg.poor, goals[i].w)
+      if (leg) go([i], leg.metres, share(leg.metres, -leg.dz), leg.poor, goals[i].w, Math.max(0, -leg.dz))
     }
   }
   out.sort((a, b) => a.rank - b.rank)

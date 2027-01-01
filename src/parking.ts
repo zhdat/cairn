@@ -1,7 +1,7 @@
 import type { Park } from '../server/chemins'
 import { around, spots, type Spot } from './areas'
 import { sideOf } from './camp'
-import type { Proposal } from './generate'
+import type { Proposal } from './proposal'
 import { distance, length, type LonLat } from './geo'
 import type { Guide, Mark } from './guide'
 import { link, loadNetwork, nearest, type Network } from './trails'

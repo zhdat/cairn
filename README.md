@@ -47,7 +47,7 @@ même sans réseau. Elle montre la position sur la trace, le passage en cours et
 quand l'écran est allumé. L'analyse, le bulletin et la carte (jusqu'à 600 m autour de la trace) sont gardés sur le téléphone.
 Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essaie avec `npm run build`, pas avec `npm run dev`.
 
-- `src/Phone.tsx`, `src/PhoneMap.tsx` : écrans et carte du téléphone
+- `src/Phone.tsx` : sorties gardées, accueil et préparation ; `src/PhoneField.tsx` : la sortie sur le terrain ; `src/PhoneNow.tsx` : où j'en suis, heure limite, décision proche ; `src/PhoneChoose.tsx` : propositions ; `src/PhoneMap.tsx` : carte ; `src/notes.ts` : ce qu'on coche et l'avancée, par sortie
 - `src/trip.ts` : préparation, sauvegarde et jugement d'une sortie
 - `src/SendDialog.tsx`, `src/Scanner.tsx`, `src/transfer.ts` : QR code de l'ordinateur au téléphone ; `server/transfer.ts` garde la trace un jour, en mémoire, chiffrée (la clé n'est que dans le QR code)
 - `src/share.ts` : GPX vers l'application de la montre par le partage du téléphone, ou téléchargé quand le navigateur refuse (Chrome)
@@ -75,11 +75,18 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 
 ## Fichiers
 
+- `src/App.tsx` : assemblage du site. Son état est réparti par sujet : `src/usePlanHistory.ts` (annuler, rétablir), `src/useAltitudes.ts`, `src/useAnalysis.ts` (tout le risque le long de la trace),
+  `src/useLayers.ts` (calques et leurs données), `src/useScenery.ts` (3D et vue photo), `src/usePortion.ts` (modifier une partie), `src/useSnowPasses.ts`, `src/useUserReports.ts`, `src/useKeyboard.ts`
+- `src/saved.ts` : trace en cours et plan A, gardés dans le navigateur
+- `src/TraceHead.tsx`, `src/TraceToolbar.tsx`, `src/TraceNotices.tsx`, `src/RiskLine.tsx`, `src/SportPicker.tsx` : morceaux du panneau et des outils de tracé
+- `src/style.css` : importe `src/styles/`, une feuille par partie de l'écran ; leur ordre compte
 - `src/geo.ts` : distances, rééchantillonnage, dénivelé, simplification
 - `src/ign.ts` : tuiles, altimétrie et recherche de lieux et d'adresses (Géoplateforme IGN)
 - `src/route.ts` : tracé par tronçons, droits ou calculés sur les chemins
 - `src/Create.tsx` : formulaire de création automatique, propositions et étapes
-- `src/generate.ts` : sorties à la journée (boucles et allers-retours essayés, mesurés puis classés ; à ski, itinéraires d'hiver connus)
+- `src/generate.ts` : sorties à la journée ; choisit entre `src/trailOutings.ts` (sentiers assemblés et balades balisées), `src/raceOutings.ts` (parcours de trail publiés),
+  `src/roadOutings.ts` (boucles et allers-retours par le serveur d'itinéraires, essayés, mesurés puis classés) et `src/skiOutings.ts` (itinéraires d'hiver connus)
+- `src/proposal.ts` : demande et proposition ; `src/fit.ts` : mesure et écart à la demande ; `src/pieces.ts` : assembler et comparer des traces ; `src/routing.ts` : questions au serveur d'itinéraires
 - `src/bivouac.ts` : randonnées de plusieurs jours, nuits et étapes
 - `src/trails.ts`, `server/chemins.ts` : chemins d'OpenStreetMap avec leur balisage (GR, PR) et calcul d'itinéraire qui les préfère aux routes
 - `server/sentiers.ts`, `server/pbf.ts` : installe les chemins de toute la France. OpenStreetMap (ODbL) est téléchargé par région chez Geofabrik,
@@ -107,8 +114,9 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/areas.ts` : secteurs de marche, trajet en voiture, lacs, sources, refuges et parkings (BD TOPO de l'IGN)
 - `src/rules.ts` : règles du bivouac par espace protégé, avec leur source ; à relire chaque année
 - `src/sport.ts` : réglages et durée estimée par sport
-- `src/MapView.tsx` : carte et édition de la trace
-- `src/Layers.tsx` : volet des calques (`src/thumbs` : vignettes, tirées de la carte)
+- `src/MapView.tsx` : carte. `src/mapStyle.ts` : sources et calques ; `src/mapPointer.ts` : clics et glissements, édition de la trace ; `src/mapLoading.ts` : chargements et échecs ; `src/mapProtocols.ts` : tuiles calculées ici ;
+  `src/mapProps.ts` : ce que la carte reçoit ; `src/useMapData.ts`, `src/useMapMarkers.ts`, `src/useMapScene.ts` : données, étiquettes et décor ; `src/mapData.ts`, `src/mapCards.ts`, `src/mapIcons.ts` : GeoJSON, fiches et pictogrammes
+- `src/LayersMenu.tsx` : volet des calques, avec `src/SnowChoice.tsx`, `src/DangerLayer.tsx`, `src/PathLayers.tsx` et `src/AvalancheLayers.tsx` ; `src/Layers.tsx` : ses éléments communs (`src/thumbs` : vignettes, tirées de la carte) ; `src/Legends.tsx` : légendes
 - `src/Start.tsx` : écran de départ, sans trace
 - `src/watch.ts`, `src/WatchDialog.tsx` : envoi guidé vers la montre, étape par étape selon la marque ; à relire quand les applications des fabricants changent
 - `src/HelpDialog.tsx` : aide du téléphone, questions courantes
@@ -118,11 +126,11 @@ Il faut le site en HTTPS. `/?complet` ouvre le site entier. Le hors ligne s'essa
 - `src/Menu.tsx` : menu « … » de la trace
 - `src/Profile.tsx`, `src/zoom.ts` : profil altimétrique. « Agrandir une partie » (ou glisser la souris dessus) n'affiche que la portion choisie, avec son dénivelé ; « Tout afficher » ou Échap revient à toute la trace
 - `src/ascent.ts`, `src/AscentDialog.tsx` : à vélo, montée choisie entre deux points du profil, détaillée au kilomètre (pente, altitude, durée)
-- `src/Panels.tsx` : vigilance neige et météo
+- `src/Vigilance.tsx` : vigilance neige, avec `src/Bulletins.tsx`, `src/MethodControls.tsx` (réglages et verdict de la méthode), `src/PassageItem.tsx` et `src/SafeDistance.tsx` ; `src/WeatherTable.tsx` : météo ; `src/OutingPicker.tsx` : jour et heure du départ ; `src/analysis.ts` : analyse d'une trace
 - `src/Sheet.tsx` : volet du téléphone (sur ordinateur : panneau flottant redimensionnable)
 - `src/terrain.ts` : grille de relief IGN LiDAR HD (~7 m), pente, orientation, pentes raides au-dessus
 - `src/relief.ts` : relief de la vue 3D (LiDAR HD, complété par le relief mondial de l'IGN), sans exagération
-- `src/sun.ts` : vue photo, position du soleil, creux et crêtes et ombres portées par le relief (`sun.worker.ts` : relief et calcul hors du fil principal, `sunTile.ts` : tuiles, `SunBar.tsx` : choix de l'heure, ombres affichées ou non) ; images, ombrage et relief y sont deux fois plus fins (`photo-hd`, `shade-hd`, `relief-hd` dans `src/MapView.tsx`)
+- `src/sun.ts` : vue photo, position du soleil, creux et crêtes et ombres portées par le relief (`sun.worker.ts` : relief et calcul hors du fil principal, `sunTile.ts` : tuiles, `SunBar.tsx` : choix de l'heure, ombres affichées ou non) ; images, ombrage et relief y sont deux fois plus fins (`photo-hd`, `shade-hd`, `relief-hd` dans `src/mapStyle.ts`)
 - `src/snow.ts` : fond « Neige », images Sentinel-2 récentes (Copernicus, via Microsoft Planetary Computer, sans clé)
 - `src/snowTile.ts` : dessin de ce fond, neige du satellite et détails de la photo IGN, nuages en rose (infrarouge), hachures sans image ; en vue photo, essai d'hiver reconstitué (part de neige du satellite, répartie selon la pente et la photo)
 - `src/reports.ts`, `src/ReportDialog.tsx`, `src/ReportNote.tsx`, `server/reports.ts` : signalements des utilisateurs, publics et sans nom, écrits avec un compte

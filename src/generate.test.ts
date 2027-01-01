@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { inside, offset, zonesIn, type Polygons } from './areas'
 import { sequences } from './bivouac'
-import { circuit, common, costing, pavedShare, ratio, reliefGap, repeated, toPlan, trimSpurs } from './generate'
+import { ratio, reliefGap } from './fit'
+import { circuit, common, repeated, toPlan, trimSpurs } from './pieces'
+import { costing, pavedShare } from './routing'
 import { distance, length, type LonLat } from './geo'
 import { hourArea, protectedAreas, ruleAt, toEdge, type Area } from './rules'
 

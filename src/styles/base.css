@@ -1,0 +1,60 @@
+:root {
+  color-scheme: light dark;
+  --surface: #ffffff;
+  --soft: #eef2f5;
+  --text: #14263a;
+  --muted: #566777;
+  --line: #d8e0e7;
+  --accent: #0067b8;
+  --accent-soft: #dcf2fd;
+  --sky: #00b0f0;
+  --alert: #c2410c;
+  --alert-soft: #fdf0e8;
+  --shadow: 0 1px 2px rgb(16 36 56 / 0.14), 0 6px 20px rgb(16 36 56 / 0.16);
+  --grade-0: #84b9f3;
+  --grade-1: #338ced;
+  --grade-2: #1b64be;
+  --grade-3: #0e3d7e;
+  --grade-ink-0: #14263a; --grade-ink-1: #0b1722; --grade-ink-2: #fff; --grade-ink-3: #fff;
+  --c1: #f6e500; --c2: #f77a1b; --c3: #f01010; --c4: #c987b9; --cabove: #a9b6c2;
+  font: 400 14.5px/1.45 'IBM Plex Sans', system-ui, sans-serif;
+  color: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #14202b;
+    --soft: #20303e;
+    --text: #e8eff5;
+    --muted: #9fb1c0;
+    --line: #30424f;
+    --accent: #1a73c2;
+    --accent-soft: #123f5c;
+    --alert: #f0935c;
+    --alert-soft: #35281f;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.4);
+    --grade-0: #1f66bd;
+    --grade-1: #338ced;
+    --grade-2: #7ab4f3;
+    --grade-3: #c4ddfa;
+    --grade-ink-0: #fff; --grade-ink-1: #0b1722; --grade-ink-2: #0b1722; --grade-ink-3: #0b1722;
+  }
+}
+* { box-sizing: border-box; }
+body, h3, p, dl, dd, ol, ul, figure { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+h3 { font-size: 16px; font-weight: 600; }
+button, input, select { font: inherit; color: inherit; }
+button { padding: 0; border: 0; background: none; cursor: pointer; }
+button:disabled { opacity: 0.35; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.link { text-decoration: underline; text-underline-offset: 2px; }
+.icon { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 10px; }
+.icon:hover:not(:disabled) { background: var(--soft); }
+
+/* iOS fait rebondir la page entière dès qu'un geste ne trouve rien à faire défiler : la page est figée, seuls les volets défilent
+   (voir aussi noBounce.ts). */
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { position: fixed; inset: 0; }
+@media (any-pointer: coarse) { html { touch-action: pan-x pan-y; } }
+/* Sous 16 px, iOS agrandit la page dès qu'on touche un champ, et elle reste décalée. */
+@media (pointer: coarse) { :is(input:not([type='checkbox'], [type='range']), select, textarea):is(*, #root *) { font-size: max(16px, 1em); } }

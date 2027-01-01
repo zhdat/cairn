@@ -1,6 +1,6 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
-import type { Base } from './MapView'
+import type { Base } from './mapProps'
 import photo from './thumbs/photo.jpg'
 import plan from './thumbs/plan.jpg'
 import snow from './thumbs/snow.jpg'

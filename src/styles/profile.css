@@ -1,0 +1,45 @@
+.profile figcaption { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); }
+.key i { display: inline-block; width: 14px; height: 4px; margin-right: 6px; border-radius: 2px; vertical-align: 3px; }
+.plot { position: relative; height: 126px; touch-action: pan-y; }
+.plot svg { display: block; }
+.plot text { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.plot polyline { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.plot .area { fill: var(--muted); opacity: 0.12; }
+.plot .grid { stroke: var(--line); }
+.plot :is(.cross, .dot) { position: absolute; left: 0; pointer-events: none; will-change: transform; }
+.plot .cross { width: 1px; background: var(--muted); }
+.plot .focus { fill: var(--sky); opacity: 0.28; }
+.plot .band { stroke: var(--text); stroke-opacity: 0.35; stroke-width: 0.5; }
+.plot .dot { top: 0; box-sizing: border-box; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid var(--surface); border-radius: 50%; background: var(--text); }
+.cursor-mark { box-sizing: border-box; width: 22px; height: 22px; border: 3px solid #fff; border-radius: 50%; background: #191919; pointer-events: none; }
+.plot .empty { padding-top: 8px; }
+.tip { position: absolute; top: 0; left: 0; will-change: transform; display: flex; gap: 8px; padding: 3px 9px; border-radius: 8px; background: var(--text); color: var(--surface); font-size: 13px; white-space: nowrap; pointer-events: none; }
+
+.maplibregl-popup-content { padding: 4px; border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); font: inherit; }
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--surface); }
+.maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--surface); }
+.legend .walk { width: 24px; height: 9px; background: radial-gradient(circle, #fff 2px, transparent 2.6px) 0 0 / 8px 9px #7d8a96; vertical-align: -1px; }
+.legend .ring { width: 13px; height: 13px; border: 2px solid var(--text); border-radius: 50%; vertical-align: -2px; }
+.legend .trace { width: 20px; height: 6px; border-radius: 3px; vertical-align: 2px; }
+.seen-card { display: grid; gap: 5px; max-height: 280px; overflow-y: auto; overscroll-behavior: none; padding: 8px 10px; font: 14px/1.4 'IBM Plex Sans', sans-serif; color: var(--text); }
+.seen-card .text { white-space: pre-line; color: var(--muted); }
+.seen-card .cause { justify-self: start; padding: 1px 8px; border-radius: 6px; background: var(--soft); font-size: 13px; font-weight: 600; }
+.seen-card .preventive { background: #1757ac; color: #fff; }
+.seen-card .skier { background: #c2410c; color: #fff; }
+.seen-card .natural { background: #3f6212; color: #fff; }
+.seen-card a { color: inherit; font-weight: 500; }
+.routes-menu { display: grid; max-height: 260px; overflow-y: auto; overscroll-behavior: none; font: 14px 'IBM Plex Sans', sans-serif; color: var(--text); }
+.routes-menu p { padding: 6px 10px; color: var(--muted); }
+.routes-menu button { padding: 8px 10px; border-radius: 7px; text-align: left; }
+.routes-menu button:hover { background: var(--soft); }
+.routes-menu small { display: block; font-size: 12.5px; color: var(--muted); }
+.path-key { margin-right: 14px; white-space: nowrap; }
+.path-key i { display: inline-block; width: 20px; height: 5px; margin-right: 6px; border-radius: 3px; vertical-align: 2px; }
+/* Lieu recherché. Seule la croix se touche : l'épingle ne doit pas gêner la carte. */
+.pin { display: grid; justify-items: center; pointer-events: none; }
+.pin span { display: flex; align-items: center; max-width: 240px; padding-left: 11px; border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); font: 600 14px/1.25 'IBM Plex Sans', sans-serif; }
+.pin button { flex: none; width: 34px; height: 34px; font-size: 19px; color: var(--muted); pointer-events: auto; }
+.pin i { width: 22px; height: 22px; margin: 8px 0 5px; border: 3px solid #fff; border-radius: 50% 50% 50% 0; background: #d6246e; box-shadow: 0 1px 5px rgb(0 0 0 / 0.5); rotate: -45deg; }
+.point-menu { display: flex; }
+.point-menu button { height: 36px; padding: 0 12px; border-radius: 7px; font: 500 14px 'IBM Plex Sans', sans-serif; color: var(--text); white-space: nowrap; }
+.point-menu button:hover { background: var(--soft); }

@@ -14,12 +14,14 @@ et mets-la à jour dans le même commit quand un comportement change.
 
 ## Repères
 
-- `src/App.tsx` : état et assemblage du site ; `src/MapView.tsx` : carte et édition ; `src/Panels.tsx` : neige et météo.
-- `src/Phone.tsx` : **application distincte** pour le téléphone. Toute évolution visible : se demander si elle la concerne aussi. `/?complet` y ouvre le site entier.
-- `src/generate.ts` (sorties à la journée), `src/bivouac.ts` (plusieurs jours), `src/sights.ts` (intérêt d'un parcours) : création d'itinéraires.
+- `src/App.tsx` : assemblage du site ; l'état vit dans des hooks `src/use*.ts` par sujet (`useAnalysis` : risque, `useLayers` : calques, `usePortion` : modifier une partie).
+- `src/MapView.tsx` : carte ; `src/mapStyle.ts` (calques), `src/mapPointer.ts` (gestes et édition), `src/useMap*.ts` (mises à jour).
+- `src/Vigilance.tsx` : neige ; `src/WeatherTable.tsx` : météo ; `src/style.css` importe `src/styles/`, dans un ordre qui compte.
+- `src/Phone.tsx` : **application distincte** pour le téléphone. Toute évolution visible : se demander si elle la concerne aussi. `src/PhoneField.tsx` : l'écran du terrain. `/?complet` y ouvre le site entier.
+- `src/generate.ts` (sorties à la journée, une méthode par fichier `src/*Outings.ts`), `src/bivouac.ts` (plusieurs jours), `src/sights.ts` (intérêt d'un parcours) : création d'itinéraires.
 - `src/method.ts`, `src/hazard.ts`, `src/danger.ts` : risque d'avalanche.
 - `server/main.ts` : production ; `server/vite.ts` : mêmes relais en développement. Une nouvelle route `/api` se branche dans les deux.
-- Gros fichiers (`App`, `MapView`, `Phone`, `generate`) : lis la partie utile, pas tout. Nouvelle logique : un module à part, avec ses tests.
+- Gros fichiers (`App`, `PhoneField`, `Create`, `terrain`) : lis la partie utile, pas tout. Nouvelle logique : un module à part, avec ses tests ; nouvel état d'`App` : un hook.
 
 ## Conventions
 
